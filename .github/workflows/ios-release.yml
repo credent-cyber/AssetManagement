@@ -1,5 +1,6 @@
 # ============================================================================
 # CredentHR — Automated iOS Build & App Store Connect Release (GitHub Actions)
+# Pure GitHub Actions (macos-latest) — NO Expo account / NO EAS / NO Mac needed
 #
 # HOW TO TRIGGER AUTOMATICALLY:
 #   Include a release keyword in your commit message when pushing to master/main:
@@ -8,8 +9,11 @@
 #     git commit -m "feat: v2 redesign [release:major]"       -> bumps major (1.0.0 -> 2.0.0)
 #   Normal pushes without [release...] are skipped automatically.
 #
-# ONE-TIME SETUP (Windows, no Mac required):
-#   See docs/iOS-GitHub-CICD-Setup.md
+# REQUIRED GITHUB SECRETS:
+#   APPLE_TEAM_ID          - 10-char Apple Developer Team ID (developer.apple.com/account)
+#   ASC_API_KEY_ID         - App Store Connect API Key ID (10 chars)
+#   ASC_API_ISSUER_ID      - App Store Connect Issuer ID (UUID)
+#   ASC_API_KEY_P8_BASE64  - Base64-encoded AuthKey_XXXXXXXXXX.p8
 # ============================================================================
 
 name: iOS App Store Release
@@ -31,8 +35,8 @@ on:
           - minor
           - major
           - none
-      auto_submit:
-        description: "Automatically submit build to App Store Connect / TestFlight"
+      upload_to_appstore:
+        description: "Upload signed build to App Store Connect / TestFlight"
         required: true
         default: true
         type: boolean
@@ -46,8 +50,8 @@ concurrency:
 
 jobs:
   build-and-submit-ios:
-    name: Build & Submit iOS to App Store
-    runs-on: ubuntu-latest
+    name: Build & Upload iOS to App Store
+    runs-on: macos-latest
     if: |
       github.event_name == 'workflow_dispatch' ||
       (
@@ -68,18 +72,27 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Validate required secrets
+        shell: bash
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY_P8_BASE64: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
+        run: |
+          for var in APPLE_TEAM_ID ASC_API_KEY_ID ASC_API_ISSUER_ID ASC_API_KEY_P8_BASE64; do
+            if [ -z "${!var}" ]; then
+              echo "::error::Missing required GitHub Secret: $var"
+              exit 1
+            fi
+          done
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "20"
           cache: "npm"
           cache-dependency-path: "Mobile/package-lock.json"
-
-      - name: Setup Expo & EAS CLI
-        uses: expo/expo-github-action@v8
-        with:
-          eas-version: latest
-          token: ${{ secrets.EXPO_TOKEN }}
 
       - name: Determine release bump type
         id: release_meta
@@ -88,11 +101,11 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           COMMIT_MSG: ${{ github.event.head_commit.message }}
           INPUT_BUMP: ${{ inputs.bump_type }}
-          INPUT_SUBMIT: ${{ inputs.auto_submit }}
+          INPUT_UPLOAD: ${{ inputs.upload_to_appstore }}
         run: |
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             BUMP_TYPE="$INPUT_BUMP"
-            AUTO_SUBMIT="$INPUT_SUBMIT"
+            UPLOAD="$INPUT_UPLOAD"
           else
             MSG_LOWER=$(echo "$COMMIT_MSG" | tr '[:upper:]' '[:lower:]')
             if echo "$MSG_LOWER" | grep -q '\[release:major\]'; then
@@ -102,12 +115,12 @@ jobs:
             else
               BUMP_TYPE="patch"
             fi
-            AUTO_SUBMIT="true"
+            UPLOAD="true"
           fi
 
           echo "bump_type=$BUMP_TYPE" >> "$GITHUB_OUTPUT"
-          echo "auto_submit=$AUTO_SUBMIT" >> "$GITHUB_OUTPUT"
-          echo "Resolved bump_type=$BUMP_TYPE, auto_submit=$AUTO_SUBMIT"
+          echo "upload=$UPLOAD" >> "$GITHUB_OUTPUT"
+          echo "Resolved bump_type=$BUMP_TYPE, upload=$UPLOAD"
 
       - name: Bump app version, commit, and tag
         id: bump
@@ -134,60 +147,107 @@ jobs:
           git tag -a "ios-v${NEW_VERSION}" -m "iOS App Store release v${NEW_VERSION}"
           git push origin HEAD --follow-tags
 
-      - name: Install Mobile dependencies
+      - name: Install Mobile npm dependencies
         working-directory: Mobile
         run: npm ci
 
-      - name: Validate required secrets
-        shell: bash
-        env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-          ASC_APP_ID: ${{ secrets.ASC_APP_ID }}
-          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
-          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
-          ASC_API_KEY_P8_BASE64: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
-        run: |
-          if [ -z "$EXPO_TOKEN" ]; then
-            echo "::error::Missing EXPO_TOKEN GitHub Secret."
-            exit 1
-          fi
-          if [ "${{ steps.release_meta.outputs.auto_submit }}" = "true" ]; then
-            for var in ASC_APP_ID ASC_API_KEY_ID ASC_API_ISSUER_ID ASC_API_KEY_P8_BASE64; do
-              if [ -z "${!var}" ]; then
-                echo "::error::Missing $var GitHub Secret (required for App Store auto-submit)."
-                exit 1
-              fi
-            done
-          fi
+      - name: Generate native iOS project (prebuild)
+        working-directory: Mobile
+        run: npx expo prebuild --platform ios --clean --no-install
+
+      - name: Install CocoaPods dependencies
+        working-directory: Mobile/ios
+        run: pod install --repo-update
 
       - name: Prepare App Store Connect API key
-        if: steps.release_meta.outputs.auto_submit == 'true'
         shell: bash
         env:
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
           ASC_API_KEY_P8_BASE64: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
         run: |
-          KEY_PATH="${{ runner.temp }}/asc-api-key.p8"
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_API_KEY_ID}.p8"
           echo "$ASC_API_KEY_P8_BASE64" | base64 --decode > "$KEY_PATH"
           chmod 600 "$KEY_PATH"
           echo "ASC_API_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
 
-      - name: Build & Submit iOS app via EAS
-        working-directory: Mobile
+      - name: Archive iOS app with Xcode (automatic cloud signing)
+        working-directory: Mobile/ios
         env:
-          ASC_APP_ID: ${{ secrets.ASC_APP_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
           ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          APP_VERSION: ${{ steps.bump.outputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}
         run: |
-          if [ "${{ steps.release_meta.outputs.auto_submit }}" = "true" ]; then
-            eas build --platform ios --profile production --auto-submit --non-interactive
-          else
-            eas build --platform ios --profile production --non-interactive
+          set -o pipefail
+          WORKSPACE=$(find . -maxdepth 1 -name "*.xcworkspace" | head -n 1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          echo "Archiving workspace=$WORKSPACE scheme=$SCHEME version=$APP_VERSION build=$BUILD_NUMBER"
+
+          xcodebuild archive \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/${SCHEME}.xcarchive" \
+            CODE_SIGN_STYLE=Automatic \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            MARKETING_VERSION="$APP_VERSION" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_API_KEY_PATH" \
+            -authenticationKeyID "$ASC_API_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_API_ISSUER_ID"
+
+          echo "ARCHIVE_PATH=$RUNNER_TEMP/${SCHEME}.xcarchive" >> "$GITHUB_ENV"
+
+      - name: Export & Upload to App Store Connect / TestFlight
+        shell: bash
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          UPLOAD: ${{ steps.release_meta.outputs.upload }}
+        run: |
+          set -o pipefail
+          DESTINATION="export"
+          if [ "$UPLOAD" = "true" ]; then
+            DESTINATION="upload"
           fi
+
+          cat <<EOF > "$RUNNER_TEMP/ExportOptions.plist"
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>destination</key>
+            <string>${DESTINATION}</string>
+            <key>signingStyle</key>
+            <string>automatic</string>
+            <key>teamID</key>
+            <string>${APPLE_TEAM_ID}</string>
+            <key>manageAppVersionAndBuildNumber</key>
+            <false/>
+          </dict>
+          </plist>
+          EOF
+
+          xcodebuild -exportArchive \
+            -archivePath "$ARCHIVE_PATH" \
+            -exportPath "$RUNNER_TEMP/ExportedIPA" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_API_KEY_PATH" \
+            -authenticationKeyID "$ASC_API_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_API_ISSUER_ID"
 
       - name: Clean up temporary API key
         if: always()
         shell: bash
-        run: rm -f "${{ runner.temp }}/asc-api-key.p8"
+        run: rm -rf "$HOME/.appstoreconnect/private_keys"
 
       - name: Write release summary
         if: success()
@@ -196,8 +256,7 @@ jobs:
           {
             echo "## iOS App Store Release Complete"
             echo "- **App:** CredentHR (\`com.credentinfotechsolutions.credenthr\`)"
-            echo "- **Version:** \`v${{ steps.bump.outputs.version }}\`"
+            echo "- **Version:** \`v${{ steps.bump.outputs.version }}\` (build \`${{ github.run_number }}\`)"
             echo "- **Bump type:** \`${{ steps.release_meta.outputs.bump_type }}\`"
-            echo "- **Auto-submitted to App Store Connect:** \`${{ steps.release_meta.outputs.auto_submit }}\`"
-            echo "- **Build number:** Auto-incremented remotely by EAS"
+            echo "- **Uploaded to App Store Connect / TestFlight:** \`${{ steps.release_meta.outputs.upload }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
