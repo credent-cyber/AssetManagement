@@ -1,0 +1,11 @@
+@page "/policies"
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize]
+@inject NavigationManager Nav
+
+@code {
+    protected override void OnInitialized()
+    {
+        Nav.NavigateTo("/help?tab=policies", replace: true);
+    }
+}

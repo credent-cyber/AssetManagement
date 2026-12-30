@@ -1,0 +1,423 @@
+@page "/certificate-generation"
+@using AssetManagement.Client.Client
+@using AssetManagement.Client.Pages.GridComponent
+@using AssetManagement.Client.Shared
+@using AssetManagement.Dto.Models
+@using Microsoft.AspNetCore.Authorization
+@inject AppClient client
+@inject IJSRuntime JSRuntime
+@attribute [Authorize]
+
+<Breadcrumb Items="breadcrumbItems" />
+<div class="card shadow-sm mb-4">
+    <div class="card-body">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <h5 class="card-title mb-0">Certificate Generation</h5>
+            <button class="btn btn-primary"
+                    type="button"
+                    disabled="@isLoading"
+                    @onclick="OpenModal">
+                <i class="bi bi-plus-circle me-1"></i>
+                <span>Generate Certificate</span>
+            </button>
+        </div>
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <h6 class="mb-0">Generated Certificate Records</h6>
+            @if (formModel.EmployeeId > 0)
+            {
+                <span class="text-muted small">Showing records for selected employee.</span>
+            }
+        </div>
+        <CertificateGenerationRecordsGrid @ref="recordsGridRef" EmployeeId="formModel.EmployeeId" />
+    </div>
+</div>
+
+@if (isModalOpen)
+{
+    <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Generate Certificate</h5>
+                    <button type="button" class="btn-close" aria-label="Close" @onclick="CloseModal"></button>
+                </div>
+                <div class="modal-body">
+                    <UiAlert Model="alert" />
+
+                    @if (isLoading)
+                    {
+                        <div class="d-flex justify-content-center my-5">
+                            <div class="spinner-border text-primary"></div>
+                        </div>
+                    }
+                    else
+                    {
+                        <EditForm Model="formModel" OnValidSubmit="GenerateCertificate">
+                            <DataAnnotationsValidator />
+                            <ValidationSummary class="mb-3" />
+
+                            <div class="row g-4">
+                                <div class="col-12 col-md-6 col-lg-6">
+                                    <label class="form-label fw-semibold required-field">
+                                        Employee
+                                    </label>
+                                    <DropdownSelect @bind-Value="formModel.EmployeeId"
+                                                    DataSource="employeeDropdown"
+                                                    EventDropdown="OnEmployeeChanged"
+                                                    EmptyText="-- Select Employee --"
+                                                    Css="form-select" />
+                                    <ValidationMessage For="() => formModel.EmployeeId" />
+                                </div>
+
+                                <div class="col-12 col-md-6 col-lg-6">
+                                    <label class="form-label fw-semibold required-field">
+                                        Letter Type
+                                    </label>
+
+                                    <InputRadioGroup @bind-Value="formModel.CertificateType"
+                                                     class="d-flex flex-wrap gap-4 mt-2">
+
+                                        <div class="form-check">
+                                            <InputRadio class="form-check-input"
+                                                        Value="CertificateType.Experience" />
+                                            <label class="form-check-label">
+                                                Experience Certificate
+                                            </label>
+                                        </div>
+
+                                        <div class="form-check">
+                                            <InputRadio class="form-check-input"
+                                                        Value="CertificateType.Relieving" />
+                                            <label class="form-check-label">
+                                                Relieving Letter
+                                            </label>
+                                        </div>
+                                        <div class="form-check">
+                                            <InputRadio class="form-check-input" Value="CertificateType.Both" />
+                                            <label class="form-check-label">Both (ZIP)</label>
+                                        </div>
+                                    </InputRadioGroup>
+                                </div>
+                            </div>
+
+                            <div class="row g-4">
+                                <div class="col-12 col-md-6 col-lg-6">
+                                    <label class="form-label fw-semibold">
+                                        Letter Date
+                                    </label>
+
+                                    <input type="date"
+                                           class="form-control"
+                                           value="@LetterDateStr"
+                                           min="@MinLetterDateStr"
+                                           @onchange="OnLetterDateChanged" />
+
+                                    @if (!IsLetterDateValid())
+                                    {
+                                        <div class="text-danger small mt-1">
+                                            Letter Date cannot be before Last Working Day (@formModel.LastWorkingDay.ToDisplayDate()).
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+
+                            <div class="d-flex justify-content-end mt-4">
+                                <button class="btn btn-primary px-4"
+                                        type="submit"
+                                        disabled="@(!CanSubmit() || isSubmitting)">
+                                    @if (isSubmitting)
+                                    {
+                                        <span class="spinner-border spinner-border-sm me-2"></span>
+                                        <span>Generating...</span>
+                                    }
+                                    else
+                                    {
+                                        <i class="bi bi-download me-1"></i>
+                                        <span>Generate & Download</span>
+                                    }
+                                </button>
+                            </div>
+                        </EditForm>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="modal-backdrop fade show"></div>
+}
+
+@code {
+    private readonly List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Certificate Generation", IsActive = true }
+    };
+
+    private readonly List<PronounOption> pronounOptions = new()
+    {
+        new("He", "He/Him/His", "He", "Him", "His"),
+        new("She", "She/Her/Her", "She", "Her", "Her"),
+        new("They", "They/Them/Their", "They", "Them", "Their")
+    };
+    private string LetterDateStr =>
+    (formModel.LetterDate == default ? DateTime.Today : formModel.LetterDate).ToString("yyyy-MM-dd");
+
+    private string MinLetterDateStr =>
+        (formModel.LastWorkingDay == default) ? "" : formModel.LastWorkingDay.ToString("yyyy-MM-dd");
+
+    private void OnLetterDateChanged(ChangeEventArgs e)
+    {
+        var val = e?.Value?.ToString();
+        if (!string.IsNullOrWhiteSpace(val) && DateTime.TryParse(val, out var parsed))
+            formModel.LetterDate = parsed;
+    }
+
+
+    private void MapPronounsFromTitle(string title)
+    {
+        if (title == "Ms." || title == "Mrs.")
+        {
+            formModel.HeShe = "She";
+            formModel.HimHer = "Her";
+            formModel.HisHer = "Her";
+            formModel.SonDaughterOf = "D/o";
+        }
+        else if (title == "Mx.")
+        {
+            formModel.HeShe = "They";
+            formModel.HimHer = "Them";
+            formModel.HisHer = "Their";
+            formModel.SonDaughterOf = "Child of";
+        }
+        else
+        {
+            formModel.HeShe = "He";
+            formModel.HimHer = "Him";
+            formModel.HisHer = "His";
+            formModel.SonDaughterOf = "S/o";
+        }
+    }
+
+    private readonly AlertModel alert = new();
+    private CertificateGenerationRequest formModel = new();
+    private List<Employee> employees = new();
+    private List<KeyValuePair<string, string>> employeeDropdown = new();
+    private string selectedEmployeeName = string.Empty;
+    private string selectedEmployeeDesignation = string.Empty;
+    private string selectedPronoun = "He";
+    private bool isLoading = true;
+    private bool isSubmitting = false;
+    private bool isModalOpen = false;
+    private CertificateGenerationRecordsGrid? recordsGridRef;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            employees = (await client.GetAllEmployee())?
+                .OrderBy(e => e.EmployeeName)
+                .Where(o => o.Status == EmployeeStatus.Resigned)
+                .ToList() ?? new List<Employee>();
+
+            employeeDropdown = employees
+                .Select(e => new KeyValuePair<string, string>(e.Id.ToString(), $"{e.EmployeeName} (EmpID: {e.EmployeeId})"))
+                .ToList();
+
+            ApplyPronouns(selectedPronoun);
+        }
+        catch
+        {
+            alert.SetError("Failed to load company or employee data.");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+    private void OnTitleChanged(ChangeEventArgs e)
+    {
+        formModel.Title = e?.Value?.ToString() ?? "Mr.";
+
+        // Auto pronoun mapping based on title
+        if (formModel.Title == "Ms.")
+            selectedPronoun = "She";
+        else if (formModel.Title == "Mx.")
+            selectedPronoun = "They";
+        else
+            selectedPronoun = "He";
+
+        ApplyPronouns(selectedPronoun);
+    }
+
+    private void OnEmployeeChanged(string value)
+    {
+        if (!int.TryParse(value, out var employeeId))
+            return;
+
+        var selectedEmployee = employees.FirstOrDefault(e => e.Id == employeeId);
+        if (selectedEmployee == null)
+            return;
+
+        formModel.LastWorkingDay = selectedEmployee.DateOfLeaving;
+
+        // default letter date = last working day
+        formModel.LetterDate = formModel.LastWorkingDay != default
+            ? formModel.LastWorkingDay
+            : DateTime.Today;
+        selectedEmployeeName = selectedEmployee.EmployeeName;
+        selectedEmployeeDesignation = selectedEmployee.Designation;
+        formModel.Title = string.IsNullOrWhiteSpace(selectedEmployee.Title)
+                        ? "Mr."
+                        : selectedEmployee.Title;
+        MapPronounsFromTitle(formModel.Title);
+        formModel.SignerName = "Anil Dara";
+        formModel.SignerDesignation = "Partner";
+        StateHasChanged();
+    }
+
+    private void ApplyPronouns(string key)
+    {
+        var option = pronounOptions.FirstOrDefault(p => p.Key == key) ?? pronounOptions.First();
+        formModel.HeShe = option.HeShe;
+        formModel.HimHer = option.HimHer;
+        formModel.HisHer = option.HisHer;
+    }
+
+    // ✅ HTML min attribute for date input (yyyy-MM-dd)
+    private Dictionary<string, object> GetLetterDateAttributes()
+    {
+        var dict = new Dictionary<string, object>();
+
+        if (formModel.LastWorkingDay != default)
+            dict["min"] = formModel.LastWorkingDay.ToString("yyyy-MM-dd");
+
+        return dict;
+    }
+
+    private bool IsLetterDateValid()
+    {
+        if (formModel.LastWorkingDay == default) return true;
+
+        if (formModel.LetterDate == default) return false;
+
+        return formModel.LetterDate.Date >= formModel.LastWorkingDay.Date;
+    }
+
+
+    private bool CanSubmit()
+    {
+        if (formModel.EmployeeId <= 0) return false;
+        return IsLetterDateValid();
+    }
+    private void OnPronounChanged(ChangeEventArgs args)
+    {
+        selectedPronoun = args?.Value?.ToString() ?? "He";
+        ApplyPronouns(selectedPronoun);
+    }
+    private void EnsurePronounsFromTitle()
+    {
+        // safety
+        formModel.Title = string.IsNullOrWhiteSpace(formModel.Title) ? "Mr." : formModel.Title;
+
+        if (formModel.Title == "Ms.")
+            selectedPronoun = "She";
+        else if (formModel.Title == "Mx.")
+            selectedPronoun = "They";
+        else
+            selectedPronoun = "He";
+
+        ApplyPronouns(selectedPronoun);
+    }
+
+    private async Task GenerateCertificate()
+    {
+        alert.Clear();
+
+        if (formModel.EmployeeId <= 0)
+        {
+            alert.SetError("Please select an employee.");
+            return;
+        }
+
+        if (formModel.LetterDate == default)
+        {
+            alert.SetError("Letter Date is required.");
+            return;
+        }
+
+        if (!IsLetterDateValid())
+        {
+            alert.SetError($"Letter Date cannot be before Last Working Day ({formModel.LastWorkingDay:dd-MM-yyyy}).");
+            return;
+        }
+
+        isSubmitting = true;
+        MapPronounsFromTitle(formModel.Title);
+        try
+        {
+            // ✅ Both selected -> ZIP download
+            if (formModel.CertificateType == CertificateType.Both)
+            {
+                var zipResponse = await client.GenerateCertificateZipAsync(formModel); // new API
+                if (zipResponse?.FileContent == null || zipResponse.FileContent.Length == 0)
+                {
+                    alert.SetError("ZIP generation failed. Please try again.");
+                    return;
+                }
+
+                await JSRuntime.InvokeVoidAsync("downloadFile",
+                    zipResponse.FileName, zipResponse.ContentType, zipResponse.FileContent);
+
+                alert.SetSuccess("ZIP generated successfully.");
+                recordsGridRef?.RefreshGrid();
+                isModalOpen = false;
+                return;
+            }
+
+            // existing single certificate logic
+            var response = await client.GenerateCertificateAsync(formModel);
+            if (response?.FileContent == null || response.FileContent.Length == 0)
+            {
+                alert.SetError("Certificate generation failed. Please try again.");
+                return;
+            }
+
+            await JSRuntime.InvokeVoidAsync("downloadFile", response.FileName, response.ContentType, response.FileContent);
+            alert.SetSuccess("Certificate generated successfully.");
+            recordsGridRef?.RefreshGrid();
+            isModalOpen = false;
+        }
+        catch
+        {
+            alert.SetError("Failed to generate certificate.");
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+   
+
+    private void OpenModal()
+    {
+        alert.Clear();
+
+        if (formModel.Title == "Ms.")
+            selectedPronoun = "She";
+        else if (formModel.Title == "Mx.")
+            selectedPronoun = "They";
+        else
+            selectedPronoun = "He";
+
+        ApplyPronouns(selectedPronoun);
+
+        isModalOpen = true;
+    }
+
+    private void CloseModal()
+    {
+        isModalOpen = false;
+    }
+
+    private sealed record PronounOption(string Key, string Label, string HeShe, string HimHer, string HisHer);
+}

@@ -1,0 +1,49 @@
+@using AssetManagement.Dto.Models
+@inherits RowDialogBase<EmployeeOnboardingDto>
+
+@* Deletes an onboarding record (was EmployeeOnboardeeDeleteButton). *@
+<SimpleDailog Title="Delete this data" Show="@show" OnCloseDialog="CloseAsync">
+    @if (show)
+    {
+        @if (!completed && !processing)
+        {
+            <div class="text-center p-2">
+                <p class="mb-3">Are you sure want to delete this onboarding record?</p>
+                <div class="d-flex gap-2 justify-content-center flex-wrap">
+                    <button class="btn btn-sm btn-danger" @onclick="DeleteAsync">
+                        <i class="bi bi-trash"></i> Yes, Delete
+                    </button>
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="CloseAsync">Cancel</button>
+                </div>
+            </div>
+        }
+        else if (completed)
+        {
+            <div style="text-align:center;">@message</div>
+            <br />
+        }
+        else
+        {
+            <div style="text-align:center">
+                <div class="lds-ellipsis"><div></div><div></div><div></div><div></div></div>
+            </div>
+        }
+        <br />
+    }
+</SimpleDailog>
+
+@code {
+    private bool processing;
+    private bool completed;
+    private string message = string.Empty;
+
+    private async Task DeleteAsync()
+    {
+        processing = true;
+        var (_, text) = await client.DeleteOnboardeeById(Item.Id);
+        message = text;
+        completed = true;
+        processing = false;
+        await ChangedAsync();
+    }
+}

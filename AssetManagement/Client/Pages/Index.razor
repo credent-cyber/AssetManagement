@@ -1,0 +1,1339 @@
+@page "/"
+@using System.Globalization
+@using AssetManagement.Client.Client;
+@using AssetManagement.Client.Helpers;
+@using AssetManagement.Dto.Dashboard;
+@using AssetManagement.Dto.Models;
+@using AssetManagement.Dto.Enum;
+@using AssetManagement.Client.Shared
+@using AssetManagement.Client.Services
+@using AssetManagement.Client.Modules.Announcements
+@using AssetManagement.Dto.Modules.Announcements
+@implements IDisposable
+@inject NavigationManager NavigationManager
+@inject AppClient client
+@inject AnnouncementClient AnnouncementClient
+@inject CompanySelectionService CompanySelectionService
+@inject AssetManagement.Client.Modules.Attendance.AttendanceClient AttendanceClient
+@inject AssetManagement.Client.Modules.Leave.LeaveClient LeaveClient
+@inject AssetManagement.Client.Modules.Security.RoleGrantClient Grants
+@inject ILogger<Index> Logger
+@attribute [Authorize]
+
+<PageTitle>Credent Suite | Dashboard</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<style>
+    .cc { --gap:13px; display:flex; flex-direction:column; gap:var(--gap); }
+
+    /* ── Top command bar ── */
+    .cc-bar { display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap; }
+    .cc-hi h3 { margin:0; font-size:1.2rem; font-weight:800; color:var(--color-text); letter-spacing:-.3px; }
+    .cc-hi span { font-size:12.5px; color:var(--color-text-muted); }
+    .cc-tools { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+    .cc-clock { text-align:right; padding-right:4px; }
+    .cc-clock .d { font-size:15px; font-weight:700; color:var(--color-text); line-height:1.1; }
+    .cc-clock .s { font-size:11.5px; color:var(--color-text-subtle); }
+    .cc-seg { display:inline-flex; align-items:center; gap:8px; background:var(--color-surface); border:1px solid var(--color-border); border-radius:12px; padding:8px 12px; box-shadow:var(--shadow-xs); }
+    .cc-seg label { margin:0; font-size:11px; text-transform:uppercase; letter-spacing:.6px; color:var(--color-text-subtle); font-weight:700; }
+    .cc-seg select { border:none; background:transparent; color:var(--color-text); font-weight:700; font-size:13.5px; outline:none; cursor:pointer; }
+    /* The native option popup keeps the browser's own (light) palette, so in dark mode the
+       light-on-light text was unreadable. Paint the options and tell the UA the widget is dark. */
+    .cc-seg select option { background:var(--color-surface); color:var(--color-text); font-weight:600; }
+    body.dark-mode .cc-seg select { color-scheme: dark; }
+    body.dark-mode .cc-seg select option { background:var(--color-surface); color:var(--color-text); }
+
+    /* ── Metric ribbon ── */
+    .ribbon { display:grid; grid-template-columns:repeat(4,1fr); gap:var(--gap); }
+    @@media (max-width:820px){ .ribbon{ grid-template-columns:repeat(2,1fr);} }
+    .rib { display:flex; align-items:center; gap:11px; padding:12px 14px; border-radius:13px; color:#fff; position:relative; overflow:hidden; box-shadow:var(--shadow-sm); text-decoration:none; }
+    .rib::after{ content:""; position:absolute; right:-24px; top:-24px; width:84px; height:84px; background:rgba(255,255,255,.14); border-radius:50%; }
+    .rib img{ width:38px; height:38px; filter:drop-shadow(0 3px 5px rgba(0,0,0,.28)); position:relative; z-index:1; }
+    .rib .n{ font-size:23px; font-weight:800; line-height:1; font-variant-numeric:tabular-nums; }
+    .rib .l{ font-size:11.5px; opacity:.92; font-weight:600; margin-top:3px; }
+    .rib.r1{ background:linear-gradient(135deg,#0ea5e9,#0369a1); }
+    .rib.r2{ background:linear-gradient(135deg,#10b981,#047857); }
+    .rib.r3{ background:linear-gradient(135deg,#8b5cf6,#6d28d9); }
+    .rib.r4{ background:linear-gradient(135deg,#f43f5e,#be123c); }
+
+    /* ── Bento grid ── */
+    .bento { display:grid; grid-template-columns:repeat(12,1fr); gap:var(--gap); grid-auto-rows:minmax(10px,auto); align-items:stretch; }
+    .cell { background:var(--color-surface); border:1px solid var(--color-border); border-radius:14px; box-shadow:var(--shadow-xs); padding:14px 15px; display:flex; flex-direction:column; }
+    .cell h5 { margin:0 0 2px; font-size:13px; font-weight:700; color:var(--color-text); display:flex; align-items:center; gap:7px; }
+    .cell h5 i { color:var(--color-primary); }
+    .cell .sub { font-size:11px; color:var(--color-text-subtle); margin-bottom:11px; }
+    .sp3{ grid-column:span 3; } .sp4{ grid-column:span 4; } .sp5{ grid-column:span 5; } .sp6{ grid-column:span 6; }
+    .sp7{ grid-column:span 7; } .sp8{ grid-column:span 8; } .sp12{ grid-column:span 12; }
+    @@media (max-width:960px){ .sp3,.sp4,.sp5,.sp6,.sp7,.sp8{ grid-column:span 12; } }
+
+    /* ── Radial ring ── */
+    .ringwrap { position:relative; width:128px; height:128px; margin:auto auto 0; }
+    .ringwrap svg{ width:128px; height:128px; transform:rotate(-90deg); }
+    .ring-bg{ fill:none; stroke:var(--color-surface-alt); stroke-width:11; }
+    .ring-fg{ fill:none; stroke-width:11; stroke-linecap:round; transition:stroke-dasharray .7s ease; }
+    .ring-c { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; }
+    .ring-c .big{ font-size:27px; font-weight:800; color:var(--color-text); line-height:1; }
+    .ring-c .cap{ font-size:10px; color:var(--color-text-subtle); text-transform:uppercase; letter-spacing:.6px; margin-top:2px; }
+    .ring-foot{ display:flex; justify-content:center; gap:14px; margin-top:7px; margin-bottom:auto; }
+    .ring-foot div{ text-align:center; }
+    .ring-foot .v{ font-size:15px; font-weight:800; color:var(--color-text); }
+    .ring-foot .k{ font-size:10.5px; color:var(--color-text-muted); }
+
+    /* ── Recent activity feed (scrolls inside the card, never inflates the row) ── */
+    .feed-wrap { position:relative; flex:1 1 auto; min-height:120px; }
+    .feed { position:absolute; inset:0; display:flex; flex-direction:column; gap:2px; overflow-y:auto; padding-right:4px; }
+    /* The fill-the-row box above only works beside a taller card. Next to another feed, or alone on
+       a row under 960px, nothing gives the row any height, so the box sat at its 120px floor and
+       showed two of five items behind a scrollbar. A short, capped feed takes its own height. */
+    .feed-wrap.fit { min-height:0; }
+    .feed-wrap.fit .feed { position:static; overflow:visible; padding-right:0; }
+    @@media (max-width:960px){ .feed-wrap { min-height:0; } .feed { position:static; overflow:visible; padding-right:0; } }
+    .feed::-webkit-scrollbar { width:6px; }
+    .feed::-webkit-scrollbar-thumb { background:var(--color-border); border-radius:99px; }
+    .feed::-webkit-scrollbar-track { background:transparent; }
+    .feed-item{ display:flex; align-items:flex-start; gap:11px; padding:8px 4px; border-bottom:1px solid var(--color-border); }
+    .feed-item:last-child{ border-bottom:none; }
+    .feed-ic{ width:32px; height:32px; flex-shrink:0; border-radius:9px; display:flex; align-items:center; justify-content:center; color:#fff; font-size:15px; box-shadow:var(--shadow-xs); }
+    .feed-tx{ flex:1; min-width:0; }
+    .feed-tx .t{ font-size:12.5px; color:var(--color-text); line-height:1.35; }
+    .feed-tx .t b{ font-weight:700; }
+    .feed-tx .m{ font-size:11px; color:var(--color-text-subtle); margin-top:1px; }
+    .feed-ago{ font-size:10.5px; color:var(--color-text-subtle); white-space:nowrap; font-weight:600; }
+
+    /* ── Split (temp/perm) ── */
+    .split { display:flex; height:100%; flex-direction:column; justify-content:center; gap:16px; }
+    .split-row .top{ display:flex; justify-content:space-between; align-items:baseline; margin-bottom:6px; }
+    .split-row .top b{ font-size:22px; font-weight:800; color:var(--color-text); }
+    .split-row .top span{ font-size:12.5px; color:var(--color-text-muted); font-weight:600; }
+    .split-track{ height:12px; border-radius:99px; background:var(--color-surface-alt); overflow:hidden; }
+    .split-fill{ height:100%; border-radius:99px; transition:width .6s ease; }
+
+    /* ── Ranked bars ── */
+    .rank { display:flex; flex-direction:column; gap:11px; margin-top:2px; }
+    .rank-row{ display:grid; grid-template-columns:120px 1fr 42px; align-items:center; gap:10px; }
+    .rank-row .nm{ font-size:12.5px; color:var(--color-text); font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .rank-track{ height:14px; background:var(--color-surface-alt); border-radius:99px; overflow:hidden; }
+    .rank-fill{ height:100%; border-radius:99px; transition:width .6s ease; }
+    .rank-row .ct{ font-size:12.5px; font-weight:800; color:var(--color-text); text-align:right; font-variant-numeric:tabular-nums; }
+    .rank.compact{ margin:auto 0; gap:10px; }
+    .rank.compact .rank-row{ grid-template-columns:58px 1fr 28px; gap:8px; }
+    .rank.compact .nm{ font-size:12px; }
+    .bday-today{ color:#db2777 !important; font-weight:800 !important; }
+
+    /* ── Proportion bar (status) ── */
+    .prop { display:flex; height:28px; border-radius:8px; overflow:hidden; margin:auto 0 12px; }
+    .prop span{ display:flex; align-items:center; justify-content:center; color:#fff; font-size:11px; font-weight:700; min-width:0; transition:flex-grow .6s ease; }
+    .chips{ display:flex; flex-wrap:wrap; gap:8px 16px; margin-bottom:auto; }
+    .chips span{ display:inline-flex; align-items:center; gap:7px; font-size:12px; color:var(--color-text-muted); }
+    .chips i{ width:11px; height:11px; border-radius:3px; }
+    .chips b{ color:var(--color-text); }
+
+    /* ── Leaderboard ── */
+    .lead { width:100%; border-collapse:collapse; }
+    /* The minibars (60px track + 30px value) put a ~440px floor under the leaderboard; on a phone it
+       ran out of its card and was clipped at the screen edge. The card scrolls it sideways instead. */
+    .cell:has(> .lead) { overflow-x:auto; }
+    .lead th{ text-align:left; font-size:10.5px; text-transform:uppercase; letter-spacing:.5px; color:var(--color-text-subtle); font-weight:700; padding:0 10px 9px; border-bottom:1px solid var(--color-border); }
+    .lead td{ padding:11px 10px; border-bottom:1px solid var(--color-border); vertical-align:middle; }
+    .lead tr:last-child td{ border-bottom:none; }
+    .lead .co{ font-weight:800; color:var(--color-text); font-size:13px; }
+    .lead .rankno{ display:inline-flex; width:22px; height:22px; border-radius:6px; background:var(--color-surface-alt); color:var(--color-text-muted); font-size:11px; font-weight:800; align-items:center; justify-content:center; margin-right:9px; }
+    .minibar{ display:flex; align-items:center; gap:8px; }
+    .minibar .mt{ flex:1; height:8px; background:var(--color-surface-alt); border-radius:99px; overflow:hidden; min-width:60px; }
+    .minibar .mf{ height:100%; border-radius:99px; }
+    .minibar .mv{ font-size:12px; font-weight:700; color:var(--color-text); width:30px; text-align:right; font-variant-numeric:tabular-nums; }
+
+    .empty { text-align:center; color:var(--color-text-subtle); font-size:12.5px; padding:22px 0; }
+
+    /* ── Personal dashboard (employee view) ── */
+    .pd-rows { display:flex; flex-direction:column; gap:2px; margin:2px 0 auto; }
+    .pd-row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:7px 2px; border-bottom:1px solid var(--color-border); font-size:12.5px; color:var(--color-text-muted); }
+    .pd-row:last-child { border-bottom:none; }
+    .pd-row b { font-size:13px; font-weight:700; color:var(--color-text); }
+    .pd-link { margin-top:12px; align-self:flex-start; display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; color:var(--color-primary); text-decoration:none; }
+    .pd-link:hover { text-decoration:underline; }
+
+    /* Interactive Hover Styles for Drilldown */
+    .rank-row.interactive { cursor:pointer; padding: 4px 6px; border-radius: 8px; transition: background 0.15s ease; }
+    .rank-row.interactive:hover { background: var(--color-surface-alt); }
+    .prop-segment { cursor:pointer; position: relative; border-right: 1px solid rgba(255,255,255,0.15); transition: opacity 0.15s ease; }
+    .prop-segment:hover { opacity: 0.85; }
+    .prop-segment:last-child { border-right: none; }
+    .chip-interactive { cursor:pointer; padding: 3px 8px; border-radius: 6px; transition: background 0.15s ease; }
+    .chip-interactive:hover { background: var(--color-surface-alt); }
+    .split-row.interactive { cursor:pointer; padding: 6px 10px; border-radius: 10px; transition: background 0.15s ease; }
+    .split-row.interactive:hover { background: var(--color-surface-alt); }
+    .metric-item-interactive { cursor:pointer; padding: 6px 8px; border-radius: 10px; transition: background 0.15s ease; }
+    .metric-item-interactive:hover { background: rgba(0,0,0,0.05); }
+    [data-theme="dark"] .metric-item-interactive:hover { background: rgba(255,255,255,0.05); }
+
+    /* ── Drilldown Modal popup ── */
+    .drilldown-modal-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(15, 23, 42, 0.6);
+        backdrop-filter: blur(4px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 10000;
+        animation: fadeIn 0.2s ease;
+    }
+    .drilldown-modal-content {
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        border-radius: 16px;
+        box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.3), 0 8px 10px -6px rgb(0 0 0 / 0.3);
+        width: 90%;
+        max-width: 850px;
+        max-height: 80vh;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        animation: slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .drilldown-modal-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 16px 20px;
+        border-bottom: 1px solid var(--color-border);
+    }
+    .drilldown-modal-header h3 {
+        margin: 0;
+        font-size: 1.15rem;
+        font-weight: 800;
+        color: var(--color-text);
+        letter-spacing: -0.3px;
+    }
+    .drilldown-modal-header .close-btn {
+        background: transparent;
+        border: none;
+        color: var(--color-text-subtle);
+        font-size: 24px;
+        cursor: pointer;
+        padding: 0;
+        line-height: 1;
+        transition: color 0.15s ease;
+    }
+    .drilldown-modal-header .close-btn:hover {
+        color: var(--color-text);
+    }
+    .drilldown-modal-body {
+        padding: 20px;
+        overflow-y: auto;
+        flex: 1;
+        scrollbar-width: thin;
+    }
+    .drilldown-modal-body::-webkit-scrollbar {
+        width: 6px;
+    }
+    .drilldown-modal-body::-webkit-scrollbar-thumb {
+        background: var(--color-border);
+        border-radius: 99px;
+    }
+    .drilldown-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12.5px;
+    }
+    .drilldown-table th {
+        text-align: left;
+        font-size: 10.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: var(--color-text-subtle);
+        font-weight: 700;
+        padding: 10px 12px;
+        border-bottom: 2px solid var(--color-border);
+        background: var(--color-surface-alt);
+    }
+    .drilldown-table td {
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--color-border);
+        color: var(--color-text);
+        vertical-align: middle;
+    }
+    .drilldown-table tr:hover td {
+        background: var(--color-surface-alt);
+    }
+    .empty-text {
+        text-align: center;
+        color: var(--color-text-subtle);
+        font-size: 13px;
+        padding: 30px 0;
+    }
+    @@keyframes fadeIn {
+        from { opacity: 0; }
+        to { opacity: 1; }
+    }
+    @@keyframes slideUp {
+        from { transform: translateY(16px); opacity: 0; }
+        to { transform: translateY(0); opacity: 1; }
+    }
+</style>
+
+@if (IsLoading)
+{
+    <div class="col-sm-12" style="margin-top:36vh"><div class="loader-progress"></div></div>
+}
+else if (showOrg)
+{
+    <div class="cc">
+
+        <!-- COMMAND BAR -->
+        <div class="cc-bar">
+            <div class="cc-hi">
+                <h3>@Greeting 👋</h3>
+                <span>Operational snapshot of your workforce and assets.</span>
+            </div>
+            <div class="cc-tools">
+                @if (CompanyCodes != null && CompanyCodes.Any())
+                {
+                    <div class="cc-seg">
+                        <label>Scope</label>
+                        <select @bind="SelectedCompany">
+                            @foreach (var cc in CompanyCodes) { <option value="@cc">@cc</option> }
+                        </select>
+                    </div>
+                }
+                <div class="cc-clock">
+                    <div class="d">@DateTime.Now.ToLongWeekdayDate()</div>
+                    <div class="s">@DateTime.Now.ToString("yyyy")</div>
+                </div>
+            </div>
+        </div>
+
+        @* METRIC RIBBON (org-wide). Each tile links straight into a gated page, so each is drawn
+           only for someone who can open it — an ungated link here handed a user a door the sidebar
+           had already decided not to show them, and the page behind it answers 403. *@
+        <div class="ribbon">
+            @if (canSeeCompanies)
+            {
+                <a class="rib r1" href="companies">
+                    <img src="/assets/img/nav3d/companies.svg" alt="" />
+                    <div><div class="n">@dashboardStatics.Companies</div><div class="l">Companies</div></div>
+                </a>
+            }
+            @if (canSeeEmployees)
+            {
+                <a class="rib r2" href="employees">
+                    <img src="/assets/img/nav3d/employees.svg" alt="" />
+                    <div><div class="n">@dashboardStatics.Employees</div><div class="l">Employees</div></div>
+                </a>
+            }
+            @if (canSeeAssets)
+            {
+                <a class="rib r3" href="assets">
+                    <img src="/assets/img/nav3d/assets.svg" alt="" />
+                    <div><div class="n">@dashboardStatics.Assets</div><div class="l">Assets</div></div>
+                </a>
+            }
+            @if (canSeeAllocations)
+            {
+                <a class="rib r4" href="allocations">
+                    <img src="/assets/img/nav3d/allocations.svg" alt="" />
+                    <div><div class="n">@dashboardStatics.Allocations</div><div class="l">Allocations</div></div>
+                </a>
+            }
+        </div>
+
+        <!-- BENTO GRID (selected company = @SelectedCompany) -->
+        <div class="bento">
+
+            <!-- Asset utilization ring -->
+            <div class="cell sp4">
+                <h5><i class="bi bi-speedometer2"></i> Asset Utilization</h5>
+                <div class="sub">@SelectedCompany · allocated vs total</div>
+                <div class="ringwrap">
+                    <svg viewBox="0 0 128 128">
+                        <circle class="ring-bg" cx="64" cy="64" r="54" />
+                        <circle class="ring-fg" cx="64" cy="64" r="54" stroke="url(#gU)"
+                                stroke-dasharray="@Dash(UtilPct)" />
+                        <defs><linearGradient id="gU" x1="0" y1="0" x2="1" y2="1">
+                            <stop offset="0" stop-color="#8b5cf6" /><stop offset="1" stop-color="#6d28d9" />
+                        </linearGradient></defs>
+                    </svg>
+                    <div class="ring-c"><div class="big">@UtilPct%</div><div class="cap">in use</div></div>
+                </div>
+                <div class="ring-foot">
+                    <div class="metric-item-interactive" @onclick="() => OpenAssetDrilldown(AllocationStatus.Allocated)"><div class="v">@selAllocated</div><div class="k">Allocated</div></div>
+                    <div class="metric-item-interactive" @onclick="() => OpenAssetDrilldown(AllocationStatus.Free)"><div class="v">@selFree</div><div class="k">Free</div></div>
+                    <div class="metric-item-interactive" @onclick="() => OpenAssetDrilldown(null)"><div class="v">@selTotal</div><div class="k">Total</div></div>
+                </div>
+            </div>
+
+            <!-- Allocation split -->
+            <div class="cell sp4">
+                <h5><i class="bi bi-shuffle"></i> Allocation Mix</h5>
+                <div class="sub">temporary vs permanent</div>
+                <div class="split">
+                    <div class="split-row interactive" @onclick="() => OpenAllocationTypeDrilldown(AllocationType.Temporary)">
+                        <div class="top"><b>@kTempAlloc</b><span>Temporary · @Wid(kTempAlloc, kTempAlloc + kPermAlloc)%</span></div>
+                        <div class="split-track"><div class="split-fill" style="width:@Wid(kTempAlloc, kTempAlloc + kPermAlloc)%; background:linear-gradient(90deg,#f59e0b,#d97706);"></div></div>
+                    </div>
+                    <div class="split-row interactive" @onclick="() => OpenAllocationTypeDrilldown(AllocationType.Permanent)">
+                        <div class="top"><b>@kPermAlloc</b><span>Permanent · @Wid(kPermAlloc, kTempAlloc + kPermAlloc)%</span></div>
+                        <div class="split-track"><div class="split-fill" style="width:@Wid(kPermAlloc, kTempAlloc + kPermAlloc)%; background:linear-gradient(90deg,#4f46e5,#4338ca);"></div></div>
+                    </div>
+                    @if (kTempAlloc + kPermAlloc == 0) { <div class="empty">No allocations for @SelectedCompany.</div> }
+                </div>
+            </div>
+
+            <!-- Asset health ring -->
+            <div class="cell sp4">
+                <h5><i class="bi bi-heart-pulse"></i> Asset Health</h5>
+                <div class="sub">@SelectedCompany · active vs discarded</div>
+                <div class="ringwrap">
+                    <svg viewBox="0 0 128 128">
+                        <circle class="ring-bg" cx="64" cy="64" r="54" />
+                        <circle class="ring-fg" cx="64" cy="64" r="54" stroke="url(#gH)"
+                                stroke-dasharray="@Dash(HealthPct)" />
+                        <defs><linearGradient id="gH" x1="0" y1="0" x2="1" y2="1">
+                            <stop offset="0" stop-color="#34d399" /><stop offset="1" stop-color="#059669" />
+                        </linearGradient></defs>
+                    </svg>
+                    <div class="ring-c"><div class="big">@HealthPct%</div><div class="cap">active</div></div>
+                </div>
+                <div class="ring-foot">
+                    <div class="metric-item-interactive" @onclick="() => OpenAssetHealthDrilldown(AssetStatus.Active)"><div class="v">@selActive</div><div class="k">Active</div></div>
+                    <div class="metric-item-interactive" @onclick="() => OpenAssetHealthDrilldown(AssetStatus.Discarded)"><div class="v">@selDiscarded</div><div class="k">Discarded</div></div>
+                </div>
+            </div>
+
+            <!-- Department ranking -->
+            <div class="cell sp4">
+                <h5><i class="bi bi-people-fill"></i> Headcount by Department</h5>
+                <div class="sub">@SelectedCompany · @kSelEmployees employees</div>
+                @if (DeptItems.Any())
+                {
+                    <div class="rank">
+                        @{ var dmax = DeptItems.Max(d => d.Count); var di = 0; }
+                        @foreach (var d in DeptItems)
+                        {
+                            <div class="rank-row interactive" @onclick="() => OpenDepartmentDrilldown(d.Department)">
+                                <div class="nm" title="@d.Department">@d.Department</div>
+                                <div class="rank-track"><div class="rank-fill" style="width:@Wid(d.Count, dmax)%; background:@palette[di % palette.Length];"></div></div>
+                                <div class="ct">@d.Count</div>
+                            </div>
+                            di++;
+                        }
+                    </div>
+                }
+                else { <div class="empty">No department data for @SelectedCompany.</div> }
+            </div>
+
+            <!-- Employee status proportion -->
+            <div class="cell sp4">
+                <h5><i class="bi bi-diagram-2-fill"></i> Workforce Status</h5>
+                <div class="sub">@SelectedCompany · distribution</div>
+                @if (StatusItems.Any())
+                {
+                    var stotal = StatusItems.Sum(s => s.Count);
+                    <div class="prop">
+                        @{ var si = 0; }
+                        @foreach (var s in StatusItems)
+                        {
+                            <span class="prop-segment" style="flex-grow:@s.Count; background:@palette[(si + 4) % palette.Length];" title="@s.Status - Click to view details" @onclick="() => OpenStatusDrilldown(s.Status)">
+                                @(stotal > 0 && (double)s.Count / stotal > 0.1 ? s.Count.ToString() : "")
+                            </span>
+                            si++;
+                        }
+                    </div>
+                    <div class="chips">
+                        @{ var ci = 0; }
+                        @foreach (var s in StatusItems)
+                        {
+                            <span class="chip-interactive" @onclick="() => OpenStatusDrilldown(s.Status)"><i style="background:@palette[(ci + 4) % palette.Length]"></i>@s.Status <b>@s.Count</b></span>
+                            ci++;
+                        }
+                    </div>
+                }
+                else { <div class="empty">No status data for @SelectedCompany.</div> }
+            </div>
+
+            <!-- Recent activity -->
+            <div class="cell sp4">
+                <h5><i class="bi bi-activity"></i> Recent Activity</h5>
+                <div class="sub">latest joinees &amp; allocations</div>
+                @if (Activity.Any())
+                {
+                    <div class="feed-wrap">
+                        <div class="feed">
+                            @foreach (var it in Activity)
+                            {
+                                <div class="feed-item">
+                                    <div class="feed-ic" style="background:@it.Accent;"><i class="bi @it.Icon"></i></div>
+                                    <div class="feed-tx">
+                                        <div class="t">@((MarkupString)it.Title)</div>
+                                        <div class="m">@it.Meta</div>
+                                    </div>
+                                    <div class="feed-ago">@it.Ago</div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+                else { <div class="empty">No recent activity.</div> }
+            </div>
+
+            <!-- Gender split -->
+            <div class="cell sp3">
+                <h5><i class="bi bi-gender-ambiguous"></i> Gender Split</h5>
+                <div class="sub">@SelectedCompany · @GenderTotal staff</div>
+                @if (GenderTotal > 0)
+                {
+                    <div class="rank compact">
+                        <div class="rank-row interactive" @onclick="() => OpenGenderDrilldown(GenderEnum.Male)"><div class="nm">Male</div><div class="rank-track"><div class="rank-fill" style="width:@Wid(gMale, GenderTotal)%; background:linear-gradient(90deg,#60a5fa,#2563eb);"></div></div><div class="ct">@gMale</div></div>
+                        <div class="rank-row interactive" @onclick="() => OpenGenderDrilldown(GenderEnum.Female)"><div class="nm">Female</div><div class="rank-track"><div class="rank-fill" style="width:@Wid(gFemale, GenderTotal)%; background:linear-gradient(90deg,#f472b6,#db2777);"></div></div><div class="ct">@gFemale</div></div>
+                        @if (gOther > 0)
+                        {
+                            <div class="rank-row interactive" @onclick="() => OpenGenderDrilldown(GenderEnum.Other)"><div class="nm">Other</div><div class="rank-track"><div class="rank-fill" style="width:@Wid(gOther, GenderTotal)%; background:linear-gradient(90deg,#cbd5e1,#94a3b8);"></div></div><div class="ct">@gOther</div></div>
+                        }
+                    </div>
+                }
+                else { <div class="empty">No gender data for @SelectedCompany.</div> }
+            </div>
+
+            <!-- Age groups -->
+            <div class="cell sp3">
+                <h5><i class="bi bi-bar-chart-steps"></i> Age Groups</h5>
+                <div class="sub">@SelectedCompany · years</div>
+                @if (AgeBuckets.Any(b => b.count > 0))
+                {
+                    var amax = Math.Max(1, AgeBuckets.Max(b => b.count));
+                    <div class="rank compact">
+                        @{ var ai = 0; }
+                        @foreach (var b in AgeBuckets)
+                        {
+                            <div class="rank-row interactive" @onclick="() => OpenAgeDrilldown(b.label)"><div class="nm">@b.label</div><div class="rank-track"><div class="rank-fill" style="width:@Wid(b.count, amax)%; background:@palette[(ai + 1) % palette.Length];"></div></div><div class="ct">@b.count</div></div>
+                            ai++;
+                        }
+                    </div>
+                }
+                else { <div class="empty">No age data for @SelectedCompany.</div> }
+            </div>
+
+            <!-- Upcoming birthdays -->
+            <div class="cell sp6">
+                <h5><i class="bi bi-cake2-fill"></i> Upcoming Birthdays</h5>
+                <div class="sub">@SelectedCompany · next 30 days</div>
+                @if (Birthdays.Any())
+                {
+                    <div class="feed-wrap">
+                        <div class="feed">
+                            @foreach (var b in Birthdays)
+                            {
+                                <div class="feed-item">
+                                    <div class="feed-ic" style="background:linear-gradient(135deg,#f472b6,#db2777);"><i class="bi bi-cake2-fill"></i></div>
+                                    <div class="feed-tx">
+                                        <div class="t"><b>@b.Name</b> turns @b.TurningAge</div>
+                                        <div class="m">@b.Date.ToLongWeekdayDate()</div>
+                                    </div>
+                                    <div class="feed-ago @(b.DaysAway == 0 ? "bday-today" : "")">@(b.DaysAway == 0 ? "🎂 Today" : b.When)</div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+                else { <div class="empty">No birthdays in the next 30 days.</div> }
+            </div>
+
+            <!-- Work anniversaries -->
+            <div class="cell sp6">
+                <h5><i class="bi bi-award-fill"></i> Work Anniversaries</h5>
+                <div class="sub">@SelectedCompany · next 30 days</div>
+                @if (Anniversaries.Any())
+                {
+                    <div class="feed-wrap">
+                        <div class="feed">
+                            @foreach (var a in Anniversaries)
+                            {
+                                <div class="feed-item">
+                                    <div class="feed-ic" style="background:linear-gradient(135deg,#8b5cf6,#6d28d9);"><i class="bi bi-award-fill"></i></div>
+                                    <div class="feed-tx">
+                                        <div class="t"><b>@a.Name</b> completes @a.Years year@(a.Years == 1 ? "" : "s")</div>
+                                        <div class="m">@a.Date.ToLongWeekdayDate()</div>
+                                    </div>
+                                    <div class="feed-ago @(a.DaysAway == 0 ? "bday-today" : "")">@(a.DaysAway == 0 ? "🎊 Today" : a.When)</div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+                else { <div class="empty">No anniversaries in the next 30 days.</div> }
+            </div>
+
+            <!-- Latest announcements -->
+            <div class="cell sp6">
+                <h5><i class="bi bi-megaphone-fill"></i> Latest Announcements</h5>
+                <div class="sub">what's new across the portal</div>
+                @if (LatestAnnouncements.Any())
+                {
+                    <div class="feed-wrap fit">
+                        <div class="feed">
+                            @foreach (var an in LatestAnnouncements)
+                            {
+                                <div class="feed-item" style="cursor:pointer;" @onclick="@(() => NavigationManager.NavigateTo("/announcements"))">
+                                    <div class="feed-ic" style="background:linear-gradient(135deg,#4f46e5,#4338ca);"><i class="bi @(an.IsPinned ? "bi-pin-angle-fill" : "bi-megaphone")"></i></div>
+                                    <div class="feed-tx">
+                                        <div class="t"><b>@an.Title</b></div>
+                                        <div class="m">@an.PublishedBy@(an.PublishedAt.HasValue ? $" · {an.PublishedAt.Value.ToLocalTime().ToDayMonth()}" : "")</div>
+                                    </div>
+                                    @if (!an.IsRead) { <div class="feed-ago" style="color:var(--color-primary);font-weight:800;">New</div> }
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+                else { <div class="empty">No announcements yet.</div> }
+            </div>
+
+            <!-- Company leaderboard -->
+            <div class="cell sp12">
+                <h5><i class="bi bi-trophy-fill"></i> Company Leaderboard</h5>
+                <div class="sub">across all companies · relative scale</div>
+                @if (Leaders.Any())
+                {
+                    <table class="lead">
+                        <thead>
+                            <tr><th style="width:24%">Company</th><th style="width:26%">Assets</th><th style="width:25%">Employees</th><th style="width:25%">Allocations</th></tr>
+                        </thead>
+                        <tbody>
+                            @{ var rnk = 1; }
+                            @foreach (var c in Leaders)
+                            {
+                                <tr>
+                                    <td><span class="rankno">@rnk</span><span class="co">@c.CompanyCode</span></td>
+                                    <td><div class="minibar"><div class="mt"><div class="mf" style="width:@Wid(c.TotalAssets, maxAssets)%; background:linear-gradient(90deg,#8b5cf6,#6d28d9);"></div></div><span class="mv">@c.TotalAssets</span></div></td>
+                                    <td><div class="minibar"><div class="mt"><div class="mf" style="width:@Wid(c.TotalEmployees, maxEmp)%; background:linear-gradient(90deg,#10b981,#047857);"></div></div><span class="mv">@c.TotalEmployees</span></div></td>
+                                    <td><div class="minibar"><div class="mt"><div class="mf" style="width:@Wid(c.TotalAllocations, maxAlloc)%; background:linear-gradient(90deg,#0ea5e9,#0369a1);"></div></div><span class="mv">@c.TotalAllocations</span></div></td>
+                                </tr>
+                                rnk++;
+                            }
+                        </tbody>
+                    </table>
+                }
+                else { <div class="empty">No company data available.</div> }
+            </div>
+
+        </div>
+
+        <!-- DRILLDOWN MODAL POPUP -->
+        @if (showDrilldownModal)
+        {
+            <div class="drilldown-modal-backdrop" @onclick="CloseModal">
+                <div class="drilldown-modal-content" @onclick:stopPropagation>
+                    <div class="drilldown-modal-header">
+                        <h3>@modalTitle</h3>
+                        <button class="close-btn" @onclick="CloseModal">&times;</button>
+                    </div>
+                    <div class="drilldown-modal-body">
+                        @if (modalItems == null || !modalItems.Any())
+                        {
+                            <p class="empty-text">No records found.</p>
+                        }
+                        else
+                        {
+                            <div class="table-responsive" style="max-height: 55vh; overflow-y: auto;">
+                                <table class="drilldown-table">
+                                    <thead>
+                                        <tr>
+                                            @foreach (var h in modalHeaders)
+                                            {
+                                                <th>@h</th>
+                                            }
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var row in modalItems)
+                                        {
+                                            <tr>
+                                                @foreach (var cell in row)
+                                                {
+                                                    <td>@((MarkupString)cell)</td>
+                                                }
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+}
+else
+{
+    @* Personal dashboard — what an employee without org-wide permissions sees. Every figure here
+       comes from a self-service endpoint (their own attendance, leave, feed), so no other person's
+       data is fetched or shown. *@
+    <div class="cc">
+        <div class="cc-bar">
+            <div class="cc-hi">
+                <h3>@Greeting 👋</h3>
+                <span>Here's your day at a glance.</span>
+            </div>
+            <div class="cc-tools">
+                <div class="cc-clock">
+                    <div class="d">@DateTime.Now.ToLongWeekdayDate()</div>
+                    <div class="s">@DateTime.Now.ToString("yyyy")</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="ribbon">
+            <a class="rib r1" href="attendance">
+                <img src="/assets/img/nav3d/attendance.svg" alt="" />
+                <div>
+                    <div class="n">@(myToday?.CheckInAt?.ToDisplayTime() ?? "—")</div>
+                    <div class="l">@(myToday?.CheckInAt is null ? "Not checked in" : "Checked in")</div>
+                </div>
+            </a>
+            <a class="rib r2" href="attendance">
+                <img src="/assets/img/nav3d/attendance.svg" alt="" />
+                <div><div class="n">@(myMonth?.PresentDays ?? 0)</div><div class="l">Present this month</div></div>
+            </a>
+            <a class="rib r3" href="leave">
+                <img src="/assets/img/nav3d/leave.svg" alt="" />
+                <div><div class="n">@((myLeave?.Available ?? 0m).ToString("0.#"))</div><div class="l">Leave available</div></div>
+            </a>
+            <a class="rib r4" href="announcements">
+                <img src="/assets/img/nav3d/bell.svg" alt="" />
+                <div><div class="n">@myUnread</div><div class="l">Unread announcements</div></div>
+            </a>
+        </div>
+
+        <div class="bento">
+
+            <!-- Today's attendance -->
+            <div class="cell sp4">
+                <h5><i class="bi bi-fingerprint"></i> Today's attendance</h5>
+                <div class="sub">@(string.IsNullOrWhiteSpace(myToday?.ShiftName) ? "No shift assigned" : myToday!.ShiftName)</div>
+                <div class="pd-rows">
+                    <div class="pd-row"><span>Status</span><b>@(myToday is null ? "—" : myToday.Status.ToString())</b></div>
+                    <div class="pd-row"><span>Check in</span><b>@(myToday?.CheckInAt?.ToDisplayTime() ?? "—")</b></div>
+                    <div class="pd-row"><span>Check out</span><b>@(myToday?.CheckOutAt?.ToDisplayTime() ?? "—")</b></div>
+                    <div class="pd-row"><span>Worked</span><b>@Hm(myToday?.WorkedMinutes ?? 0)</b></div>
+                </div>
+                <a href="attendance" class="pd-link">Open My Attendance <i class="bi bi-arrow-right"></i></a>
+            </div>
+
+            <!-- This month -->
+            <div class="cell sp4">
+                <h5><i class="bi bi-calendar3"></i> This month</h5>
+                <div class="sub">@DateTime.Now.ToLongMonthYear()</div>
+                <div class="pd-rows">
+                    <div class="pd-row"><span>Present days</span><b>@(myMonth?.PresentDays ?? 0)</b></div>
+                    <div class="pd-row"><span>Absent days</span><b>@(myMonth?.AbsentDays ?? 0)</b></div>
+                    <div class="pd-row"><span>On leave</span><b>@(myMonth?.OnLeaveDays ?? 0)</b></div>
+                    <div class="pd-row"><span>Overtime</span><b>@Hm(myMonth?.OvertimeMinutes ?? 0)</b></div>
+                </div>
+            </div>
+
+            <!-- My leave -->
+            <div class="cell sp4">
+                <h5><i class="bi bi-calendar2-check"></i> My leave</h5>
+                <div class="sub">@((myLeave?.Available ?? 0m).ToString("0.#")) day(s) available · @(myLeave?.PendingCount ?? 0) pending</div>
+                @if (!myBalances.Any(b => b.IsQuotaBased))
+                {
+                    <div class="empty">No leave balance allocated yet.</div>
+                }
+                else
+                {
+                    <div class="rank compact">
+                        @foreach (var b in myBalances.Where(b => b.IsQuotaBased).Take(4))
+                        {
+                            var total = b.AnnualEntitled + b.CarryForward;
+                            @* Own name column: .rank.compact's 58px was sized for "Male" and "18–25", so
+                               every leave type read "Casual L…". *@
+                            <div class="rank-row" style="grid-template-columns:120px 1fr 28px;">
+                                <div class="nm" title="@b.LeaveTypeName">@b.LeaveTypeName</div>
+                                <div class="rank-track"><div class="rank-fill" style="width:@Wid((double)b.Available, (double)(total <= 0 ? 1 : total))%; background:@b.LeaveTypeColor;"></div></div>
+                                <div class="ct">@b.Available.ToString("0.#")</div>
+                            </div>
+                        }
+                    </div>
+                }
+                <a href="leave" class="pd-link">Apply for leave <i class="bi bi-arrow-right"></i></a>
+            </div>
+
+            <!-- Announcements -->
+            <div class="cell sp6">
+                <h5><i class="bi bi-megaphone"></i> Latest announcements</h5>
+                <div class="sub">@myUnread unread</div>
+                @if (myFeed.Count == 0)
+                {
+                    <div class="empty">Nothing posted yet.</div>
+                }
+                else
+                {
+                    <div class="feed-wrap fit">
+                        <div class="feed">
+                            @foreach (var a in myFeed.Take(5))
+                            {
+                                <div class="feed-item">
+                                    <div class="feed-ic" style="background:linear-gradient(135deg,#8b5cf6,#6d28d9);"><i class="bi bi-megaphone-fill"></i></div>
+                                    <div class="feed-tx">
+                                        <div class="t"><b>@a.Title</b></div>
+                                        <div class="m">@(a.PublishedAt?.ToLocalTime().ToDisplayDate() ?? "")</div>
+                                    </div>
+                                    @if (!a.IsRead)
+                                    {
+                                        <div class="feed-ago" style="color:var(--color-primary);">New</div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <!-- Celebrations -->
+            <div class="cell sp6">
+                <h5><i class="bi bi-stars"></i> Celebrations &amp; upcoming events</h5>
+                <div class="sub">next 14 days</div>
+                @if (myCelebrations.Count == 0)
+                {
+                    <div class="empty">Nothing coming up.</div>
+                }
+                else
+                {
+                    <div class="feed-wrap fit">
+                        <div class="feed">
+                            @foreach (var c in myCelebrations.Take(5))
+                            {
+                                <div class="feed-item">
+                                    <div class="feed-ic" style="background:@(c.Type == CelebrationType.Birthday ? "linear-gradient(135deg,#f472b6,#db2777)" : "linear-gradient(135deg,#8b5cf6,#6d28d9)");">
+                                        <i class="bi @(c.Type == CelebrationType.Birthday ? "bi-cake2-fill" : "bi-award-fill")"></i>
+                                    </div>
+                                    <div class="feed-tx">
+                                        <div class="t"><b>@c.EmployeeName</b></div>
+                                        <div class="m">@(c.Type == CelebrationType.Birthday ? $"Birthday · turning {c.Years}" : $"{c.Years} year(s) with us")</div>
+                                    </div>
+                                    <div class="feed-ago @(c.DaysAway == 0 ? "bday-today" : "")">@(c.DaysAway == 0 ? "Today" : c.DaysAway == 1 ? "Tomorrow" : c.Date.ToDayMonth())</div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+
+        </div>
+    </div>
+}
+
+@code {
+    private string _selectedCompany = string.Empty;
+    public string SelectedCompany
+    {
+        get => _selectedCompany;
+        set { if (_selectedCompany != value) { _selectedCompany = value; CompanySelectionService.SelectCompany(value); Recompute(); } }
+    }
+
+    private string Greeting => DateTime.Now.Hour < 12 ? "Good morning" : DateTime.Now.Hour < 17 ? "Good afternoon" : "Good evening";
+
+    // Selected-company asset figures
+    private int selTotal, selFree, selAllocated, selActive, selDiscarded;
+    private int kTempAlloc, kPermAlloc, kSelEmployees;
+    private int UtilPct => selTotal > 0 ? (int)Math.Round(100.0 * selAllocated / selTotal) : 0;
+    private int HealthPct => (selActive + selDiscarded) > 0 ? (int)Math.Round(100.0 * selActive / (selActive + selDiscarded)) : 0;
+
+    private List<EmployeeByDepartment> DeptItems = new();
+    private List<EmployeeByStatus> StatusItems = new();
+    private List<CompaniesStatics> Leaders = new();
+    private int maxAssets = 1, maxEmp = 1, maxAlloc = 1;
+
+    private record ActivityItem(DateTime When, string Icon, string Accent, string Title, string Meta, string Ago);
+    private List<ActivityItem> Activity = new();
+
+    // Full lists fetched once, reused for activity + people analytics
+    private List<Employee> allEmployees = new();
+    private List<Allocation> allAllocations = new();
+
+    // People analytics (per selected company)
+    private int gMale, gFemale, gOther;
+    private int GenderTotal => gMale + gFemale + gOther;
+    private List<(string label, int count)> AgeBuckets = new();
+    private record Birthday(string Name, DateTime Date, int TurningAge, int DaysAway, string When);
+    private List<Birthday> Birthdays = new();
+    private record Anniversary(string Name, DateTime Date, int Years, int DaysAway, string When);
+    private List<Anniversary> Anniversaries = new();
+    private List<AnnouncementView> LatestAnnouncements = new();
+
+    private const double Circ = 339.292; // 2πr, r = 54
+    private string Dash(double pct)
+    {
+        var f = Circ * Math.Clamp(pct, 0, 100) / 100.0;
+        return $"{f.ToString("0.##", CultureInfo.InvariantCulture)} {(Circ - f).ToString("0.##", CultureInfo.InvariantCulture)}";
+    }
+    private string Wid(double part, double total)
+        => (total <= 0 ? 0 : Math.Clamp(part / total * 100.0, 0, 100)).ToString("0.##", CultureInfo.InvariantCulture);
+
+    private readonly string[] palette = { "#4f46e5", "#0ea5e9", "#14b8a6", "#a855f7", "#f59e0b", "#ec4899", "#22c55e", "#fb7185", "#38bdf8", "#f97316" };
+
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/", IsActive = true }
+    };
+    public List<string> CompanyCodes = new();
+    DashboardStatics dashboardStatics = new();
+    MasterStatics MasterStatics = new();
+    private static bool canView = false;
+    bool IsLoading = true;
+
+    // Which dashboard to render. Org-wide figures (headcount, every asset, allocations, the company
+    // leaderboard) are only fetched when the user actually holds a permission over that data —
+    // otherwise they get the personal dashboard built purely from their own self-service endpoints.
+    private bool showOrg = false;
+
+    // Whether each ribbon tile's destination is open to this user, at the scope its navigation
+    // entry declares. Held separately from showOrg because they answer different questions: showOrg
+    // is "is an organisation-wide view meaningful to you at all", these are "may you open this one
+    // page".
+    private bool canSeeCompanies, canSeeEmployees, canSeeAssets, canSeeAllocations;
+
+    // ---- Personal dashboard state (self-service only) ----
+    private AssetManagement.Dto.Modules.Attendance.AttendanceTodayDto? myToday;
+    private AssetManagement.Dto.Modules.Attendance.AttendanceSummaryDto? myMonth;
+    private AssetManagement.Dto.Modules.Leave.LeaveOverviewDto? myLeave;
+    private List<AssetManagement.Dto.Modules.Leave.LeaveBalanceView> myBalances = new();
+    private List<AnnouncementView> myFeed = new();
+    private List<CelebrationDto> myCelebrations = new();
+    private int myUnread => myFeed.Count(a => !a.IsRead);
+
+    private static string Hm(int minutes) => $"{minutes / 60}h {minutes % 60:00}m";
+
+    /// <summary>Loads only the signed-in user's own data. Each call is independent and swallows its
+    /// own failure so one unavailable module never blanks the whole page.</summary>
+    private async Task LoadPersonalAsync()
+    {
+        try { myToday = await AttendanceClient.TodayAsync(); } catch { myToday = null; }
+        try { myMonth = await AttendanceClient.SummaryAsync(); } catch { myMonth = null; }
+        try { myLeave = await LeaveClient.OverviewAsync(); } catch { myLeave = null; }
+        try { myBalances = (await LeaveClient.MyAsync())?.Balances ?? new(); } catch { myBalances = new(); }
+        try { myFeed = await AnnouncementClient.GetFeedAsync(); } catch { myFeed = new(); }
+        try { myCelebrations = await AnnouncementClient.CelebrationsAsync(14); } catch { myCelebrations = new(); }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        breadcrumbItems = new()
+        {
+            new ClientBreadcrumbItem{ Text = "Home", Url = "/" },
+            new ClientBreadcrumbItem{ Text = "Dashboard", IsActive = true }
+        };
+        IsLoading = true;
+        CompanySelectionService.OnCompanyChanged += OnCompanyChangedFromHeader;
+        try
+        {
+            await LoadDashboardAsync();
+        }
+        catch (Exception ex)
+        {
+            // Every call below already falls back on failure; this is for the arithmetic after them.
+            // Whatever loaded is still shown, rather than a spinner that never stops.
+            Logger.LogError(ex, "The dashboard could not be fully built.");
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private async Task LoadDashboardAsync()
+    {
+
+        // Permission grants decide the view — the *scope* of them, not their presence. Holding a
+        // permission at Self is a statement about your own record and nothing else: the production
+        // "user" role holds employee.view at Self, so a presence test put all eight of those
+        // accounts on the organisation's dashboard. Team is where "somebody else's records" begins,
+        // and that is the narrowest grant an organisation-wide view can honestly be built on.
+        //
+        // dashboard.view is required on top, because it is what the two statistics endpoints below
+        // demand. Without it they answer 403 and the org dashboard renders zeros — the personal
+        // dashboard, which needs no permission at all, is the better answer.
+        try
+        {
+            await Grants.MineAsync();
+
+            const AssetManagement.Dto.RBAC.PermissionScope org = AssetManagement.Dto.RBAC.PermissionScope.Team;
+
+            showOrg = Grants.Has(AssetManagement.Dto.RBAC.Permissions.Dashboard.View)
+                   && (Grants.Has(AssetManagement.Dto.RBAC.Permissions.Employees.View, org)
+                    || Grants.Has(AssetManagement.Dto.RBAC.Permissions.Assets.View, org)
+                    || Grants.Has(AssetManagement.Dto.RBAC.Permissions.Allocations.View, org));
+
+            // company.view is deliberately not one of the disjuncts. It is declared unscoped — a
+            // company row has no employee column to filter on — and Grants.Has returns true for an
+            // unscoped permission without ever comparing the scope, so including it would put a
+            // role holding company.view at Self onto the organisation dashboard and its org-wide
+            // counts. The three above are per-record permissions, where Team really does mean
+            // "somebody other than me".
+
+            // The ribbon tiles link to pages, so each is gated at the scope that page's navigation
+            // entry declares (Self) rather than at the org threshold above.
+            canSeeCompanies = Grants.Has(AssetManagement.Dto.RBAC.Permissions.Companies.View);
+            canSeeEmployees = Grants.Has(AssetManagement.Dto.RBAC.Permissions.Employees.View);
+            canSeeAssets = Grants.Has(AssetManagement.Dto.RBAC.Permissions.Assets.View);
+            canSeeAllocations = Grants.Has(AssetManagement.Dto.RBAC.Permissions.Allocations.View);
+        }
+        catch { showOrg = false; }
+
+        if (!showOrg)
+        {
+            await LoadPersonalAsync();
+            return;
+        }
+
+        canView = true;
+
+        // Both of these are behind [RequiresPermission(dashboard.view)] and both rethrow on a
+        // non-2xx. Awaited bare they escaped OnInitializedAsync into blazor-error-ui — on "/", the
+        // page every session lands on after signing in. Empty figures beat a dead application.
+        try { dashboardStatics = await client.GetLatestStats() ?? new(); }
+        catch { dashboardStatics = new(); }
+
+        CompanyCodes = dashboardStatics.CompanyCodes ?? new();
+
+        _selectedCompany = !string.IsNullOrEmpty(CompanySelectionService.SelectedCompany)
+            ? CompanySelectionService.SelectedCompany
+            : CompanyCodes.FirstOrDefault() ?? "Not Found";
+
+        try { MasterStatics = await client.GetMasterStaticsEntires() ?? new(); }
+        catch { MasterStatics = new(); }
+        try { allEmployees = ((await client.GetAllEmployee()) ?? Enumerable.Empty<Employee>()).Where(e => e.Status != EmployeeStatus.Resigned).ToList(); } catch { allEmployees = new(); }
+        try { allAllocations = ((await client.GetAllAllocation()) ?? Enumerable.Empty<Allocation>()).ToList(); } catch { allAllocations = new(); }
+
+        BuildLeaderboard();
+        BuildActivity();
+        Recompute();
+
+        // The reader's own feed, newest first — the client swallows its own failure, so a mail/hub
+        // hiccup never blocks the dashboard.
+        try { LatestAnnouncements = (await AnnouncementClient.GetFeedAsync()).Take(6).ToList(); } catch { LatestAnnouncements = new(); }
+    }
+
+    private void BuildActivity()
+    {
+        var items = new List<ActivityItem>();
+        foreach (var e in allEmployees.Where(e => e.DateOfJoin != default).OrderByDescending(e => e.DateOfJoin).Take(6))
+            items.Add(new ActivityItem(e.DateOfJoin, "bi-person-plus-fill", "linear-gradient(135deg,#10b981,#047857)",
+                $"<b>{H(e.EmployeeName)}</b> joined the team", $"{e.Status} · {e.DateOfJoin.ToDisplayDate()}", Ago(e.DateOfJoin)));
+
+        foreach (var a in allAllocations.Where(a => a.IssueDate != default).OrderByDescending(a => a.IssueDate).Take(6))
+        {
+            var item = string.IsNullOrWhiteSpace(a.AssetModel) ? (string.IsNullOrWhiteSpace(a.AssetType) ? "an asset" : a.AssetType) : a.AssetModel;
+            items.Add(new ActivityItem(a.IssueDate, "bi-box-arrow-in-down", "linear-gradient(135deg,#0ea5e9,#0369a1)",
+                $"<b>{H(a.EmployeeName)}</b> was allocated {H(item)}", $"{a.AllocationType} · {a.IssueDate.ToDisplayDate()}", Ago(a.IssueDate)));
+        }
+        Activity = items.OrderByDescending(i => i.When).Take(8).ToList();
+    }
+
+    private static int AgeOf(DateTime dob)
+    {
+        var t = DateTime.Today;
+        var a = t.Year - dob.Year;
+        if (dob.Date > t.AddYears(-a)) a--;
+        return a;
+    }
+    private static bool PlausibleDob(DateTime dob) { var a = AgeOf(dob); return a >= 15 && a <= 75; }
+
+    private Birthday MakeBirthday(Employee e)
+    {
+        var t = DateTime.Today;
+        var dob = e.DateOfBirth.Date;
+        var day = Math.Min(dob.Day, DateTime.DaysInMonth(t.Year, dob.Month));
+        var next = new DateTime(t.Year, dob.Month, day);
+        if (next < t) { var y = t.Year + 1; day = Math.Min(dob.Day, DateTime.DaysInMonth(y, dob.Month)); next = new DateTime(y, dob.Month, day); }
+        var days = (next - t).Days;
+        var turning = next.Year - dob.Year;
+        var when = days == 0 ? "Today" : days == 1 ? "Tomorrow" : $"in {days}d";
+        return new Birthday(e.EmployeeName, next, turning, days, when);
+    }
+
+    private Anniversary MakeAnniversary(Employee e)
+    {
+        var t = DateTime.Today;
+        var doj = e.DateOfJoin.Date;
+        var day = Math.Min(doj.Day, DateTime.DaysInMonth(t.Year, doj.Month));
+        var next = new DateTime(t.Year, doj.Month, day);
+        if (next < t) { var y = t.Year + 1; day = Math.Min(doj.Day, DateTime.DaysInMonth(y, doj.Month)); next = new DateTime(y, doj.Month, day); }
+        var days = (next - t).Days;
+        var years = next.Year - doj.Year;
+        var when = days == 0 ? "Today" : days == 1 ? "Tomorrow" : $"in {days}d";
+        return new Anniversary(e.EmployeeName, next, years, days, when);
+    }
+
+    private static string H(string? s) => System.Net.WebUtility.HtmlEncode(s ?? string.Empty);
+
+    private static string Ago(DateTime d)
+    {
+        var ts = DateTime.Now - d;
+        if (ts.TotalSeconds < 0) return d.ToDayMonth();
+        if (ts.TotalDays >= 365) return $"{(int)(ts.TotalDays / 365)}y ago";
+        if (ts.TotalDays >= 30) return $"{(int)(ts.TotalDays / 30)}mo ago";
+        if (ts.TotalDays >= 1) return $"{(int)ts.TotalDays}d ago";
+        if (ts.TotalHours >= 1) return $"{(int)ts.TotalHours}h ago";
+        if (ts.TotalMinutes >= 1) return $"{(int)ts.TotalMinutes}m ago";
+        return "just now";
+    }
+
+    private void BuildLeaderboard()
+    {
+        Leaders = (MasterStatics?.CompaniesStatics ?? new())
+            .OrderByDescending(c => c.TotalAssets)
+            .ToList();
+        maxAssets = Math.Max(1, Leaders.Any() ? Leaders.Max(c => c.TotalAssets) : 1);
+        maxEmp = Math.Max(1, Leaders.Any() ? Leaders.Max(c => c.TotalEmployees) : 1);
+        maxAlloc = Math.Max(1, Leaders.Any() ? Leaders.Max(c => c.TotalAllocations) : 1);
+    }
+
+    private void Recompute()
+    {
+        var code = _selectedCompany?.Trim();
+        selTotal = selFree = selAllocated = selActive = selDiscarded = 0;
+        kTempAlloc = kPermAlloc = kSelEmployees = 0;
+        DeptItems = new(); StatusItems = new();
+        gMale = gFemale = gOther = 0; AgeBuckets = new(); Birthdays = new(); Anniversaries = new();
+        try
+        {
+            // People analytics from the full employee list, filtered to the selected company (active employees only)
+            var emps = allEmployees.Where(x => x.CompanyCode == code && x.Status != EmployeeStatus.Resigned).ToList();
+            gMale = emps.Count(x => x.Gender == GenderEnum.Male);
+            gFemale = emps.Count(x => x.Gender == GenderEnum.Female);
+            gOther = emps.Count(x => x.Gender == GenderEnum.Other);
+
+            var ages = emps.Select(x => AgeOf(x.DateOfBirth)).Where(g => g >= 15 && g <= 75).ToList();
+            AgeBuckets = new()
+            {
+                ("18–25", ages.Count(g => g <= 25)),
+                ("26–35", ages.Count(g => g >= 26 && g <= 35)),
+                ("36–45", ages.Count(g => g >= 36 && g <= 45)),
+                ("46+",   ages.Count(g => g >= 46)),
+            };
+
+            Birthdays = emps.Where(x => x.Status != EmployeeStatus.Resigned && PlausibleDob(x.DateOfBirth))
+                .Select(MakeBirthday)
+                .Where(b => b.DaysAway <= 30)
+                .OrderBy(b => b.DaysAway).ThenBy(b => b.Name)
+                .Take(15).ToList();
+
+            Anniversaries = emps.Where(x => x.Status != EmployeeStatus.Resigned && x.DateOfJoin != default && x.DateOfJoin.Date <= DateTime.Today)
+                .Select(MakeAnniversary)
+                .Where(a => a.Years >= 1 && a.DaysAway <= 30)
+                .OrderBy(a => a.DaysAway).ThenBy(a => a.Name)
+                .Take(15).ToList();
+
+            var a = MasterStatics?.AssetsStatics?.FirstOrDefault(x => x.CompanyCode == code);
+            if (a != null) { selTotal = a.TotalAssets; selFree = a.FreeAssets; selAllocated = a.AllocatedAssets; selActive = a.ActiveAssets; selDiscarded = a.DiscardedAssets; }
+
+            var al = MasterStatics?.AllocationStatics?.FirstOrDefault(x => x.CompanyCode == code);
+            if (al != null) { kTempAlloc = al.TemporaryAlloction; kPermAlloc = al.PermanentAlloction; }
+
+            var e = MasterStatics?.EmployeeStatics?.FirstOrDefault(x => x.CompanyCode == code);
+            if (e != null)
+            {
+                kSelEmployees = e.TotalEmployee;
+                DeptItems = (e.EmployeeByDepartment ?? new()).OrderByDescending(d => d.Count).ToList();
+                StatusItems = (e.EmployeeByStatus ?? new()).OrderByDescending(s => s.Count).ToList();
+            }
+        }
+        catch { }
+        StateHasChanged();
+    }
+
+    private void OnCompanyChangedFromHeader(string companyCode)
+    {
+        if (_selectedCompany != companyCode) { _selectedCompany = companyCode; Recompute(); }
+    }
+
+    // ── Drilldown Modal popup fields ──
+    private bool showDrilldownModal = false;
+    private string modalTitle = string.Empty;
+    private List<string> modalHeaders = new();
+    private List<List<string>> modalItems = new();
+
+    private void CloseModal()
+    {
+        showDrilldownModal = false;
+        modalItems.Clear();
+        StateHasChanged();
+    }
+
+    private void OpenDepartmentDrilldown(string dept)
+    {
+        modalTitle = $"Employees in {dept} Department ({SelectedCompany})";
+        modalHeaders = new List<string> { "Name", "Employee ID", "Email", "Department", "Designation", "Status", "Gender" };
+        
+        var list = allEmployees
+            .Where(e => e.CompanyCode == SelectedCompany && e.Department == dept)
+            .OrderBy(e => e.EmployeeName)
+            .Select(e => new List<string> {
+                $"<b>{H(e.EmployeeName)}</b>",
+                H(e.EmployeeId),
+                H(e.EmailId),
+                H(e.Department),
+                H(e.Designation),
+                $"<span class=\"badge bg-info\">{e.Status}</span>",
+                H(e.Gender.ToString())
+            }).ToList();
+            
+        modalItems = list;
+        showDrilldownModal = true;
+        StateHasChanged();
+    }
+
+    private void OpenStatusDrilldown(string status)
+    {
+        modalTitle = $"{status} Employees ({SelectedCompany})";
+        modalHeaders = new List<string> { "Name", "Employee ID", "Email", "Department", "Designation", "Status", "Gender" };
+        
+        var list = allEmployees
+            .Where(e => e.CompanyCode == SelectedCompany && e.Status.ToString() == status)
+            .OrderBy(e => e.EmployeeName)
+            .Select(e => new List<string> {
+                $"<b>{H(e.EmployeeName)}</b>",
+                H(e.EmployeeId),
+                H(e.EmailId),
+                H(e.Department),
+                H(e.Designation),
+                $"<span class=\"badge bg-info\">{e.Status}</span>",
+                H(e.Gender.ToString())
+            }).ToList();
+            
+        modalItems = list;
+        showDrilldownModal = true;
+        StateHasChanged();
+    }
+
+    private void OpenGenderDrilldown(GenderEnum gender)
+    {
+        modalTitle = $"{gender} Employees ({SelectedCompany})";
+        modalHeaders = new List<string> { "Name", "Employee ID", "Email", "Department", "Designation", "Status", "Gender" };
+        
+        var list = allEmployees
+            .Where(e => e.CompanyCode == SelectedCompany && e.Gender == gender)
+            .OrderBy(e => e.EmployeeName)
+            .Select(e => new List<string> {
+                $"<b>{H(e.EmployeeName)}</b>",
+                H(e.EmployeeId),
+                H(e.EmailId),
+                H(e.Department),
+                H(e.Designation),
+                $"<span class=\"badge bg-info\">{e.Status}</span>",
+                H(e.Gender.ToString())
+            }).ToList();
+            
+        modalItems = list;
+        showDrilldownModal = true;
+        StateHasChanged();
+    }
+
+    private void OpenAgeDrilldown(string label)
+    {
+        modalTitle = $"Employees in Age Group {label} ({SelectedCompany})";
+        modalHeaders = new List<string> { "Name", "Employee ID", "Email", "Department", "Designation", "Age", "Gender" };
+        
+        var emps = allEmployees.Where(e => e.CompanyCode == SelectedCompany).ToList();
+        var list = emps.Where(e => {
+            var age = AgeOf(e.DateOfBirth);
+            if (label == "18–25") return age <= 25;
+            if (label == "26–35") return age >= 26 && age <= 35;
+            if (label == "36–45") return age >= 36 && age <= 45;
+            if (label == "46+") return age >= 46;
+            return false;
+        })
+        .OrderBy(e => e.EmployeeName)
+        .Select(e => new List<string> {
+            $"<b>{H(e.EmployeeName)}</b>",
+            H(e.EmployeeId),
+            H(e.EmailId),
+            H(e.Department),
+            H(e.Designation),
+            AgeOf(e.DateOfBirth).ToString(),
+            H(e.Gender.ToString())
+        }).ToList();
+            
+        modalItems = list;
+        showDrilldownModal = true;
+        StateHasChanged();
+    }
+
+    private void OpenAssetDrilldown(AllocationStatus? status)
+    {
+        var statusStr = status.HasValue ? status.Value.ToString() : "All";
+        modalTitle = $"{statusStr} Assets ({SelectedCompany})";
+        modalHeaders = new List<string> { "Asset Code", "Asset Type", "Asset Model", "Status", "Serial No", "Manufacturer" };
+        
+        var companyAssets = MasterStatics?.AssetsStatics?.FirstOrDefault(x => x.CompanyCode == SelectedCompany)?.asset ?? new();
+        
+        var list = companyAssets
+            .Where(a => status == null || a.Status == status)
+            .OrderBy(a => a.Id)
+            .Select(a => new List<string> {
+                $"<b>AST-{a.Id:D4}</b>",
+                H(a.AssetType),
+                H(a.Model),
+                $"<span class=\"badge bg-{(a.Status == AllocationStatus.Free ? "success" : "primary")}\">{a.Status}</span>",
+                H(a.SerialNumber),
+                H(a.Brand)
+            }).ToList();
+            
+        modalItems = list;
+        showDrilldownModal = true;
+        StateHasChanged();
+    }
+
+    private void OpenAssetHealthDrilldown(AssetStatus assetStatus)
+    {
+        modalTitle = $"{assetStatus} Assets ({SelectedCompany})";
+        modalHeaders = new List<string> { "Asset Code", "Asset Type", "Asset Model", "Health Status", "Serial No", "Manufacturer" };
+        
+        var companyAssets = MasterStatics?.AssetsStatics?.FirstOrDefault(x => x.CompanyCode == SelectedCompany)?.asset ?? new();
+        
+        var list = companyAssets
+            .Where(a => a._AssetStatus == assetStatus)
+            .OrderBy(a => a.Id)
+            .Select(a => new List<string> {
+                $"<b>AST-{a.Id:D4}</b>",
+                H(a.AssetType),
+                H(a.Model),
+                $"<span class=\"badge bg-{(a._AssetStatus == AssetStatus.Active ? "success" : "danger")}\">{a._AssetStatus}</span>",
+                H(a.SerialNumber),
+                H(a.Brand)
+            }).ToList();
+            
+        modalItems = list;
+        showDrilldownModal = true;
+        StateHasChanged();
+    }
+
+    private void OpenAllocationTypeDrilldown(AllocationType type)
+    {
+        modalTitle = $"{type} Allocations ({SelectedCompany})";
+        modalHeaders = new List<string> { "Employee Name", "Asset Model", "Asset Type", "Allocation Type", "Issue Date", "Return Date" };
+        
+        var companyAllocations = MasterStatics?.AllocationStatics?.FirstOrDefault(x => x.CompanyCode == SelectedCompany)?.allocation ?? new();
+        
+        var list = companyAllocations
+            .Where(a => a.AllocationType == type)
+            .OrderBy(a => a.EmployeeName)
+            .Select(a => new List<string> {
+                $"<b>{H(a.EmployeeName)}</b>",
+                H(a.AssetModel),
+                H(a.AssetType),
+                $"<span class=\"badge bg-{(a.AllocationType == AllocationType.Permanent ? "primary" : "warning text-dark")}\">{a.AllocationType}</span>",
+                a.IssueDate != default ? a.IssueDate.ToDisplayDate() : "-",
+                a.ReturnDate.HasValue ? a.ReturnDate.Value.ToDisplayDate() : "-"
+            }).ToList();
+            
+        modalItems = list;
+        showDrilldownModal = true;
+        StateHasChanged();
+    }
+
+    public void Dispose() => CompanySelectionService.OnCompanyChanged -= OnCompanyChangedFromHeader;
+}

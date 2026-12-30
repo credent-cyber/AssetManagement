@@ -1,0 +1,406 @@
+@page "/audit-log"
+@using AssetManagement.Client.Modules.Audit
+@using AssetManagement.Client.Modules.Security
+@using AssetManagement.Client.Shared.Popup
+@using AssetManagement.Dto.Modules.Audit
+@using AssetManagement.Dto.RBAC
+@inject AuditLogClient Audit
+@inject RoleGrantClient Grants
+@* Sign-in only here; OnInitializedAsync checks admin.audit, which is what api/audit-log requires. *@
+@attribute [Authorize]
+
+<PageTitle>Audit Log</PageTitle>
+
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="pg-head">
+    <div class="pg-head-l">
+        <span class="pg-head-ic"><i class="bi bi-journal-text"></i></span>
+        <div class="pg-head-t">
+            <h3>Audit Log</h3>
+            <span class="pg-head-sub">Every change and sign-in across the web and mobile app — who, what, when and from where.</span>
+        </div>
+    </div>
+    @if (!denied && columns is not null)
+    {
+        <div class="pg-head-actions">
+            <button class="btn btn-sm btn-outline-secondary" @onclick="RefreshAsync" title="Refresh">
+                <i class="bi bi-arrow-clockwise me-1"></i> Refresh
+            </button>
+        </div>
+    }
+</div>
+
+@if (denied)
+{
+    <DataUnavailable Message="Your access doesn't include the audit log. An administrator can grant it under Users &amp; Access → Roles &amp; Permissions." />
+}
+else if (columns is null)
+{
+    <div class="loader-container" style="min-height: 200px;"><div class="loader-progress"></div></div>
+}
+else
+{
+    <div class="al-kpis">
+        <div class="al-kpi">
+            <span class="al-kpi-ic blue"><i class="bi bi-pencil-square"></i></span>
+            <div><div class="al-kpi-v">@(summary?.ChangesToday.ToString() ?? "–")</div><div class="al-kpi-l">Changes today</div></div>
+        </div>
+        <div class="al-kpi">
+            <span class="al-kpi-ic green"><i class="bi bi-box-arrow-in-right"></i></span>
+            <div><div class="al-kpi-v">@(summary?.SignInsToday.ToString() ?? "–")</div><div class="al-kpi-l">Sign-ins today</div></div>
+        </div>
+        <button type="button" class="al-kpi al-kpi-btn @(summary?.FailedSignIns24h > 0 ? "alert" : "")" @onclick="ShowFailedSignIns"
+                title="Show refused sign-ins">
+            <span class="al-kpi-ic red"><i class="bi bi-shield-exclamation"></i></span>
+            <div><div class="al-kpi-v">@(summary?.FailedSignIns24h.ToString() ?? "–")</div><div class="al-kpi-l">Failed sign-ins · 24 h</div></div>
+        </button>
+        <div class="al-kpi">
+            <span class="al-kpi-ic purple"><i class="bi bi-people"></i></span>
+            <div><div class="al-kpi-v">@(summary?.ActivePeopleToday.ToString() ?? "–")</div><div class="al-kpi-l">People active today</div></div>
+        </div>
+    </div>
+
+    <div class="al-card">
+        <div class="al-toolbar">
+            <div class="al-seg" role="group" aria-label="Period">
+                @foreach (var (key, text) in Periods)
+                {
+                    <button type="button" class="@(period == key ? "on" : "")" @onclick="() => SetPeriod(key)">@text</button>
+                }
+            </div>
+            @if (period == "custom")
+            {
+                <div class="al-range">
+                    <input type="date" class="form-control form-control-sm" aria-label="From" value="@DateText(from)" max="@DateText(to)" @onchange="e => SetRange(e.Value, true)" />
+                    <span>to</span>
+                    <input type="date" class="form-control form-control-sm" aria-label="To" value="@DateText(to)" min="@DateText(from)" @onchange="e => SetRange(e.Value, false)" />
+                </div>
+            }
+
+            <div class="al-seg" role="group" aria-label="Activity">
+                @foreach (var (key, text) in Kinds)
+                {
+                    <button type="button" class="@(kind == key ? "on" : "")" @onclick="() => SetKind(key)">@text</button>
+                }
+            </div>
+
+            <select class="form-select form-select-sm al-area" aria-label="Area" value="@(area ?? "")" @onchange="SetArea">
+                <option value="">All areas</option>
+                @foreach (var a in areas)
+                {
+                    <option value="@a">@a</option>
+                }
+            </select>
+
+            <span class="al-info" title="Values of sensitive fields — identity numbers, bank details, pay, passwords and secrets — are recorded as changed but never shown.">
+                <i class="bi bi-shield-lock"></i> Sensitive values hidden
+            </span>
+        </div>
+
+        <NexGrid @ref="grid"
+                 TItem="AuditEntryView"
+                 Caption="Audit log"
+                 DataProvider="LoadPage"
+                 Columns="columns"
+                 RowKey="e => e.Id"
+                 Actions="actions"
+                 ActionsHeader=""
+                 OnAction="a => ShowDetails(a.Item)"
+                 Flat="true"
+                 ShowSerialNumber="false"
+                 PageSize="25"
+                 SearchPlaceholder="Search people, records, details, IP…"
+                 EmptyText="Nothing recorded for these filters."
+                 ExportFileName="AuditLog"
+                 StorageKey="grid.audit-log.v2" />
+    </div>
+}
+
+<ImportViewDailog Title="Activity details" Width="60" Show="selected is not null" OnCloseDialog="() => selected = null">
+    @if (selected is { } e)
+    {
+        <div class="al-d-head">
+            <span class="badge @ActionClass(e.Action)">@ActionName(e.Action)</span>
+            <span class="al-d-title">@Headline(e)</span>
+        </div>
+        <dl class="al-details">
+            <dt>When</dt><dd>@e.OccurredAt.ToDisplayDateTime()</dd>
+            <dt>Who</dt><dd>@e.ActorName @if (!string.IsNullOrWhiteSpace(e.ActorLogin) && e.ActorLogin != e.ActorName) { <span class="text-muted">· @e.ActorLogin</span> }</dd>
+            <dt>What</dt><dd>@e.Area@(string.IsNullOrWhiteSpace(e.RecordLabel) ? "" : $" — {e.RecordLabel}") @if (!string.IsNullOrWhiteSpace(e.RecordId)) { <span class="text-muted">#@e.RecordId</span> }</dd>
+            @if (!string.IsNullOrWhiteSpace(e.Detail))
+            {
+                <dt>Detail</dt><dd>@e.Detail</dd>
+            }
+            <dt>Via</dt><dd>@e.Channel@(string.IsNullOrWhiteSpace(e.IpAddress) ? "" : $" · {e.IpAddress}")</dd>
+        </dl>
+
+        @if (e.Changes.Count > 0)
+        {
+            <table class="table table-sm align-middle al-changes">
+                <thead><tr><th>Field</th><th>Before</th><th>After</th></tr></thead>
+                <tbody>
+                    @foreach (var c in e.Changes)
+                    {
+                        <tr>
+                            <td class="fw-semibold">@c.Field</td>
+                            @if (c.From is null && c.To is null)
+                            {
+                                <td colspan="2" class="text-muted">changed (values not compared)</td>
+                            }
+                            else
+                            {
+                                <td class="al-before @(c.From is null ? "text-muted" : "")">@(c.From ?? "empty")</td>
+                                <td class="al-after @(c.To is null ? "text-muted" : "")">@(c.To ?? "empty")</td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        <div class="text-end"><button class="btn btn-sm btn-outline-secondary" @onclick="() => selected = null">Close</button></div>
+    }
+</ImportViewDailog>
+
+<style>
+    /* Headline figures */
+    .al-kpis { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:14px; margin-bottom:16px; }
+    @@media (max-width:1100px) { .al-kpis { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+    .al-kpi { display:flex; align-items:center; gap:12px; padding:14px 16px; background:var(--color-surface); border:1px solid var(--color-border); border-radius:14px; text-align:left; font:inherit; color:inherit; margin:0; }
+    .al-kpi-btn { cursor:pointer; transition:border-color .15s ease, box-shadow .15s ease; }
+    .al-kpi-btn:hover { border-color:var(--color-danger); box-shadow:0 0 0 3px var(--color-danger-soft); }
+    .al-kpi.alert { border-color:var(--color-danger); }
+    .al-kpi-ic { width:42px; height:42px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:19px; flex-shrink:0; }
+    .al-kpi-ic.blue { background:var(--color-info-soft); color:var(--color-info); }
+    .al-kpi-ic.green { background:var(--color-success-soft); color:var(--color-success); }
+    .al-kpi-ic.red { background:var(--color-danger-soft); color:var(--color-danger); }
+    .al-kpi-ic.purple { background:var(--color-primary-soft); color:var(--color-primary); }
+    .al-kpi-v { font-size:22px; font-weight:800; line-height:1.1; color:var(--color-text); }
+    .al-kpi-l { font-size:12px; font-weight:600; color:var(--color-text-muted); margin-top:2px; }
+    @@media (max-width:520px) { .al-kpis { gap:10px; } .al-kpi { padding:12px; gap:10px; } .al-kpi-ic { width:36px; height:36px; font-size:16px; } }
+
+    /* The card: filters and the grid together, aligned to one edge */
+    .al-card { background:var(--color-surface); border:1px solid var(--color-border); border-radius:14px; padding:14px 16px 8px; }
+    .al-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding-bottom:12px; margin-bottom:4px; border-bottom:1px solid var(--color-border); }
+    .al-seg { display:inline-flex; border:1px solid var(--color-border); border-radius:10px; overflow:hidden; background:var(--color-surface-alt); }
+    .al-seg button { margin:0; border:0; background:transparent; padding:6px 12px; font-size:12.5px; font-weight:600; color:var(--color-text-muted); white-space:nowrap; }
+    .al-seg button + button { border-left:1px solid var(--color-border); }
+    .al-seg button:hover { color:var(--color-text); }
+    .al-seg button.on { background:var(--color-primary); color:var(--color-on-primary); }
+    .al-range { display:inline-flex; align-items:center; gap:6px; font-size:12.5px; color:var(--color-text-muted); }
+    .al-range input { width:150px; }
+    .al-area { width:auto; min-width:160px; }
+    .al-info { margin-left:auto; font-size:12px; color:var(--color-text-muted); white-space:nowrap; }
+    .al-info i { margin-right:4px; }
+    /* On a phone each switch stays one row and scrolls sideways, rather than wrapping into a jagged block. */
+    @@media (max-width:760px) { .al-info { margin-left:0; } .al-seg { max-width:100%; overflow-x:auto; scrollbar-width:none; } .al-area { flex:1 1 100%; } }
+
+    /* The grid keeps every row on one line, which pushed Details off the right edge; here the
+       long text wraps instead, and the column minimums keep the date, badge and channel whole. */
+    .al-card .tbx-row { white-space:normal; }
+    .al-card .tbx-td { line-height:1.4; overflow-wrap:anywhere; }   /* a refused sign-in's address is one long word */
+
+    /* Details dialog */
+    .al-d-head { display:flex; align-items:center; gap:10px; margin-bottom:14px; }
+    .al-d-title { font-weight:700; font-size:15px; color:var(--color-text); }
+    .al-details { display:grid; grid-template-columns:max-content 1fr; gap:6px 16px; margin-bottom:16px; }
+    .al-details dt { font-weight:600; color:var(--color-text-muted); }
+    .al-details dd { margin:0; word-break:break-word; }
+    .al-changes td { word-break:break-word; }
+    .al-before { color:var(--color-danger); }
+    .al-after { color:var(--color-success); }
+</style>
+
+@code {
+    private readonly List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Audit Log", IsActive = true },
+    };
+
+    private static readonly (string Key, string Text)[] Periods =
+        { ("today", "Today"), ("7d", "7 days"), ("30d", "30 days"), ("all", "All time"), ("custom", "Custom") };
+
+    private static readonly (string Key, string Text)[] Kinds =
+        { ("", "All activity"), ("changes", "Changes"), ("signins", "Sign-ins"), ("failed", "Failed sign-ins") };
+
+    private bool denied;
+    private NexGrid<AuditEntryView>? grid;
+    private IReadOnlyList<NexGridColumn<AuditEntryView>>? columns;
+    private AuditEntryView? selected;
+    private AuditSummary? summary;
+    private List<string> areas = new();
+
+    private string period = "7d";
+    private string kind = "";
+    private string? area;
+    private DateTime? from;
+    private DateTime? to;
+
+    private static readonly IReadOnlyList<NexGridAction<AuditEntryView>> actions = new NexGridAction<AuditEntryView>[]
+    {
+        new("view", "See every field that changed", "bi bi-eye") { CssClass = "btn-outline-primary" },
+    };
+
+    // The server's sort keys, by column position; null where a column cannot be sorted.
+    private static readonly string?[] SortKeys = { "when", "who", "action", "area", null, "channel" };
+
+    private static readonly (AuditAction Action, string Name, string Verb, string Class)[] ActionInfo =
+    {
+        (AuditAction.Created, "Created", "added", "bg-success"),
+        (AuditAction.Updated, "Updated", "changed", "bg-primary"),
+        (AuditAction.Deleted, "Deleted", "removed", "bg-danger"),
+        (AuditAction.SignedIn, "Signed in", "signed in", "bg-info text-dark"),
+        (AuditAction.SignInFailed, "Sign-in failed", "failed to sign in", "bg-warning text-dark"),
+        (AuditAction.SignedOut, "Signed out", "signed out", "bg-secondary"),
+    };
+
+    private static string ActionName(AuditAction a) => ActionInfo.FirstOrDefault(i => i.Action == a).Name ?? a.ToString();
+    private static string ActionClass(AuditAction a) => ActionInfo.FirstOrDefault(i => i.Action == a).Class ?? "bg-secondary";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await Grants.CanOpenAsync(Permissions.Administration.ViewAudit))
+        {
+            denied = true;
+            return;
+        }
+
+        var summaryTask = LoadSummaryAsync();
+        try { areas = await Audit.AreasAsync(); }
+        catch { areas = new(); }   // the grid still works; only the area filter is empty
+        await summaryTask;
+
+        columns = new NexGridColumn<AuditEntryView>[]
+        {
+            // Rows wrap on this page (see the style block), so these minimums are what keeps the
+            // short cells on one line while What and Details share the rest of the width.
+            new("When", e => e.OccurredAt) { MinWidth = 172, Display = e => e.OccurredAt.ToDisplayDateTime() },
+            new("Who", e => e.ActorName) { MinWidth = 130 },
+            new("Action", e => e.Action)
+            {
+                MinWidth = 128,
+                Kind = NexGridCellKind.Badge,
+                Display = e => ActionName(e.Action),
+                BadgeClass = e => ActionClass(e.Action),
+            },
+            new("What", e => What(e)) { MinWidth = 170 },
+            new("Details", e => Summary(e)) { MinWidth = 240, Sortable = false },
+            new("Via", e => e.Channel) { MinWidth = 100 },
+        };
+    }
+
+    private async Task LoadSummaryAsync()
+    {
+        try { summary = await Audit.SummaryAsync(); }
+        catch { summary = null; }   // the figures show "–"; the list below still loads
+    }
+
+    private async Task<NexGridPage<AuditEntryView>> LoadPage(NexGridQuery query, CancellationToken cancellationToken)
+    {
+        var sort = query.Sort.FirstOrDefault();
+        var key = sort is not null && sort.Field.Length > 1 && int.TryParse(sort.Field.AsSpan(1), out var i) && i < SortKeys.Length
+            ? SortKeys[i] : null;
+        var (rangeFrom, rangeTo) = Range();
+
+        var page = await Audit.ListAsync(new AuditLogClient.Query(
+            query.Page, query.PageSize, query.Q, kind, area, null, rangeFrom, rangeTo,
+            key ?? "when", key is null || sort?.Dir != "asc"), cancellationToken);
+        return new NexGridPage<AuditEntryView>(page.Items, page.Total);
+    }
+
+    /// <summary>The period buttons as dates; "all" and an empty custom range send none.</summary>
+    private (DateTime? From, DateTime? To) Range()
+    {
+        var today = IndianStandardTime.Now.Date;
+        return period switch
+        {
+            "today" => (today, today),
+            "7d" => (today.AddDays(-6), today),
+            "30d" => (today.AddDays(-29), today),
+            "custom" => (from, to),
+            _ => (null, null),
+        };
+    }
+
+    /// <summary>"Employee — Chhagan Sinha (CISLL0099)": the kind of record and which one.</summary>
+    private static string What(AuditEntryView e) =>
+        e.Area == "Sign-in" || string.IsNullOrWhiteSpace(e.RecordLabel) ? e.Area : $"{e.Area} — {e.RecordLabel}";
+
+    /// <summary>What happened, in one line: the first changes, or why a sign-in was refused.</summary>
+    private static string Summary(AuditEntryView e)
+    {
+        if (e.Changes.Count == 0)
+            return e.Detail ?? e.Action switch
+            {
+                AuditAction.Created => "New record",
+                AuditAction.Deleted => "Record removed",
+                _ => "",
+            };
+        string One(AuditChange c) => c.From is null && c.To is null
+            ? $"{c.Field} changed"
+            : $"{c.Field}: {c.From ?? "empty"} → {c.To ?? "empty"}";
+        var shown = string.Join(" · ", e.Changes.Take(2).Select(One));
+        return e.Changes.Count > 2 ? $"{shown} (+{e.Changes.Count - 2} more)" : shown;
+    }
+
+    /// <summary>The detail dialog's title: "Nitish Kumar changed Employee — Chhagan Sinha (CISLL0099)".</summary>
+    private static string Headline(AuditEntryView e)
+    {
+        var verb = ActionInfo.FirstOrDefault(i => i.Action == e.Action).Verb ?? e.Action.ToString().ToLowerInvariant();
+        return e.Area == "Sign-in" ? $"{e.ActorName} {verb}" : $"{e.ActorName} {verb} {What(e)}";
+    }
+
+    private void ShowDetails(AuditEntryView entry) => selected = entry;
+
+    private static string? DateText(DateTime? d) => d?.ToString("yyyy-MM-dd");
+
+    private async Task SetPeriod(string key)
+    {
+        period = key;
+        if (key == "custom" && from is null && to is null)
+        {
+            // Start the custom range where the list already is, rather than on nothing.
+            to = IndianStandardTime.Now.Date;
+            from = to.Value.AddDays(-6);
+        }
+        await ReloadAsync();
+    }
+
+    private async Task SetRange(object? value, bool isFrom)
+    {
+        DateTime? date = DateTime.TryParse(value?.ToString(), out var d) ? d.Date : null;
+        if (isFrom) from = date; else to = date;
+        await ReloadAsync();
+    }
+
+    private async Task SetKind(string key)
+    {
+        kind = key;
+        await ReloadAsync();
+    }
+
+    private async Task SetArea(ChangeEventArgs e)
+    {
+        area = string.IsNullOrWhiteSpace(e.Value?.ToString()) ? null : e.Value!.ToString();
+        await ReloadAsync();
+    }
+
+    private async Task ShowFailedSignIns()
+    {
+        kind = "failed";
+        if (period == "today") period = "7d";   // the figure covers 24 hours, which "today" may not
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        if (grid is not null) await grid.FirstPageAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        await LoadSummaryAsync();
+        await ReloadAsync();
+    }
+}

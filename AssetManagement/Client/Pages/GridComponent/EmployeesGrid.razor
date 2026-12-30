@@ -1,0 +1,150 @@
+@using AssetManagement.Client.Modules.Security
+@using AssetManagement.Client.Pages.RowDialogs
+@using AssetManagement.Dto.Models
+@using AssetManagement.Dto.RBAC
+@inject RoleGrantClient Grants
+@inject ILogger<EmployeesGrid> Logger
+
+@* Employees, paged on the server through odata/Employee — which applies employee.view and its
+   Self/Team/Department scope — so Export covers the page on screen. Company and Label narrow it for
+   the dashboard's drill-downs. *@
+@if (ready)
+{
+    <NexGrid @ref="grid"
+             TItem="Employee"
+             Caption="Employees"
+             ServerUrl="odata/Employee"
+             ServerFilter="@serverFilter"
+             DefaultOrderBy="Id desc"
+             Columns="columns"
+             RowKey="e => e.Id"
+             Actions="actions"
+             OnAction="HandleAction"
+             SearchPlaceholder="Search employees…"
+             EmptyText="No employees match."
+             ExportFileName="Employees"
+             StorageKey="grid.employees" />
+}
+else
+{
+    <div class="loader-container mt-4"><div class="loader-progress"></div></div>
+}
+
+@if (active is { } a)
+{
+    switch (a.Key)
+    {
+        case "view":
+            <EmployeeViewDialog Item="a.Item" OnClosed="CloseDialog" />
+            break;
+        case "share":
+            <EmployeeShareDialog Item="a.Item" OnClosed="CloseDialog" />
+            break;
+        case "delete":
+            <EmployeeDeleteDialog Item="a.Item" OnClosed="CloseDialog" OnChanged="RefreshAsync" />
+            break;
+    }
+}
+
+@code {
+    /// <summary>A company code from a dashboard drill-down, or null for every company.</summary>
+    [Parameter] public string? Company { get; set; }
+
+    /// <summary>The chart segment clicked: a status ("Probation", "Resigned"…), "Total Employee", or a department.</summary>
+    [Parameter] public string? Label { get; set; }
+
+    private NexGrid<Employee>? grid;
+    private NexGridActionArgs<Employee>? active;
+    private string? serverFilter;
+    private bool ready;
+    private IReadOnlyList<NexGridAction<Employee>> actions = Array.Empty<NexGridAction<Employee>>();
+    private IReadOnlyList<NexGridColumn<Employee>> columns = Array.Empty<NexGridColumn<Employee>>();
+    private Dictionary<int, string> photoByEmployeeId = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        // View only needs employee.view, which the grid itself already required. Edit, share and
+        // delete call employee.manage endpoints; the old buttons were drawn for every viewer anyway.
+        var canManage = await Grants.HasAsync(Permissions.Employees.Manage);
+        var list = new List<NexGridAction<Employee>> { new("view", "View", "bi bi-eye") { CssClass = "btn-outline-primary" } };
+        if (canManage)
+        {
+            list.Add(new("edit", "Edit", "bi bi-pencil-square") { CssClass = "btn-outline-warning" });
+            list.Add(new("share", "Share form", "bi bi-send") { CssClass = "btn-outline-success" });
+            list.Add(new("delete", "Delete", "bi bi-trash") { CssClass = "btn-outline-danger" });
+        }
+        actions = list;
+
+        // Photos are decoration: a failure shows the placeholder rather than taking the grid down.
+        try { photoByEmployeeId = await client.GetEmployeePhotoMap() ?? new(); }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException)
+        {
+            Logger.LogWarning(ex, "Employee photos could not be loaded; showing placeholders.");
+        }
+
+        columns = new NexGridColumn<Employee>[]
+        {
+            new("Photo", e => PhotoUrl(e)) { Kind = NexGridCellKind.Image, Sortable = false, Exportable = false, Width = 70, Align = NexGridAlign.Center },
+            new("Company", e => e.CompanyCode) { Width = 110 },
+            new("ID", e => e.EmployeeId) { Width = 110 },
+            new("Name", e => e.EmployeeName) { MinWidth = 180 },
+            new("Status", e => e.Status) { FilterOptions = Enum.GetNames<EmployeeStatus>() },
+            new("Department", e => e.Department) { Hidden = true },
+            new("Education", e => e.EmployeeEducationDetails) { Hidden = true },
+            new("Mobile", e => e.MobileNumber),
+            new("Email", e => e.EmailId) { MinWidth = 200 },
+            new("Aadhaar", e => e.AadhaarNumber),
+            new("PAN", e => e.PANNumber) { Hidden = true },
+            new("Father's Name", e => e.fatherName) { Hidden = true },
+            new("Date of Birth", e => e.DateOfBirth) { Hidden = true },
+            new("Date of Joining", e => e.DateOfJoin) { Hidden = true },
+            new("Category", e => e.EmployeeCategory) { Hidden = true },
+            new("Reporting To", e => e.ReportingTo) { Hidden = true },
+            new("Emergency Number", e => e.EmergencyContactNumber) { Hidden = true },
+            new("Bank", e => e.EmpBankName) { Hidden = true },
+            new("Account Name", e => e.EmpAccountName) { Hidden = true },
+            new("Account Number", e => e.EmpBankAccNumber) { Hidden = true },
+            new("IFSC", e => e.EmpBankIfsc) { Hidden = true },
+        };
+
+        ready = true;
+    }
+
+    protected override void OnParametersSet()
+    {
+        var clauses = new List<string>();
+        if (!string.IsNullOrWhiteSpace(Company))
+            clauses.Add($"CompanyCode eq {NexGridOData.Literal(Company)}");
+
+        // "Total Employee" is the whole company. A status name is a status; anything else the chart
+        // sends is a department — which is how the old grid read it too.
+        if (!string.IsNullOrWhiteSpace(Label) && Label is not ("Total Employee" or "TotalEmployees"))
+        {
+            clauses.Add(Enum.TryParse<EmployeeStatus>(Label, out var status)
+                ? $"Status eq {NexGridOData.Literal(status)}"
+                : $"Department eq {NexGridOData.Literal(Label)}");
+        }
+
+        serverFilter = clauses.Count == 0 ? null : string.Join(" and ", clauses);
+    }
+
+    private string? PhotoUrl(Employee e) =>
+        photoByEmployeeId.TryGetValue(e.Id, out var photo) && !string.IsNullOrEmpty(photo)
+            ? $"{NavigationManager.BaseUri}EmployeesZone/{Uri.EscapeDataString(photo)}"
+            : null;
+
+    private void HandleAction(NexGridActionArgs<Employee> args)
+    {
+        if (args.Key == "edit")
+        {
+            NavigationManager.NavigateTo($"employee-config/{args.Item.Id}");
+            return;
+        }
+        active = args;
+    }
+
+    private void CloseDialog() => active = null;
+
+    /// <summary>Reloads the page on screen — after a delete here, or an import on the page around it.</summary>
+    public Task RefreshAsync() => grid?.RefreshAsync() ?? Task.CompletedTask;
+}

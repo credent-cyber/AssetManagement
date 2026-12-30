@@ -1,0 +1,308 @@
+@page "/notifications"
+@using AssetManagement.Dto.Models
+@using System.Net.Http.Json
+@using Microsoft.AspNetCore.Authorization
+@inject HttpClient HttpClient
+@inject NavigationManager NavigationManager
+@inject IJSRuntime JSRuntime
+@attribute [Authorize]
+
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="card borderd" style="padding: 0 10px; margin-top: 15px;">
+    <div class="card-body">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h4 class="mb-0 text-dark fw-bold">
+                <i class="bi bi-bell-fill text-primary"></i> Notifications
+            </h4>
+            <div class="d-flex gap-2">
+                <button class="btn btn-sm btn-outline-primary" @onclick="MarkAllAsRead" disabled="@(!notifications.Any(n => !n.IsRead))">
+                    <i class="bi bi-check-all"></i> Mark All Read
+                </button>
+                <button class="btn btn-sm btn-outline-danger" @onclick="ClearAll" disabled="@(notifications.Count == 0)">
+                    <i class="bi bi-trash-fill"></i> Clear All
+                </button>
+            </div>
+        </div>
+
+        @* The grid brings search, sort, paging and export; Status filters Read / Unread, which the
+           page's own All / Unread / Read buttons used to. A row opens with the eye button — the whole
+           row was clickable before, which a grid with its own controls cannot also be. *@
+        <NexGrid TItem="Notification"
+                 Caption="Notifications"
+                 Items="notifications"
+                 Columns="columns"
+                 RowKey="n => n.Id"
+                 Actions="actions"
+                 OnAction="HandleAction"
+                 Flat="true"
+                 SearchPlaceholder="Search sender or message…"
+                 EmptyText="No notifications available."
+                 ExportFileName="Notifications"
+                 StorageKey="grid.notifications" />
+    </div>
+</div>
+
+<!-- Modal Popup for Notification Details -->
+@if (selectedNoteForDetail != null)
+{
+    <div class="modal fade show" tabindex="-1" style="display: block; background: rgba(0,0,0,0.5);" role="dialog">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold">Notification Details</h5>
+                    <button type="button" class="btn-close" @onclick="CloseDetailDialog" aria-label="Close"></button>
+                </div>
+                <div class="modal-body text-dark">
+                    <div class="mb-3">
+                        <strong>From:</strong> @(selectedNoteForDetail.SenderName ?? "System")
+                    </div>
+                    <div class="mb-3">
+                        <strong>Date:</strong> @selectedNoteForDetail.CreatedOn.ToLocalTime().ToDisplayDateTime()
+                    </div>
+                    <hr />
+                    <div style="white-space: pre-wrap; font-size: 15px; line-height: 1.5;">
+                        @selectedNoteForDetail.Message
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" @onclick="CloseDetailDialog">Close</button>
+                    <button type="button" class="btn btn-danger btn-sm" @onclick="() => DeleteNotificationFromDialog(selectedNoteForDetail)">
+                        <i class="bi bi-trash-fill"></i> Delete
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+<style>
+    /* Scoped Dark Mode Styles */
+    body.dark-mode .card {
+        background-color: #1e222b !important;
+        color: #e0e0e0 !important;
+        border-color: #2b303c !important;
+    }
+    body.dark-mode .card-body {
+        background-color: #1e222b !important;
+    }
+    body.dark-mode .card-header {
+        background-color: #1e222b !important;
+        border-bottom: 1px solid #2b303c !important;
+        color: #ffffff !important;
+    }
+    /* Table colours in dark mode are handled globally in assets/css/app.css via Bootstrap's
+       --bs-table-* variables. They are NOT set here on purpose: Bootstrap 5.3 paints cell
+       backgrounds with an inset box-shadow, so a per-page "background-color: ... !important"
+       is painted over on striped and contextual rows while its "color" still applies — which
+       is what made the unread (.table-warning) rows light-text-on-light-background here. */
+    body.dark-mode .table th {
+        background-color: var(--color-surface-alt) !important;
+        color: var(--color-text) !important;
+    }
+    body.dark-mode .text-dark {
+        color: #ffffff !important;
+    }
+    body.dark-mode .text-muted {
+        color: #a0aab5 !important;
+    }
+    body.dark-mode .modal-content {
+        background-color: #1e222b !important;
+        color: #e0e0e0 !important;
+        border: 1px solid #2b303c !important;
+    }
+    body.dark-mode .modal-header {
+        border-bottom: 1px solid #2b303c !important;
+        color: #ffffff !important;
+    }
+    body.dark-mode .modal-header .modal-title {
+        color: #ffffff !important;
+    }
+    body.dark-mode .modal-body {
+        color: #e0e0e0 !important;
+    }
+    body.dark-mode .modal-body strong {
+        color: #ffffff !important;
+    }
+    body.dark-mode .modal-footer {
+        border-top: 1px solid #2b303c !important;
+    }
+    body.dark-mode .page-link {
+        background-color: #1e222b !important;
+        border-color: #2b303c !important;
+        color: #e0e0e0 !important;
+    }
+    body.dark-mode .page-item.disabled .page-link {
+        background-color: #15181f !important;
+        color: #555e69 !important;
+        border-color: #2b303c !important;
+    }
+    body.dark-mode .page-item.active .page-link {
+        background-color: #0d6efd !important;
+        border-color: #0d6efd !important;
+        color: #ffffff !important;
+    }
+    body.dark-mode select.form-select,
+    body.dark-mode input.form-control {
+        background-color: #15181f !important;
+        color: #ffffff !important;
+        border-color: #2b303c !important;
+    }
+    body.dark-mode select.form-select option {
+        background-color: #15181f !important;
+        color: #ffffff !important;
+    }
+</style>
+
+@code {
+    private List<ClientBreadcrumbItem> breadcrumbItems = new();
+    private List<Notification> notifications = new();
+    private Notification? selectedNoteForDetail;
+
+    private static readonly IReadOnlyList<NexGridColumn<Notification>> columns = new NexGridColumn<Notification>[]
+    {
+        new("Sender", n => n.SenderName) { Display = n => n.SenderName ?? "System", Width = 180 },
+        new("Message", n => n.Message) { MinWidth = 320 },
+        new("Received On", n => n.CreatedOn) { Display = n => n.CreatedOn.ToLocalTime().ToDisplayDateTime(), Width = 180 },
+        new("Status", n => n.IsRead ? "Read" : "Unread")
+        {
+            Kind = NexGridCellKind.Badge,
+            BadgeClass = n => n.IsRead ? "bg-secondary" : "bg-primary",
+            FilterOptions = new[] { "Unread", "Read" },
+            Align = NexGridAlign.Center,
+            Width = 110
+        },
+    };
+
+    private static readonly IReadOnlyList<NexGridAction<Notification>> actions = new NexGridAction<Notification>[]
+    {
+        new("open", "Open", "bi bi-eye") { CssClass = "btn-outline-primary" },
+        new("read", "Mark as read", "bi bi-check-lg") { CssClass = "btn-outline-success", Visible = n => !n.IsRead },
+        new("delete", "Delete", "bi bi-trash") { CssClass = "btn-outline-danger" },
+    };
+
+    private async Task HandleAction(NexGridActionArgs<Notification> args)
+    {
+        switch (args.Key)
+        {
+            case "open": await OpenDetailDialog(args.Item); break;
+            case "read": await MarkAsRead(args.Item); break;
+            case "delete": await DeleteNotification(args.Item); break;
+        }
+    }
+
+    // The grid redraws when it is handed a new list, not when a row in the old one changes, so
+    // every mutation below ends by replacing the reference.
+    private void Changed() => notifications = notifications.ToList();
+
+    protected override void OnInitialized()
+    {
+        breadcrumbItems = new()
+        {
+            new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+            new ClientBreadcrumbItem { Text = "Notifications", IsActive = true }
+        };
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadNotifications();
+    }
+
+    private async Task LoadNotifications()
+    {
+        try
+        {
+            notifications = await HttpClient.GetFromJsonAsync<List<Notification>>("api/Notification") ?? new();
+        }
+        catch
+        {
+            notifications = new();
+        }
+    }
+
+    private async Task OpenDetailDialog(Notification note)
+    {
+        selectedNoteForDetail = note;
+        if (!note.IsRead)
+        {
+            await MarkAsRead(note);
+        }
+    }
+
+    private void CloseDetailDialog()
+    {
+        selectedNoteForDetail = null;
+    }
+
+    private async Task MarkAsRead(Notification note)
+    {
+        try
+        {
+            await HttpClient.PostAsync($"api/Notification/mark-read/{note.Id}", null);
+            note.IsRead = true;
+            Changed();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(ex.Message);
+        }
+    }
+
+    private async Task MarkAllAsRead()
+    {
+        try
+        {
+            await HttpClient.PostAsync("api/Notification/mark-all-read", null);
+            foreach (var n in notifications)
+            {
+                n.IsRead = true;
+            }
+            Changed();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(ex.Message);
+        }
+    }
+
+    private async Task ClearAll()
+    {
+        try
+        {
+            var confirmed = await JSRuntime.InvokeAsync<bool>("confirm", "Are you sure you want to clear all notifications?");
+            if (!confirmed) return;
+
+            await HttpClient.DeleteAsync("api/Notification/clear-all");
+            notifications = new();
+            selectedNoteForDetail = null;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(ex.Message);
+        }
+    }
+
+    private async Task DeleteNotification(Notification note)
+    {
+        try
+        {
+            await HttpClient.DeleteAsync($"api/Notification/{note.Id}");
+            notifications.Remove(note);
+            if (selectedNoteForDetail?.Id == note.Id)
+            {
+                selectedNoteForDetail = null;
+            }
+            Changed();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(ex.Message);
+        }
+    }
+
+    private async Task DeleteNotificationFromDialog(Notification note)
+    {
+        CloseDetailDialog();
+        await DeleteNotification(note);
+    }
+}

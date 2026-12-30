@@ -1,0 +1,358 @@
+@page "/payroll/salaries"
+@attribute [Authorize]
+@using AssetManagement.Dto.Modules.Payroll
+@using AssetManagement.Client.Modules.Payroll
+@using AssetManagement.Client.Modules.Security
+@using AssetManagement.Dto.RBAC
+@inject PayrollClient Client
+@inject RoleGrantClient Grants
+@inject ILogger<EmployeeSalaries> Logger
+
+<PageTitle>Employee salaries</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="ps-wrap">
+    <div class="ps-head">
+        <div class="ps-title">
+            <span class="ps-ic"><i class="bi bi-person-vcard"></i></span>
+            <div>
+                <h3>Employee salaries</h3>
+                <span class="ps-sub">What each person is paid, and how their CTC is split.</span>
+            </div>
+        </div>
+    </div>
+
+    @if (denied)
+    {
+        <div class="ps-empty"><i class="bi bi-shield-lock"></i><p>You do not have permission to see salaries.</p></div>
+    }
+    else if (loading)
+    {
+        <div class="ps-empty"><span class="spinner-border spinner-border-sm me-2"></span>Loading…</div>
+    }
+    else
+    {
+        @if (data.WithoutSalary > 0)
+        {
+            <div class="ps-banner">
+                <i class="bi bi-info-circle"></i>
+                <span><strong>@data.WithoutSalary</strong> of @data.Total employees have no salary on record.
+                      Payroll will leave them out of a run until one is set.</span>
+            </div>
+        }
+
+        @* Paged on the server by SalariesAsync, which searches but does not sort — so no column offers
+           to. The banner above reads the WithoutSalary count from the latest page answered. *@
+        <NexGrid @ref="grid"
+                 TItem="EmployeeSalaryView"
+                 Caption="Employee salaries"
+                 DataProvider="LoadPage"
+                 Columns="columns"
+                 RowKey="s => s.EmployeeId"
+                 Actions="rowActions"
+                 OnAction="a => Edit(a.Item)"
+                 PageSize="25"
+                 SearchPlaceholder="Name, code, department…"
+                 EmptyText="No employees match."
+                 ExportFileName="EmployeeSalaries"
+                 StorageKey="grid.salaries" />
+    }
+</div>
+
+@if (editing is not null)
+{
+    <div class="ps-backdrop" @onclick="Close"></div>
+    <aside class="ps-drawer" @onclick:stopPropagation="true">
+        <div class="ps-drawer-h">
+            <div>
+                <h5>@editing.EmployeeName</h5>
+                <span class="ps-meta">@editing.EmployeeCode@(string.IsNullOrWhiteSpace(editing.Department) ? "" : " · " + editing.Department)</span>
+            </div>
+            <button class="btn btn-sm btn-link" @onclick="Close"><i class="bi bi-x-lg"></i></button>
+        </div>
+
+        <div class="ps-drawer-b">
+            <div class="ps-field">
+                <label>Monthly CTC</label>
+                <input type="number" step="100" class="form-control form-control-sm" @bind="form.MonthlyCtc" @bind:after="Recalc" />
+            </div>
+
+            <div class="ps-field">
+                <label>Effective from</label>
+                <input type="date" class="form-control form-control-sm" @bind="effectiveFrom" />
+            </div>
+
+            <div class="ps-derived">
+                <div class="ps-derived-h">
+                    Derived split
+                    <button class="btn btn-sm btn-link p-0 ms-auto" @onclick="() => showOverrides = !showOverrides">
+                        @(showOverrides ? "Hide" : "Pin a component")
+                    </button>
+                </div>
+
+                @if (derived is not null)
+                {
+                    <table class="ps-preview">
+                        <tbody>
+                            <tr><td>Basic</td><td>@Money(derived.Basic)</td></tr>
+                            <tr><td>HRA</td><td>@Money(derived.Hra)</td></tr>
+                            <tr><td>Conveyance</td><td>@Money(derived.Conveyance)</td></tr>
+                            <tr class="sum"><td>Gross</td><td>@Money(derived.GrossMonthly)</td></tr>
+                            <tr><td>PF — employee</td><td class="minus">− @Money(derived.EmployeePf)</td></tr>
+                            <tr class="net"><td>In hand</td><td>@Money(derived.MonthlyInHand)</td></tr>
+                        </tbody>
+                    </table>
+                }
+            </div>
+
+            @if (showOverrides)
+            {
+                <div class="ps-overrides">
+                    <p class="ps-hint">Leave a field empty to keep it derived from the rules. Pin one only when the
+                       offer genuinely differs — a pinned figure is not recalculated if the CTC changes.</p>
+                    <div class="ps-field"><label>Basic</label><input type="number" class="form-control form-control-sm" @bind="form.BasicOverride" @bind:after="Recalc" /></div>
+                    <div class="ps-field"><label>HRA</label><input type="number" class="form-control form-control-sm" @bind="form.HraOverride" @bind:after="Recalc" /></div>
+                    <div class="ps-field"><label>Conveyance</label><input type="number" class="form-control form-control-sm" @bind="form.ConveyanceOverride" @bind:after="Recalc" /></div>
+                    <div class="ps-field"><label>Gratuity</label><input type="number" class="form-control form-control-sm" @bind="form.GratuityOverride" @bind:after="Recalc" /></div>
+                    <div class="ps-field"><label>PF employee</label><input type="number" class="form-control form-control-sm" @bind="form.EmployeePfOverride" @bind:after="Recalc" /></div>
+                    <div class="ps-field"><label>PF employer</label><input type="number" class="form-control form-control-sm" @bind="form.EmployerPfOverride" @bind:after="Recalc" /></div>
+                </div>
+            }
+
+            <div class="ps-field">
+                <label>Note</label>
+                <input class="form-control form-control-sm" @bind="form.Note" placeholder="Revision reason, offer reference…" />
+            </div>
+
+            @if (history.Count > 0)
+            {
+                <div class="ps-history">
+                    <div class="ps-derived-h">Earlier revisions</div>
+                    @foreach (var h in history)
+                    {
+                        <div class="ps-hist-row">
+                            <span>@h.EffectiveFrom.ToDisplayDate()</span>
+                            <span class="strong">@Money(h.MonthlyCtc)</span>
+                            <span class="ps-meta">@h.CreatedBy</span>
+                        </div>
+                    }
+                </div>
+            }
+
+            @if (saveMessage is not null)
+            {
+                <div class="ps-msg @(saveError ? "bad" : "ok")">@saveMessage</div>
+            }
+        </div>
+
+        <div class="ps-drawer-f">
+            <button class="btn btn-sm btn-outline-secondary" @onclick="Close">Cancel</button>
+            <button class="btn btn-sm btn-primary" @onclick="Save" disabled="@saving">
+                @if (saving) { <span class="spinner-border spinner-border-sm me-1"></span> }
+                Save salary
+            </button>
+        </div>
+    </aside>
+}
+
+<style>
+    .ps-wrap { padding:4px 2px 24px; }
+    .ps-head { display:flex; align-items:center; gap:12px; margin-bottom:14px; flex-wrap:wrap; }
+    .ps-title { display:flex; align-items:center; gap:12px; }
+    .ps-ic { width:38px; height:38px; border-radius:10px; display:flex; align-items:center; justify-content:center;
+             background:var(--color-surface-alt); color:var(--color-primary,#4f46e5); font-size:18px; }
+    .ps-head h3 { margin:0; font-size:18px; font-weight:650; color:var(--color-text); }
+    .ps-sub { font-size:12.5px; color:var(--color-text-subtle); }
+
+    .ps-banner { display:flex; gap:9px; align-items:center; padding:9px 12px; margin-bottom:12px; border-radius:9px;
+                 background:var(--color-surface-alt); border:1px solid var(--color-border);
+                 font-size:12.5px; color:var(--color-text); }
+
+    .strong { font-weight:650; }
+    .ps-meta { font-size:11px; color:var(--color-text-subtle); }
+
+    .ps-backdrop { position:fixed; inset:0; background:rgba(15,23,42,.35); z-index:1040; }
+    .ps-drawer { position:fixed; top:0; right:0; bottom:0; width:min(430px, 96vw); z-index:1050;
+                 background:var(--color-surface); border-left:1px solid var(--color-border);
+                 display:flex; flex-direction:column; box-shadow:-10px 0 30px rgba(15,23,42,.12); }
+    .ps-drawer-h { display:flex; align-items:flex-start; justify-content:space-between; gap:10px;
+                   padding:14px 16px; border-bottom:1px solid var(--color-border); }
+    .ps-drawer-h h5 { margin:0; font-size:15px; font-weight:650; color:var(--color-text); }
+    .ps-drawer-b { padding:14px 16px; overflow-y:auto; flex:1 1 auto; }
+    .ps-drawer-f { display:flex; gap:8px; justify-content:flex-end; padding:12px 16px; border-top:1px solid var(--color-border); }
+
+    .ps-field { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+    .ps-field > label { flex:0 0 110px; font-size:12px; color:var(--color-text-subtle); }
+    .ps-field input { text-align:right; font-variant-numeric:tabular-nums; }
+
+    .ps-derived, .ps-overrides, .ps-history { margin-top:14px; padding-top:12px; border-top:1px solid var(--color-border); }
+    .ps-derived-h { display:flex; align-items:center; font-size:12px; font-weight:650; color:var(--color-text); margin-bottom:8px; }
+    .ps-preview { width:100%; font-size:12.5px; border-collapse:collapse; }
+    .ps-preview td { padding:6px 0; border-bottom:1px dashed var(--color-border); }
+    .ps-preview td:last-child { text-align:right; font-variant-numeric:tabular-nums; }
+    .ps-preview tr.sum td { font-weight:650; border-bottom:1px solid var(--color-border); }
+    .ps-preview tr.net td { font-weight:700; }
+    .ps-preview td.minus { color:#991b1b; }
+    body.dark-mode .ps-preview td.minus { color:#fca5a5; }
+
+    .ps-hint { font-size:11px; color:var(--color-text-subtle); line-height:1.5; margin-bottom:10px; }
+    .ps-hist-row { display:flex; gap:10px; align-items:baseline; font-size:12px; padding:4px 0;
+                   border-bottom:1px dashed var(--color-border); }
+    .ps-hist-row span:nth-child(2) { margin-left:auto; }
+
+    .ps-msg { margin-top:12px; font-size:12px; }
+    .ps-msg.ok { color:#166534; } .ps-msg.bad { color:#991b1b; }
+    body.dark-mode .ps-msg.ok { color:#86efac; } body.dark-mode .ps-msg.bad { color:#fca5a5; }
+
+    .ps-empty { padding:36px; text-align:center; color:var(--color-text-subtle); font-size:13px; }
+    .ps-empty i { display:block; font-size:26px; margin-bottom:8px; opacity:.6; }
+</style>
+
+@code {
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Payroll", Url = "/payroll" },
+        new ClientBreadcrumbItem { Text = "Employee Salaries", IsActive = true }
+    };
+    private PagedEmployeeSalaries data = new();
+    private PayrollConfigDto? config;
+    private bool loading = true, denied;
+    private NexGrid<EmployeeSalaryView>? grid;
+
+    private static readonly IReadOnlyList<NexGridColumn<EmployeeSalaryView>> columns = new NexGridColumn<EmployeeSalaryView>[]
+    {
+        new("Employee", s => s.EmployeeName) { MinWidth = 170, Sortable = false },
+        new("Code", s => s.EmployeeCode) { Sortable = false },
+        new("Designation", s => s.Designation) { Hidden = true, Sortable = false },
+        new("Department", s => s.Department) { Hidden = true, Sortable = false },
+        new("Monthly CTC", s => s.MonthlyCtc) { Display = s => s.StructureId is null ? "No salary set" : Money(s.MonthlyCtc), Align = NexGridAlign.Right, Sortable = false },
+        new("Basic", s => s.Basic) { Display = s => Amount(s, s.Basic), Align = NexGridAlign.Right, Sortable = false },
+        new("HRA", s => s.Hra) { Display = s => Amount(s, s.Hra), Align = NexGridAlign.Right, Sortable = false },
+        new("Conveyance", s => s.Conveyance) { Display = s => Amount(s, s.Conveyance), Align = NexGridAlign.Right, Sortable = false },
+        new("Gross", s => s.GrossMonthly) { Display = s => Amount(s, s.GrossMonthly), Align = NexGridAlign.Right, Sortable = false },
+        new("In hand", s => s.MonthlyInHand) { Display = s => Amount(s, s.MonthlyInHand), Align = NexGridAlign.Right, Sortable = false },
+        // What the old In-hand cell marked with a tag and a warning icon.
+        new("Notes", s => SalaryNotes(s)) { Sortable = false },
+    };
+
+    private static string Amount(EmployeeSalaryView s, decimal v) => s.StructureId is null ? "—" : Money(v);
+
+    private static string SalaryNotes(EmployeeSalaryView s)
+    {
+        if (s.StructureId is null) return "";
+        var notes = new List<string>();
+        if (s.HasOverrides) notes.Add("Pinned components");
+        if (!s.IsCoherent) notes.Add("Doesn't add up to CTC");
+        return string.Join(" · ", notes);
+    }
+
+    private static readonly IReadOnlyList<NexGridAction<EmployeeSalaryView>> actions = new NexGridAction<EmployeeSalaryView>[]
+    {
+        new("set", "Set salary", "bi bi-plus-circle") { CssClass = "btn-outline-primary", Visible = s => s.StructureId is null },
+        new("edit", "Edit salary", "bi bi-pencil-square") { CssClass = "btn-outline-primary", Visible = s => s.StructureId is not null },
+    };
+
+    // Setting pay needs payroll.salary; payroll.view alone reads the list. Chosen once, before the
+    // grid first renders, because the grid rebuilds whenever its Actions change.
+    private IReadOnlyList<NexGridAction<EmployeeSalaryView>> rowActions = Array.Empty<NexGridAction<EmployeeSalaryView>>();
+
+    private EmployeeSalaryView? editing;
+    private SalaryStructureDto form = new();
+    private DateTime effectiveFrom = new(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private SalaryComponents? derived;
+    private List<SalaryStructure> history = new();
+    private bool showOverrides, saving, saveError;
+    private string? saveMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        config = await Client.ConfigAsync();
+        if (config is null) { denied = true; loading = false; return; }
+        if (await Grants.HasAsync(Permissions.Payroll.ManageSalary)) rowActions = actions;
+        loading = false;
+    }
+
+    private async Task<NexGridPage<EmployeeSalaryView>> LoadPage(NexGridQuery query, CancellationToken cancellationToken)
+    {
+        data = await Client.SalariesAsync(query.Page, query.PageSize, query.Q);
+        StateHasChanged();   // the no-salary banner reads data
+        return new NexGridPage<EmployeeSalaryView>(data.Items, data.Total);
+    }
+
+    private async Task Edit(EmployeeSalaryView s)
+    {
+        editing = s;
+        saveMessage = null;
+        showOverrides = s.HasOverrides;
+
+        form = new SalaryStructureDto
+        {
+            EmployeeId = s.EmployeeId,
+            MonthlyCtc = s.MonthlyCtc,
+            Note = s.Note,
+        };
+
+        // An existing structure opens on its own effective date so an edit corrects that revision;
+        // a new one starts at the beginning of this month, which is what payroll pays against.
+        effectiveFrom = s.EffectiveFrom?.ToDateTime(TimeOnly.MinValue)
+                        ?? new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+
+        Recalc();
+        history = s.StructureId is null ? new() : await Client.SalaryHistoryAsync(s.EmployeeId);
+    }
+
+    private void Recalc()
+    {
+        if (config is null) return;
+        var rules = new PayrollConfig
+        {
+            BasicPercentOfCtc = config.BasicPercentOfCtc,
+            HraPercentOfBasic = config.HraPercentOfBasic,
+            GratuityPercentOfBasic = config.GratuityPercentOfBasic,
+            EmployeePfMonthly = config.EmployeePfMonthly,
+            EmployerPfMonthly = config.EmployerPfMonthly,
+            GratuityInCtc = config.GratuityInCtc,
+            RoundTo = config.RoundTo,
+        };
+
+        derived = SalaryBreakdown.For(form.MonthlyCtc, rules, new SalaryStructure
+        {
+            MonthlyCtc = form.MonthlyCtc,
+            BasicOverride = form.BasicOverride,
+            HraOverride = form.HraOverride,
+            ConveyanceOverride = form.ConveyanceOverride,
+            GratuityOverride = form.GratuityOverride,
+            EmployeePfOverride = form.EmployeePfOverride,
+            EmployerPfOverride = form.EmployerPfOverride,
+        });
+    }
+
+    private async Task Save()
+    {
+        saving = true; saveMessage = null;
+        try
+        {
+            form.EffectiveFrom = DateOnly.FromDateTime(effectiveFrom);
+            var err = await Client.SaveSalaryAsync(form);
+            saveError = err is not null;
+            saveMessage = err;
+            if (err is null) { Close(); if (grid is not null) await grid.RefreshAsync(); }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Save salary");
+            saveError = true; saveMessage = "That did not save.";
+        }
+        finally { saving = false; }
+    }
+
+    private void Close()
+    {
+        editing = null;
+        history = new();
+        showOverrides = false;
+    }
+
+    private static string Money(decimal v) => v.ToString("N0");
+}

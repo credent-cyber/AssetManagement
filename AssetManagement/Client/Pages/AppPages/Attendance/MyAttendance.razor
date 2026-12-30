@@ -1,0 +1,871 @@
+@page "/attendance"
+@using AssetManagement.Client.Modules.Attendance
+@using AssetManagement.Dto.Modules.Attendance
+@using AssetManagement.Dto.RBAC
+@using AssetManagement.Client.Modules.Security
+@using AssetManagement.Client.Shared
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@attribute [Authorize]
+@inject AttendanceClient Client
+@inject RoleGrantClient Grants
+@inject IJSRuntime JS
+@inject ILogger<MyAttendance> Logger
+
+<PageTitle>My Attendance</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="att">
+    <div class="att-head">
+        <div class="att-title">
+            <span class="att-ic"><i class="bi bi-fingerprint"></i></span>
+            <div><h3>My attendance</h3><span class="att-sub">Check in and out with location and photo.</span></div>
+        </div>
+        <RequirePermission Permission="@Permissions.Attendance.View" AtLeast="PermissionScope.Team">
+            <a href="/attendance/team" class="btn btn-sm btn-soft-primary"><i class="bi bi-people"></i> Team</a>
+        </RequirePermission>
+    </div>
+
+    @if (error is not null)
+    {
+        <div class="att-note err"><i class="bi bi-exclamation-triangle"></i><span>@error</span><button @onclick="() => error = null"><i class="bi bi-x"></i></button></div>
+    }
+
+    @if (loading)
+    {
+        <div class="loader-container mt-4"><div class="loader-progress"></div></div>
+    }
+    else if (notLinked)
+    {
+        <div class="att-note info"><i class="bi bi-info-circle"></i> Your account isn't linked to an employee record, so it can't use attendance. Ask HR to link it.</div>
+    }
+    else if (today is not null)
+    {
+        <!-- Status hero -->
+        <div class="att-hero @StatusClass()">
+            <div class="att-hero-l">
+                <div class="att-status">@StatusText()</div>
+                @if (today.CheckInAt is DateTime ci)
+                {
+                    <div class="att-since">Since @ci.ToDisplayTime()</div>
+                }
+            </div>
+            <div class="att-hero-stats">
+                <div><div class="n">@Hm(today.WorkedMinutes)</div><div class="l">Worked / @Hm(today.ExpectedMinutes)</div></div>
+                <div><div class="n">@Hm(today.BreakMinutes)</div><div class="l">Break</div></div>
+                <div><div class="n">@today.ProgressPercent%</div><div class="l">Progress</div></div>
+            </div>
+        </div>
+
+        @if (!consentGiven)
+        {
+            <div class="att-consent">
+                <div class="att-consent-txt">
+                    <b>Consent to attendance capture</b>
+                    <p>Checking in records your <strong>location and a photo</strong>. They're stored securely, viewable only by you and authorised managers, and deleted per the retention policy. You can withdraw consent at any time.</p>
+                </div>
+                <button class="btn btn-primary btn-sm" @onclick="GrantConsent" disabled="@consentBusy">
+                    @if (_busyKey == "consent") { <span class="btn-dots"><span></span><span></span><span></span></span> }
+                    I consent
+                </button>
+            </div>
+        }
+
+        <!-- Mobile Only Info Note -->
+        <div class="att-note info" style="margin-bottom: 1rem;">
+            <i class="bi bi-phone"></i> Attendance check-in and check-out must be performed using the <strong>CredentHR Mobile App</strong> with GPS and face verification.
+        </div>
+
+        <!-- Actions -->
+        <div class="att-actions">
+            @if (today.CheckInAt is null)
+            {
+                @if (today.Status == AttendanceStatus.OnLeave || (today.IsOnApprovedLeave && today.LeavePart == "FullDay"))
+                {
+                    <div class="att-leave-chip" title="You are on approved leave today">
+                        <i class="bi bi-calendar-check"></i> On Leave · @(today.LeaveTypeName ?? "Leave") · Approved
+                    </div>
+                }
+                else
+                {
+                    <button class="att-btn primary" disabled title="Check-in is only available via the mobile app" style="opacity: 0.5; cursor: not-allowed;">
+                        <i class="bi bi-phone"></i> Check In (Mobile Only)
+                    </button>
+                }
+            }
+            else if (today.CheckOutAt is null)
+            {
+                <button class="att-btn success" disabled title="Check-out is only available via the mobile app" style="opacity: 0.5; cursor: not-allowed;">
+                    <i class="bi bi-phone"></i> Check Out (Mobile Only)
+                </button>
+            }
+            else
+            {
+                <div class="att-done"><i class="bi bi-check2-circle"></i> Checked out at @today.CheckOutAt?.ToDisplayTime(). Great work!</div>
+            }
+            <button class="att-btn ghost" @onclick="() => OpenFix()"><i class="bi bi-pencil-square"></i> Request correction</button>
+        </div>
+
+        <!-- Context -->
+        <div class="att-ctx">
+            <div class="att-ctxcard"><span class="att-ctxic" style="--c:var(--color-primary)"><i class="bi bi-clock"></i></span><div><div class="t">Shift</div><div class="v">@today.ShiftStart.ToDisplayTime() – @today.ShiftEnd.ToDisplayTime()</div><div class="s">@today.ShiftName @(today.IsFlexible ? "· Flexible" : "")</div></div></div>
+            <div class="att-ctxcard"><span class="att-ctxic" style="--c:#8b5cf6"><i class="bi bi-briefcase"></i></span><div><div class="t">Work mode</div><div class="v">@today.WorkMode</div></div></div>
+            <div class="att-ctxcard"><span class="att-ctxic" style="--c:#0ea5e9"><i class="bi bi-geo-alt"></i></span><div><div class="t">Location</div><div class="v">@today.WorkLocationName</div><div class="s">@(today.WorkMode == WorkMode.Remote ? "Remote / WFH" : (today.GeoVerified ? "Geo-verified" : "Not verified"))</div></div></div>
+        </div>
+
+        <!-- Timeline -->
+        <div class="in-card">
+            <div class="in-head"><i class="bi bi-list-check"></i><h5>Today's timeline</h5></div>
+            <div class="in-body">
+                @if (today.Timeline.Count == 0)
+                {
+                    <div class="att-empty">No punches yet today.</div>
+                }
+                else
+                {
+                    <div class="att-tl">
+                        @foreach (var e in today.Timeline)
+                        {
+                            <div class="att-tlrow">
+                                <span class="att-tldot @EventClass(e.Type)"></span>
+                                @if (!string.IsNullOrEmpty(e.PhotoPath))
+                                {
+                                    <a href="@AttendanceClient.PhotoUrl(e.PhotoPath)" target="_blank" rel="noopener" class="att-tlphoto"><img src="@AttendanceClient.PhotoUrl(e.PhotoPath)" alt="" /></a>
+                                }
+                                <div class="att-tlmain">
+                                    <span class="att-tltype">@EventText(e.Type)</span>
+                                    @if (!e.GeoVerified)
+                                    {
+                                        if (today.WorkMode == WorkMode.Remote)
+                                        {
+                                            <span class="att-tlflag" style="background:#f1f5f9; color:#475569; border:1px solid #cbd5e1;"><i class="bi bi-house-door me-1"></i>Remote / WFH</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="att-tlflag">out of range</span>
+                                        }
+                                    }
+                                    @if (!e.TimeVerified) { <span class="att-tlflag" style="background:#fee2e2;color:#991b1b;">time unverified</span> }
+                                    <div class="att-tlwhere">
+                                        <i class="bi bi-geo-alt"></i>
+                                        @if (!string.IsNullOrWhiteSpace(e.LocationName))
+                                        {
+                                            <span>@e.LocationName</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="muted">no configured location matched</span>
+                                        }
+                                        @if (AttendanceClient.MapUrl(e.Latitude, e.Longitude) is string map)
+                                        {
+                                            <a href="@map" target="_blank" rel="noopener">@e.Latitude.ToString("0.00000"), @e.Longitude.ToString("0.00000") <i class="bi bi-box-arrow-up-right"></i></a>
+                                        }
+                                        else
+                                        {
+                                            <span class="muted">no coordinates recorded</span>
+                                        }
+                                    </div>
+                                </div>
+                                <span class="att-tltime">@e.At.ToDisplayTime()</span>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+
+        <!-- Monthly Late Summary (Feature B) -->
+        @if (myLateSummary is not null)
+        {
+            <div class="att-late-card">
+                <div class="att-late-info">
+                    <span class="att-late-ic"><i class="bi bi-alarm"></i></span>
+                    <div>
+                        <div class="t">This Month's Late Arrivals: <strong>@myLateSummary.LateCount @(myLateSummary.LateCount == 1 ? "day" : "days")</strong></div>
+                        <div class="s">
+                            @if (myLateSummary.LateCount < 4)
+                            {
+                                <span>@(4 - myLateSummary.LateCount) more late @(4 - myLateSummary.LateCount == 1 ? "arrival" : "arrivals") before automatic Half-Day penalty applies (first 3 lates free).</span>
+                            }
+                            else
+                            {
+                                <span class="text-danger fw-semibold"><i class="bi bi-exclamation-triangle-fill"></i> 4th+ late penalty active (marked Half-Day).</span>
+                            }
+                        </div>
+                    </div>
+                </div>
+                <div class="att-forgive-status">
+                    @if (myLateSummary.ForgivenessUsed)
+                    {
+                        <span class="badge bg-secondary"><i class="bi bi-check2-all me-1"></i>Monthly Forgiveness Used</span>
+                    }
+                    else
+                    {
+                        <span class="badge bg-success"><i class="bi bi-shield-check me-1"></i>1 Forgiveness Available</span>
+                    }
+                </div>
+            </div>
+        }
+
+        <!-- My late forgiveness requests -->
+        @if (myForgiveness.Count > 0)
+        {
+            <div class="in-card mb-3">
+                <div class="in-head"><i class="bi bi-shield-check"></i><h5>My late forgiveness requests</h5></div>
+                <div class="in-body att-regs">
+                    @foreach (var f in myForgiveness)
+                    {
+                        <div class="att-reg">
+                            <span class="badge @ForgiveClass(f.Status)">@f.Status</span>
+                            <span class="att-reg-date">@f.AttendanceDate.ToDisplayDate()</span>
+                            <span class="att-reg-reason">"@f.Note"</span>
+                            @if (f.DecidedByName != null)
+                            {
+                                <span class="text-muted ms-auto" style="font-size:11px;">By @f.DecidedByName @(f.DecisionNote != null ? $"({f.DecisionNote})" : "")</span>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+
+        <!-- My corrections -->
+        @if (myRegs.Count > 0)
+        {
+            <div class="in-card">
+                <div class="in-head"><i class="bi bi-clock-history"></i><h5>My corrections</h5></div>
+                <div class="in-body att-regs">
+                    @foreach (var r in myRegs)
+                    {
+                        <div class="att-reg">
+                            <span class="badge @RegClass(r.Status)">@r.Status</span>
+                            <span class="att-reg-date">@r.Date.ToDayMonth()</span>
+                            <span class="att-reg-reason">@r.Reason</span>
+                            @if (r.Status == RegularizationStatus.Pending)
+                            {
+                                <button class="att-reg-withdraw" @onclick="() => Withdraw(r.Id)" disabled="@(_busyKey == $"withdraw-{r.Id}")" title="Withdraw">@if (_busyKey == $"withdraw-{r.Id}") { <span class="btn-dots"><span></span><span></span><span></span></span> } else { <i class="bi bi-x-circle"></i> }</button>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+
+        <!-- History -->
+        <div class="in-card">
+            <div class="in-head"><i class="bi bi-calendar3"></i><h5>Recent history</h5></div>
+            <div class="in-body p0">
+                @* A day's punches used to open inline under its row; the grid cannot host that Blazor
+                   panel, so the list button opens it in a dialog. *@
+                <NexGrid TItem="AttendanceRow"
+                         Caption="Recent attendance"
+                         Items="history"
+                         Columns="historyColumns"
+                         RowKey="h => h.Date"
+                         Actions="historyActions"
+                         OnAction="HandleHistoryAction"
+                         Flat="true"
+                         SearchPlaceholder="Search days…"
+                         EmptyText="No recorded days yet."
+                         ExportFileName="MyAttendance"
+                         StorageKey="grid.myattendance" />
+            </div>
+        </div>
+    }
+</div>
+
+<PageDialog Title="@(histOpen is null ? "Punches" : histOpen.Value.ToWeekdayDate())" Show="@(histOpen is not null)" OnCloseDialog="CloseHistory">
+    @if (histOpen is not null)
+    {
+        <AttendancePunches Detail="histDetail" Loading="histLoading" DeniedText="That day could not be loaded." />
+    }
+</PageDialog>
+
+@* Live capture. The video must be in the DOM before the camera starts, so this renders first
+   and the capture runs against it. *@
+@if (camOpen)
+{
+    <div class="cam-overlay">
+        <div class="cam-box">
+            <div class="cam-title"><i class="bi bi-camera-fill"></i> @camStatus</div>
+            <video @ref="camVideo" class="cam-video" autoplay playsinline muted></video>
+            <canvas @ref="camCanvas" class="cam-canvas"></canvas>
+            <div class="cam-hint">Look at the camera — the photo is taken automatically.</div>
+        </div>
+    </div>
+}
+
+@if (showFix)
+{
+    <div class="att-backdrop" @onclick="() => showFix = false">
+        <div class="att-modal" @onclick:stopPropagation="true">
+            <div class="att-modal-head"><i class="bi bi-pencil-square"></i> Request correction <button class="att-modal-x" @onclick="() => showFix = false"><i class="bi bi-x-lg"></i></button></div>
+            <div class="att-modal-body">
+                @if (regQuota is not null && regQuota.IsLimitActive)
+                {
+                    <div class="att-note @(regQuota.Remaining <= 0 ? "err" : "warn")" style="margin-bottom:12px; font-size:12px; padding:6px 10px;">
+                        <i class="bi @(regQuota.Remaining <= 0 ? "bi-exclamation-octagon" : "bi-info-circle")"></i>
+                        <span>Monthly allowance: <strong>@regQuota.Used of @regQuota.Limit</strong> used this month (@regQuota.Remaining remaining)</span>
+                    </div>
+                }
+                <div class="att-f"><label>Date</label><input type="date" class="form-control form-control-sm" @bind="fixDate" /></div>
+                <div class="att-f"><label>Check-in time</label><input type="time" class="form-control form-control-sm" @bind="fixIn" /></div>
+                <div class="att-f"><label>Check-out time</label><input type="time" class="form-control form-control-sm" @bind="fixOut" /></div>
+                <div class="att-f"><label>Category</label>
+                    <select class="form-select form-select-sm" @bind="fixCode">
+                        @foreach (var rc in AttendanceClient.ReasonCodes) { <option value="@rc.Code">@rc.Label</option> }
+                    </select>
+                </div>
+                <div class="att-f"><label>Reason</label><textarea class="form-control form-control-sm" rows="2" @bind="fixReason"></textarea></div>
+                @if (fixError is not null) { <div class="att-note err" style="margin-top:8px"><span>@fixError</span></div> }
+                <div class="att-modal-actions">
+                    <button class="btn btn-sm btn-light" @onclick="() => showFix = false">Cancel</button>
+                    <button class="btn btn-sm btn-primary" @onclick="SubmitFix" disabled="@(fixBusy || (regQuota != null && regQuota.IsLimitActive && regQuota.Remaining <= 0))">@if (_busyKey == "submitfix") { <span class="btn-dots"><span></span><span></span><span></span></span> } else { <i class="bi bi-send"></i> } Submit</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (showForgive)
+{
+    <div class="att-backdrop" @onclick="() => showForgive = false">
+        <div class="att-modal" @onclick:stopPropagation="true">
+            <div class="att-modal-head"><i class="bi bi-shield-plus"></i> Request Late Forgiveness <button class="att-modal-x" @onclick="() => showForgive = false"><i class="bi bi-x-lg"></i></button></div>
+            <div class="att-modal-body">
+                <p class="text-muted" style="font-size:12.5px;">Your manager can forgive at most 1 late half-day penalty per calendar month. If approved, this day's attendance reverts to normal Present.</p>
+                <div class="att-f"><label>Penalized Date</label><input type="text" class="form-control form-control-sm" value="@forgiveDate.ToDisplayDate()" disabled /></div>
+                <div class="att-f"><label>Reason for late arrival</label><textarea class="form-control form-control-sm" rows="3" placeholder="Explain the unforeseen delay or circumstance…" @bind="forgiveReason"></textarea></div>
+                @if (forgiveError is not null) { <div class="att-note err" style="margin-top:8px"><span>@forgiveError</span></div> }
+                <div class="att-modal-actions">
+                    <button class="btn btn-sm btn-light" @onclick="() => showForgive = false">Cancel</button>
+                    <button class="btn btn-sm btn-success" @onclick="SubmitForgive" disabled="@forgiveBusy">@if (_busyKey == "submitforgive") { <span class="btn-dots"><span></span><span></span><span></span></span> } else { <i class="bi bi-send"></i> } Submit Forgiveness Request</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .att { padding: 4px 2px 20px; }
+    .att-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }
+    .att-title { display:flex; align-items:center; gap:12px; }
+    .att-ic { width:40px; height:40px; border-radius:11px; background:var(--color-primary-soft); color:var(--color-primary); display:flex; align-items:center; justify-content:center; font-size:18px; }
+    .att-title h3 { margin:0; font-size:1.2rem; font-weight:800; letter-spacing:-.3px; color:var(--color-text); }
+    .att-sub { font-size:12.5px; color:var(--color-text-subtle); }
+
+    .att-note { display:flex; align-items:center; gap:9px; border-radius:var(--radius-lg); padding:10px 14px; margin-bottom:12px; font-size:13px; border:1px solid transparent; }
+    .att-note.err { background:var(--color-danger-soft); color:#b91c1c; border-color:#fecaca; }
+    .att-note.info { background:var(--color-info-soft); color:#0369a1; border-color:#bae6fd; }
+    .att-note button { margin-left:auto; border:none; background:transparent; color:inherit; cursor:pointer; }
+
+    .att-hero { display:flex; align-items:center; justify-content:space-between; gap:18px; flex-wrap:wrap; color:#fff; border-radius:16px; padding:18px 22px; margin-bottom:14px;
+        background:linear-gradient(120deg,#1e3a8a,#2563eb); box-shadow:var(--shadow-md); }
+    .att-hero.present { background:linear-gradient(120deg,#065f46,#16a34a); }
+    .att-hero.working { background:linear-gradient(120deg,#1e3a8a,#2563eb); }
+    .att-hero.leave { background:linear-gradient(120deg,#b45309,#d97706); }
+    .att-hero.none { background:linear-gradient(120deg,#334155,#475569); }
+    .att-status { font-size:1.5rem; font-weight:800; letter-spacing:-.4px; }
+    .att-since { font-size:12.5px; opacity:.9; }
+    .att-hero-stats { display:flex; gap:26px; }
+    .att-hero-stats .n { font-size:19px; font-weight:800; font-variant-numeric:tabular-nums; }
+    .att-hero-stats .l { font-size:11px; opacity:.85; }
+
+    .att-consent { display:flex; align-items:center; gap:14px; background:var(--color-info-soft); border:1px solid #bae6fd; border-radius:13px; padding:12px 16px; margin-bottom:14px; }
+    .att-consent-txt b { font-size:13px; color:#0369a1; } .att-consent-txt p { margin:2px 0 0; font-size:12px; color:var(--color-text-muted); }
+    .att-consent button { margin-left:auto; white-space:nowrap; }
+    .att-tlphoto { flex-shrink:0; } .att-tlphoto img { width:30px; height:30px; border-radius:7px; object-fit:cover; border:1px solid var(--color-border); }
+
+    /* ── Live capture overlay ── */
+    .cam-overlay { position:fixed; inset:0; z-index:2000; background:rgba(15,23,42,.72); backdrop-filter:blur(3px); display:flex; align-items:center; justify-content:center; padding:16px; }
+    .cam-box { background:var(--color-surface); border:1px solid var(--color-border); border-radius:16px; box-shadow:var(--shadow-lg); padding:16px; width:100%; max-width:420px; text-align:center; }
+    .cam-title { display:flex; align-items:center; justify-content:center; gap:8px; font-size:14px; font-weight:700; color:var(--color-text); margin-bottom:12px; }
+    .cam-title i { color:var(--color-primary); }
+    /* Mirrored so it reads like a mirror to the person being photographed. */
+    .cam-video { width:100%; max-height:300px; border-radius:12px; background:#0f172a; object-fit:cover; transform:scaleX(-1); }
+    .cam-canvas { display:none; }
+    .cam-hint { font-size:12px; color:var(--color-text-subtle); margin-top:10px; }
+
+    .att-actions { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:14px; }
+    .att-btn { display:inline-flex; align-items:center; gap:8px; border-radius:11px; padding:11px 20px; font-size:14px; font-weight:700; cursor:pointer; border:1px solid var(--color-border); background:var(--color-surface); color:var(--color-text); transition:filter .12s; }
+    .att-btn.primary { background:var(--color-primary); color:#fff; border-color:var(--color-primary); }
+    .att-btn.success { background:var(--color-success); color:#fff; border-color:var(--color-success); }
+    .att-btn.ghost { background:var(--color-surface); color:var(--color-text-muted); }
+    .att-btn.disabled { opacity:.6; pointer-events:none; }
+    .att-btn:hover { filter:brightness(.95); }
+    .att-done { display:inline-flex; align-items:center; gap:8px; font-weight:700; color:var(--color-success); padding:11px 0; }
+    .att-leave-chip { display:inline-flex; align-items:center; gap:8px; border-radius:11px; padding:11px 18px; font-size:14px; font-weight:700; background:rgba(217,119,6,0.12); color:#d97706; border:1px solid rgba(217,119,6,0.3); }
+
+    .att-ctx { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin-bottom:14px; }
+    .att-ctxcard { display:flex; align-items:center; gap:11px; background:var(--color-surface); border:1px solid var(--color-border); border-radius:13px; box-shadow:var(--shadow-xs); padding:12px 14px; }
+    .att-ctxic { width:34px; height:34px; border-radius:9px; flex-shrink:0; display:flex; align-items:center; justify-content:center; font-size:15px; color:var(--c); background:var(--color-surface-alt); }
+    .att-ctxcard .t { font-size:10.5px; text-transform:uppercase; letter-spacing:.5px; color:var(--color-text-subtle); font-weight:700; }
+    .att-ctxcard .v { font-size:13.5px; font-weight:700; color:var(--color-text); }
+    .att-ctxcard .s { font-size:11px; color:var(--color-text-subtle); }
+
+    .in-card { background:var(--color-surface); border:1px solid var(--color-border); border-radius:14px; box-shadow:var(--shadow-xs); overflow:hidden; margin-bottom:14px; }
+    .in-head { display:flex; align-items:center; gap:9px; padding:12px 16px; border-bottom:1px solid var(--color-border); }
+    .in-head i { color:var(--color-primary); font-size:15px; }
+    .in-head h5 { margin:0; font-size:14px; font-weight:700; color:var(--color-text); }
+    .in-body { padding:14px 16px; }
+    .att-empty { color:var(--color-text-subtle); font-size:13px; text-align:center; padding:10px; }
+
+    .att-tl { display:flex; flex-direction:column; }
+    .att-tlrow { display:flex; align-items:center; gap:11px; padding:9px 0; border-bottom:1px solid var(--color-border); }
+    .att-tlrow:last-child { border-bottom:none; }
+    .att-tldot { width:10px; height:10px; border-radius:50%; flex-shrink:0; background:var(--color-primary); }
+    .att-tldot.in { background:#16a34a; } .att-tldot.out { background:#2563eb; } .att-tldot.bs { background:#f59e0b; } .att-tldot.be { background:#8b5cf6; }
+    .att-tlmain { flex:1; display:flex; align-items:center; gap:8px; }
+    .att-tltype { font-size:13px; font-weight:600; color:var(--color-text); }
+    .att-tlflag { font-size:10.5px; color:#b91c1c; border:1px solid #fecaca; border-radius:99px; padding:1px 7px; }
+    .att-tltime { font-size:12.5px; color:var(--color-text-muted); font-variant-numeric:tabular-nums; }
+
+    .att-regs { display:flex; flex-direction:column; gap:8px; }
+    .att-reg { display:flex; align-items:center; gap:10px; font-size:12.5px; }
+    .att-reg-date { color:var(--color-text-muted); font-weight:600; white-space:nowrap; flex-shrink:0; }
+    .att-reg-reason { color:var(--color-text-subtle); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .badge { border-radius:999px; font-weight:600; font-size:10.5px; padding:2px 8px; }
+    .badge.bg-warning { background:#fef3c7; color:#92400e; } .badge.bg-success { background:#dcfce7; color:#15803d; }
+    .badge.bg-danger { background:#fee2e2; color:#b91c1c; } .badge.bg-secondary { background:var(--color-surface-alt); color:var(--color-text-muted); } .badge.bg-primary { background:#dbeafe; color:#1e40af; }
+
+    .att-reg-withdraw { margin-left:auto; border:none; background:transparent; color:var(--color-text-subtle); cursor:pointer; font-size:13px; }
+    .att-reg-withdraw:hover { color:var(--color-danger); }
+    .att-late { font-size:10px; color:#92400e; background:#fef3c7; border-radius:99px; padding:1px 6px; margin-left:5px; }
+
+    .att-backdrop { position:fixed; inset:0; background:rgba(15,23,42,.55); backdrop-filter:blur(3px); display:flex; align-items:center; justify-content:center; z-index:1200; }
+    .att-modal { width:400px; max-width:94vw; background:var(--color-surface); border-radius:16px; overflow:hidden; box-shadow:var(--shadow-lg); border:1px solid var(--color-border); }
+    .att-modal-head { display:flex; align-items:center; gap:8px; padding:13px 18px; border-bottom:1px solid var(--color-border); font-weight:700; font-size:14px; color:var(--color-text); }
+    .att-modal-head i { color:var(--color-primary); }
+    .att-modal-x { margin-left:auto; border:none; background:transparent; color:var(--color-text-subtle); cursor:pointer; }
+    .att-modal-body { padding:14px 18px 18px; }
+    .att-f { display:flex; flex-direction:column; gap:4px; margin-bottom:10px; }
+    .att-f label { font-size:11.5px; font-weight:600; color:var(--color-text-muted); }
+    .att-modal-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:6px; }
+
+    .att-late-card { display:flex; align-items:center; justify-content:space-between; gap:12px; background:var(--color-surface); border:1px solid var(--color-border); border-radius:14px; padding:12px 16px; margin-bottom:14px; box-shadow:var(--shadow-sm); }
+    .att-late-info { display:flex; align-items:center; gap:12px; }
+    .att-late-ic { width:36px; height:36px; border-radius:10px; background:#fef3c7; color:#d97706; display:flex; align-items:center; justify-content:center; font-size:17px; }
+    .att-late-info .t { font-size:13px; color:var(--color-text); }
+    .att-late-info .s { font-size:11.5px; color:var(--color-text-muted); margin-top:2px; }
+
+    /* Where each punch happened, under the punch type. Tokens rather than fixed
+       colours so this reads the same in dark mode. */
+    .att-tlwhere { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:2px;
+                   font-size:11px; color:var(--color-text-subtle); }
+    .att-tlwhere a { text-decoration:none; font-variant-numeric:tabular-nums; }
+    .att-tlwhere .muted { font-style:italic; opacity:.85; }
+
+    /* History rows open into AttendancePunches; the card styles live in app.css. */
+</style>
+
+@code {
+    // The history day whose punches are open in the dialog, and those punches.
+    private DateOnly? histOpen;
+    private AttendanceDayDetailDto? histDetail;
+    private bool histLoading;
+
+    private static readonly IReadOnlyList<NexGridColumn<AttendanceRow>> historyColumns = new NexGridColumn<AttendanceRow>[]
+    {
+        new("Date", h => h.Date) { Display = h => h.Date.ToWeekdayDate(), MinWidth = 140 },
+        new("Status", h => HistStatusText(h)) { Kind = NexGridCellKind.Badge, BadgeClass = h => HistClass(h.Status) },
+        new("Flags", h => HistFlags(h)),
+        new("In", h => h.CheckInAt) { Display = h => h.CheckInAt?.ToDisplayTime() ?? "—" },
+        new("Out", h => h.CheckOutAt) { Display = h => h.CheckOutAt?.ToDisplayTime() ?? "—" },
+        new("Worked", h => h.WorkedMinutes) { Display = h => h.WorkedMinutes > 0 ? Hm(h.WorkedMinutes) : "—", Align = NexGridAlign.Center },
+        new("OT", h => h.OvertimeMinutes) { Display = h => h.OvertimeMinutes > 0 ? Hm(h.OvertimeMinutes) : "—", Align = NexGridAlign.Center },
+    };
+
+    // The field-visit badge and late marker the old Status cell carried, as words.
+    private static string HistFlags(AttendanceRow h)
+    {
+        var flags = new List<string>();
+        if (h.IsFieldCheckIn) flags.Add("Field visit");
+        if (h.LateMinutes > 0 && h.Status != AttendanceStatus.HalfDay) flags.Add($"Late {h.LateMinutes}'");
+        return string.Join(" · ", flags);
+    }
+
+    private static readonly IReadOnlyList<NexGridAction<AttendanceRow>> historyActions = new NexGridAction<AttendanceRow>[]
+    {
+        new("punches", "Punches", "bi bi-list-ul") { CssClass = "btn-outline-primary" },
+        new("forgive", "Request late forgiveness", "bi bi-shield-plus") { CssClass = "btn-outline-warning", Visible = h => h.Status == AttendanceStatus.HalfDay && h.LateMinutes > 0 },
+        new("fix", "Request correction", "bi bi-pencil-square") { CssClass = "btn-outline-secondary" },
+    };
+
+    private async Task HandleHistoryAction(NexGridActionArgs<AttendanceRow> args)
+    {
+        switch (args.Key)
+        {
+            case "punches": await OpenHistory(args.Item); break;
+            case "forgive": OpenForgive(args.Item.Date); break;
+            case "fix": OpenFix(args.Item.Date.ToDateTime(TimeOnly.MinValue)); break;
+        }
+    }
+
+    private void CloseHistory() { histOpen = null; histDetail = null; }
+
+    private async Task OpenHistory(AttendanceRow h)
+    {
+        histOpen = h.Date;
+        histDetail = null;
+        histLoading = true;
+        // my-day, not day/{id}: an employee has no attendance.view grant, so the team route is
+        // closed to them even for their own record.
+        try { histDetail = await Client.MyDayDetailAsync(h.Date); }
+        catch (Exception ex) { Logger.LogError(ex, "Load day detail"); }   // null shows the DeniedText
+        finally { histLoading = false; }
+    }
+
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Attendance", Url = "/attendance" },
+        new ClientBreadcrumbItem { Text = "My Attendance", IsActive = true }
+    };
+    private bool loading = true;
+    private bool notLinked;
+    private bool busy;
+    private string? _busyKey;
+    private bool consentGiven;
+    private bool consentBusy;
+    private string? error;
+    private AttendanceTodayDto? today;
+    private List<RegularizationView> myRegs = new();
+    private List<LateForgivenessView> myForgiveness = new();
+    private EmployeeMonthlyLateSummaryDto? myLateSummary;
+
+    private bool showFix;
+    private bool fixBusy;
+    private string? fixError;
+    private DateTime fixDate = DateTime.Today.AddDays(-1);
+    private TimeOnly? fixIn;
+    private TimeOnly? fixOut;
+    private string fixCode = "MissedPunch";
+    private string fixReason = "";
+    private RegularizationQuotaDto? regQuota;
+
+    private bool showForgive;
+    private bool forgiveBusy;
+    private string? forgiveError;
+    private DateOnly forgiveDate;
+    private string forgiveReason = "";
+
+    private List<AttendanceRow> history = new();
+
+    private async Task OpenFix(DateTime? date = null)
+    {
+        fixDate = date ?? DateTime.Today.AddDays(-1);
+        fixIn = null;
+        fixOut = null;
+        fixReason = "";
+        fixError = null;
+        showFix = true;
+        regQuota = await Client.GetRegularizationQuotaAsync();
+    }
+
+    private void OpenForgive(DateOnly date)
+    {
+        forgiveDate = date;
+        forgiveReason = "";
+        forgiveError = null;
+        showForgive = true;
+    }
+
+    private enum PunchKind { CheckIn, CheckOut }
+
+    protected override async Task OnInitializedAsync() => await Load();
+
+    private async Task Load()
+    {
+        loading = true;
+        try
+        {
+            today = await Client.TodayAsync();
+            if (today is null) { notLinked = true; return; }
+            notLinked = false;
+            consentGiven = await Client.ConsentGivenAsync();
+            myRegs = await Client.MyRegularizationsAsync();
+            try { myForgiveness = await Client.MyLateForgivenessAsync(); } catch { }
+            try { myLateSummary = await Client.MyLateSummaryAsync(); } catch { }
+            history = await Client.MyHistoryAsync(DateOnly.FromDateTime(DateTime.Today).AddDays(-29), DateOnly.FromDateTime(DateTime.Today));
+        }
+        catch (Exception ex) { Logger.LogError(ex, "Load attendance"); error = "Attendance could not be loaded."; }
+        finally { loading = false; }
+    }
+
+    private async Task GrantConsent()
+    {
+        consentBusy = true;
+        _busyKey = "consent";
+        try { consentGiven = await Client.GrantConsentAsync(); }
+        catch (Exception ex) { Logger.LogError(ex, "Grant consent"); error = "Could not record consent."; }
+        finally { consentBusy = false; _busyKey = null; }
+    }
+
+    private async Task<GeoPos?> GetGeoAsync()
+    {
+        try { return await JS.InvokeAsync<GeoPos?>("attendanceGeo.getPosition"); }
+        catch { return null; }
+    }
+
+    // ---- Live capture (the normal path) -------------------------------------------------
+    private ElementReference camVideo;
+    private ElementReference camCanvas;
+    private bool camOpen;
+    private string camStatus = string.Empty;
+    private bool photoFallback;
+
+    /// <summary>
+    /// One action: open the camera, read the location, take the frame, punch. No file picker —
+    /// the photo has to be taken now, and a picker would also let someone submit an old image.
+    /// </summary>
+    private async Task Punch(PunchKind kind)
+    {
+        error = null;
+        busy = true;
+        _busyKey = kind == PunchKind.CheckIn ? "checkin" : "checkout";
+        camOpen = true;
+        camStatus = "Starting camera…";
+        StateHasChanged();
+        await Task.Delay(60);   // let the <video> render before JS reaches for it
+
+        try
+        {
+            var started = await JS.InvokeAsync<bool>("attendanceCam.start", camVideo);
+            if (!started)
+            {
+                photoFallback = true;
+                error = "The camera could not be opened. Allow camera access (the site must be served over HTTPS), or use the photo fallback below.";
+                return;
+            }
+
+            camStatus = "Getting your location…";
+            StateHasChanged();
+            var geo = await GetGeoAsync();
+            if (geo is null) { error = "Enable location access to check in or out."; return; }
+
+            camStatus = "Capturing…";
+            StateHasChanged();
+            var b64 = await JS.InvokeAsync<string?>("attendanceCam.snap", camVideo, camCanvas, 640);
+            if (string.IsNullOrWhiteSpace(b64)) { error = "The photo could not be captured. Please try again."; return; }
+
+            await SubmitPunchAsync(kind, geo, "data:image/jpeg;base64," + b64);
+        }
+        catch (Exception ex) { Logger.LogError(ex, "Punch"); error = "The punch could not be recorded."; }
+        finally
+        {
+            try { await JS.InvokeVoidAsync("attendanceCam.stop"); } catch { /* already stopped */ }
+            camOpen = false;
+            busy = false;
+            _busyKey = null;
+        }
+    }
+
+    /// <summary>Fallback for a device with no usable camera — only offered after live capture failed.</summary>
+    private async Task PunchFromFile(InputFileChangeEventArgs e, PunchKind kind)
+    {
+        error = null;
+        var file = e.File;
+        if (file is null) return;
+        if (file.Size > 5 * 1024 * 1024) { error = "The photo is larger than 5 MB."; return; }
+
+        busy = true;
+        _busyKey = kind == PunchKind.CheckIn ? "checkin" : "checkout";
+        try
+        {
+            var geo = await GetGeoAsync();
+            if (geo is null) { error = "Enable location access to check in or out."; return; }
+
+            using var ms = new MemoryStream();
+            await file.OpenReadStream(5 * 1024 * 1024).CopyToAsync(ms);
+            var b64 = "data:" + (string.IsNullOrEmpty(file.ContentType) ? "image/jpeg" : file.ContentType)
+                      + ";base64," + Convert.ToBase64String(ms.ToArray());
+
+            await SubmitPunchAsync(kind, geo, b64);
+        }
+        catch (Exception ex) { Logger.LogError(ex, "Punch"); error = "The punch could not be recorded."; }
+        finally { busy = false; _busyKey = null; }
+    }
+
+    private async Task SubmitPunchAsync(PunchKind kind, GeoPos geo, string photoBase64)
+    {
+        var dto = new PunchDto
+        {
+            Latitude = geo.Latitude,
+            Longitude = geo.Longitude,
+            AccuracyMeters = geo.Accuracy,
+            OccurredAt = geo.OccurredAt,
+            PhotoBase64 = photoBase64
+        };
+        var (refreshed, err) = await Client.PunchWithErrorAsync(kind == PunchKind.CheckIn ? "check-in" : "check-out", dto);
+        if (err is not null) { error = err; return; }
+        today = refreshed;
+        myRegs = await Client.MyRegularizationsAsync();
+    }
+
+    private async Task Break(bool start)
+    {
+        error = null;
+        busy = true;
+        _busyKey = start ? "break-start" : "break-end";
+        try
+        {
+            var geo = await GetGeoAsync();
+            var dto = new PunchDto
+            {
+                Latitude = geo?.Latitude ?? 0,
+                Longitude = geo?.Longitude ?? 0,
+                AccuracyMeters = geo?.Accuracy,
+                OccurredAt = geo?.OccurredAt
+            };
+            var (refreshed, err) = await Client.PunchWithErrorAsync(start ? "break/start" : "break/end", dto);
+            if (err is not null) { error = err; return; }
+            today = refreshed;
+        }
+        catch (Exception ex) { Logger.LogError(ex, "Break"); error = "The break could not be recorded."; }
+        finally { busy = false; _busyKey = null; }
+    }
+
+    private async Task SubmitFix()
+    {
+        fixError = null;
+        if (string.IsNullOrWhiteSpace(fixReason)) { fixError = "Give a reason."; return; }
+
+        fixBusy = true;
+        _busyKey = "submitfix";
+        try
+        {
+            DateTime? inAt = fixIn.HasValue ? fixDate.Date + fixIn.Value.ToTimeSpan() : null;
+            DateTime? outAt = fixOut.HasValue ? fixDate.Date + fixOut.Value.ToTimeSpan() : null;
+            var err = await Client.RegularizeAsync(new RegularizeRequestDto
+            {
+                Date = DateOnly.FromDateTime(fixDate),
+                RequestedCheckIn = inAt,
+                RequestedCheckOut = outAt,
+                ReasonCode = fixCode,
+                Reason = fixReason.Trim()
+            });
+            if (err is not null)
+            {
+                fixError = err;
+                regQuota = await Client.GetRegularizationQuotaAsync();
+                return;
+            }
+            showFix = false;
+            fixReason = ""; fixIn = null; fixOut = null;
+            myRegs = await Client.MyRegularizationsAsync();
+            regQuota = await Client.GetRegularizationQuotaAsync();
+        }
+        finally { fixBusy = false; _busyKey = null; }
+    }
+
+    private async Task SubmitForgive()
+    {
+        forgiveError = null;
+        if (string.IsNullOrWhiteSpace(forgiveReason)) { forgiveError = "Please explain the reason for the late arrival."; return; }
+
+        forgiveBusy = true;
+        _busyKey = "submitforgive";
+        try
+        {
+            var err = await Client.RaiseLateForgivenessAsync(new LateForgivenessRequestDto
+            {
+                AttendanceDate = forgiveDate,
+                Note = forgiveReason.Trim()
+            });
+            if (err is not null) { forgiveError = err; return; }
+            showForgive = false;
+            forgiveReason = "";
+            myForgiveness = await Client.MyLateForgivenessAsync();
+            myLateSummary = await Client.MyLateSummaryAsync();
+        }
+        finally { forgiveBusy = false; _busyKey = null; }
+    }
+
+    private async Task Withdraw(int id)
+    {
+        error = null;
+        _busyKey = $"withdraw-{id}";
+        try
+        {
+            var err = await Client.WithdrawRegularizationAsync(id);
+            if (err is not null) { error = err; return; }
+            myRegs = await Client.MyRegularizationsAsync();
+            regQuota = await Client.GetRegularizationQuotaAsync();
+        }
+        finally { _busyKey = null; }
+    }
+
+    private static string HistClass(AttendanceStatus s) => s switch
+    {
+        AttendanceStatus.Present => "bg-success",
+        AttendanceStatus.Working => "bg-primary",
+        AttendanceStatus.Absent => "bg-danger",
+        AttendanceStatus.HalfDay => "bg-warning text-dark",
+        AttendanceStatus.OnLeave => "bg-secondary",
+        _ => "bg-secondary"
+    };
+
+    private static string HistStatusText(AttendanceRow h)
+    {
+        if (h.Status == AttendanceStatus.HalfDay && h.LateMinutes > 0) return "Half-Day (Late Penalty)";
+        if (h.Status == AttendanceStatus.HalfDay) return "Half-Day";
+        return h.Status.ToString();
+    }
+
+    private static string ForgiveClass(LateForgivenessStatus s) => s switch
+    {
+        LateForgivenessStatus.Approved => "bg-success",
+        LateForgivenessStatus.Pending => "bg-warning",
+        LateForgivenessStatus.Rejected => "bg-danger",
+        _ => "bg-secondary"
+    };
+
+    private static string Hm(int minutes) => $"{minutes / 60}h {minutes % 60:00}m";
+
+    private string StatusClass() => today?.Status switch
+    {
+        AttendanceStatus.Present => "present",
+        AttendanceStatus.Working => "working",
+        AttendanceStatus.PendingApproval => "warning",
+        AttendanceStatus.OnLeave => "leave",
+        _ => "none"
+    };
+    private string StatusText() => today?.Status switch
+    {
+        AttendanceStatus.PendingApproval => today.IsClientVisit ? "Client Visit · Pending Approval" : "Pending Approval",
+        AttendanceStatus.Present => "Present",
+        AttendanceStatus.Working => today.OnBreak ? "On break" : "Working",
+        AttendanceStatus.OnLeave => !string.IsNullOrWhiteSpace(today.LeaveTypeName) ? $"On Leave · {today.LeaveTypeName} · Approved" : "On leave",
+        _ => "Not checked in"
+    };
+
+    private static string EventClass(AttendanceEventType t) => t switch
+    {
+        AttendanceEventType.CheckIn => "in",
+        AttendanceEventType.CheckOut => "out",
+        AttendanceEventType.BreakStart => "bs",
+        _ => "be"
+    };
+    private static string EventText(AttendanceEventType t) => t switch
+    {
+        AttendanceEventType.CheckIn => "Check in",
+        AttendanceEventType.CheckOut => "Check out",
+        AttendanceEventType.BreakStart => "Break start",
+        _ => "Break end"
+    };
+    private static string RegClass(RegularizationStatus s) => s switch
+    {
+        RegularizationStatus.Approved => "bg-success",
+        RegularizationStatus.Pending => "bg-warning",
+        RegularizationStatus.Rejected => "bg-danger",
+        _ => "bg-secondary"
+    };
+
+    private sealed class GeoPos
+    {
+        public double Latitude { get; set; }
+        public double Longitude { get; set; }
+        public double? Accuracy { get; set; }
+        public DateTimeOffset? OccurredAt { get; set; }
+    }
+}

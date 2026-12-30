@@ -1,0 +1,172 @@
+﻿@page "/reference-confirm/{SecurityStamp}"
+@page "/asset/reference-confirm/{SecurityStamp}"
+@attribute [AllowAnonymous]
+@layout EmptyLayout
+@using System.Net.Http.Json
+@using AssetManagement.Dto
+@using AssetManagement.Dto.Models
+@inject HttpClient Http
+@inject NavigationManager Nav
+
+<div class="bg-light" style="min-height:100vh;">
+    <div class="container d-flex justify-content-center align-items-center" style="min-height:100vh;">
+        <div class="card shadow-lg border-0"
+             style="max-width:560px; width:100%; border-radius:18px; overflow:hidden;">
+
+            <!-- Top Header -->
+            <div class="p-4 text-white"
+                 style="background: linear-gradient(135deg,#0d6efd,#6610f2);">
+                <div class="d-flex align-items-center">
+                    <div class="me-3"
+                         style="width:52px;height:52px;border-radius:14px;background:rgba(255,255,255,0.2);
+                                display:flex;align-items:center;justify-content:center;">
+                        <span style="font-size:24px;">✅</span>
+                    </div>
+
+                    <div>
+                        <h4 class="mb-0 fw-bold">Reference Confirmation</h4>
+                        <small style="opacity:0.9;">This form is for confirming employee joining status</small>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Body -->
+            <div class="card-body p-4">
+
+                <div class="alert alert-secondary py-2 mb-3" style="border-radius:12px;">
+                    <small>Please select the correct option below and submit your confirmation.</small>
+                </div>
+
+                @if (!string.IsNullOrEmpty(msg))
+                {
+                    <div class="alert alert-danger" style="border-radius:12px;">
+                        <b>@msg</b>
+                    </div>
+                }
+
+                <div class="mb-3">
+                    <label class="form-label fw-bold">Has the employee joined?</label>
+
+                    <InputRadioGroup @bind-Value="model.IsJoined">
+                        <div class="form-check mb-2">
+                            <InputRadio class="form-check-input" Value="true" />
+                            <label class="form-check-label">Yes, joined successfully</label>
+                        </div>
+
+                        <div class="form-check">
+                            <InputRadio class="form-check-input" Value="false" />
+                            <label class="form-check-label">No, not joined yet</label>
+                        </div>
+                    </InputRadioGroup>
+                </div>
+
+                @if (model.IsJoined == false)
+                {
+                    <div class="form-check mb-3">
+                        <InputCheckbox class="form-check-input" @bind-Value="isNotJoiningFinal" />
+                        <label class="form-check-label fw-bold">Not Joining (Final)</label>
+                    </div>
+
+                    @if (!isNotJoiningFinal)
+                    {
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">New Tentative Joining Date</label>
+                            <InputDate @bind-Value="model.NewTentativeDate" class="form-control" style="border-radius:12px;" />
+                            <small class="text-muted">Select date only if employee will join later.</small>
+                        </div>
+                    }
+                }
+
+                <button type="button"
+                        class="btn btn-primary w-100 fw-bold"
+                        style="border-radius:14px; padding:12px;"
+                        @onclick="Submit" disabled="@loading">
+                    @(loading ? "Submitting..." : "Submit Confirmation")
+                </button>
+
+                <div class="text-center mt-3">
+                    <small class="text-muted">If you face any issue while confirming, please contact HR.</small>
+                </div>
+
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public string SecurityStamp { get; set; } = "";
+
+    private ReferenceConfirmRequest model = new();
+    private string msg = "";
+    private bool loading = false;
+    private bool isNotJoiningFinal = false;
+
+    protected override void OnInitialized()
+    {
+        model.SecurityStamp = SecurityStamp;
+        model.IsJoined = true;
+        model.NewTentativeDate = null;
+        isNotJoiningFinal = false;
+    }
+
+    private async Task Submit()
+    {
+        msg = "";
+        loading = true;
+
+        try
+        {
+            if (string.IsNullOrWhiteSpace(model.SecurityStamp))
+            {
+                msg = "Invalid link.";
+                return;
+            }
+
+            if (model.IsJoined == true)
+            {
+                model.NewTentativeDate = null;
+            }
+            else
+            {
+                if (isNotJoiningFinal)
+                {
+                    model.NewTentativeDate = null;
+                }
+                else if (model.NewTentativeDate == null)
+                {
+                    msg = "Please select a new tentative date OR mark Not Joining (Final).";
+                    return;
+                }
+            }
+
+            var resp = await Http.PostAsJsonAsync("/api/EmployeeOnboarding/ConfirmReference", model);
+
+            if (!resp.IsSuccessStatusCode)
+            {
+                msg = await resp.Content.ReadAsStringAsync();
+                return;
+            }
+
+            var api = await resp.Content.ReadFromJsonAsync<ApiResponse<bool>>();
+            var isSuccess = api?.IsSuccess == true;
+
+            if (isSuccess)
+            {
+                // ✅ Go to Thank You page (no dashboard access)
+                Nav.NavigateTo("/reference-confirm/thank-you", forceLoad: true);
+            }
+            else
+            {
+                msg = $"❌ {api?.Message}";
+            }
+        }
+        catch (Exception ex)
+        {
+            msg = "Error: " + ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+}

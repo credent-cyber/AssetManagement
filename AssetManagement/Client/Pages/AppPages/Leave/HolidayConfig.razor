@@ -1,0 +1,290 @@
+@using AssetManagement.Client.Modules.Leave
+@using AssetManagement.Dto.Modules.Leave
+@inject LeaveClient Client
+@inject ILogger<HolidayConfig> Logger
+
+@* Panel (hosted inside the Leave Settings hub). *@
+<div class="hol">
+    <div class="hol-bar">
+        <span class="hol-barsub">Holidays and weekly offs show grey on everyone's calendar and are never charged as leave.</span>
+    </div>
+
+    @if (error is not null)
+    {
+        <div class="hol-note err"><i class="bi bi-exclamation-triangle"></i><span>@error</span><button @onclick="() => error = null"><i class="bi bi-x"></i></button></div>
+    }
+
+    @if (loading)
+    {
+        <div class="loader-container mt-4"><div class="loader-progress"></div></div>
+    }
+    else
+    {
+        <div class="hol-cols">
+            <!-- Holidays -->
+            <div class="in-card">
+                <div class="in-head">
+                    <i class="bi bi-stars"></i><h5>Holidays</h5>
+                    <select class="form-select form-select-sm hol-year" @bind="year" @bind:after="LoadHolidays">
+                        @for (var y = DateTime.UtcNow.Year - 1; y <= DateTime.UtcNow.Year + 1; y++)
+                        {
+                            <option value="@y">@y</option>
+                        }
+                    </select>
+                </div>
+                <div class="in-body">
+                    <div class="input-group input-group-sm mb-3">
+                        <input type="date" class="form-control" @bind="newDate" />
+                        <input class="form-control" placeholder="Name (e.g. Diwali)" @bind="newName" />
+                        <button class="btn btn-primary" @onclick="AddHoliday" disabled="@saving"><i class="bi bi-plus-lg"></i> Add</button>
+                    </div>
+
+                    @if (holidays.Count == 0)
+                    {
+                        <div class="hol-empty">No holidays for @year.</div>
+                    }
+                    else
+                    {
+                        <div class="hol-list">
+                            @foreach (var h in holidays)
+                            {
+                                <div class="hol-row">
+                                    <span class="hol-date">@h.Date.ToWeekdayDate()</span>
+                                    <span class="hol-name">@h.Name</span>
+                                    <button class="hol-del" @onclick="() => Delete(h.Id)" title="Remove"><i class="bi bi-trash3"></i></button>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <!-- Weekly offs -->
+            <div class="in-card">
+                <div class="in-head"><i class="bi bi-arrow-repeat"></i><h5>Weekly offs</h5></div>
+                <div class="in-body">
+                    <p class="hol-hint">Days that are off every week, for the whole group.</p>
+                    <div class="hol-days">
+                        @foreach (var day in AllDays)
+                        {
+                            <button class="hol-day @(offDays.Contains(day) ? "on" : "")" @onclick="() => ToggleDay(day)">
+                                @day.ToString().Substring(0, 3)
+                            </button>
+                        }
+                    </div>
+                    <div class="hol-save">
+                        <button class="btn btn-primary btn-sm" @onclick="SaveWeeklyOffs" disabled="@saving">
+                            <i class="bi bi-check2"></i> Save weekly offs
+                        </button>
+                        @if (weeklySaved)
+                        {
+                            <span class="hol-saved"><i class="bi bi-check-circle-fill"></i> Saved</span>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <!-- Working Day Overrides (e.g. Last Saturday) -->
+            <div class="in-card hol-full">
+                <div class="in-head">
+                    <i class="bi bi-briefcase"></i><h5>Working Day Overrides / Working Saturdays</h5>
+                </div>
+                <div class="in-body">
+                    <p class="hol-hint">Explicit working days that override weekly offs (e.g. Last Saturday of the month or compensatory working days). Attendance and reminders will apply on these dates.</p>
+                    <div class="input-group input-group-sm mb-3">
+                        <input type="date" class="form-control" @bind="newWorkingDate" />
+                        <input class="form-control" placeholder="Title (e.g. Last Saturday of August)" @bind="newWorkingName" />
+                        <button class="btn btn-primary" @onclick="AddWorkingDay" disabled="@saving"><i class="bi bi-plus-lg"></i> Add Working Day</button>
+                    </div>
+
+                    @if (workingDays.Count == 0)
+                    {
+                        <div class="hol-empty">No working day overrides declared for @year.</div>
+                    }
+                    else
+                    {
+                        <div class="hol-list">
+                            @foreach (var w in workingDays)
+                            {
+                                <div class="hol-row">
+                                    <span class="hol-date">@w.Date.ToWeekdayDate()</span>
+                                    <span class="hol-name">@w.Name</span>
+                                    <button class="hol-del" @onclick="() => DeleteWorkingDay(w.Id)" title="Remove"><i class="bi bi-trash3"></i></button>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+<style>
+    .hol { padding: 0; }
+    .hol-bar { margin-bottom:14px; }
+    .hol-barsub { font-size:12.5px; color:var(--color-text-subtle); }
+
+    .hol-note { display:flex; align-items:center; gap:9px; border-radius:var(--radius-lg); padding:10px 14px;
+        margin-bottom:12px; font-size:13px; background:var(--color-danger-soft); color:#b91c1c; border:1px solid #fecaca; }
+    .hol-note button { margin-left:auto; border:none; background:transparent; color:inherit; cursor:pointer; }
+
+    .hol-cols { display:grid; grid-template-columns:1fr 1fr; gap:14px; align-items:start; }
+    @@media (max-width: 820px) { .hol-cols { grid-template-columns:1fr; } }
+    .hol-full { grid-column: 1 / -1; }
+
+    .in-card { background:var(--color-surface); border:1px solid var(--color-border); border-radius:14px;
+        box-shadow:var(--shadow-xs); overflow:hidden; }
+    .in-head { display:flex; align-items:center; gap:9px; padding:12px 16px; border-bottom:1px solid var(--color-border); }
+    .in-head i { color:var(--color-primary); font-size:15px; }
+    .in-head h5 { margin:0; font-size:14px; font-weight:700; color:var(--color-text); }
+    .hol-year { width:auto; margin-left:auto; }
+    .in-body { padding:14px 16px; }
+
+    .hol-empty { color:var(--color-text-subtle); font-size:13px; padding:12px 2px; text-align:center; }
+    .hol-list { display:flex; flex-direction:column; }
+    .hol-row { display:flex; align-items:center; gap:12px; padding:9px 2px; border-bottom:1px solid var(--color-border); }
+    .hol-row:last-child { border-bottom:none; }
+    .hol-date { font-size:12.5px; color:var(--color-text-muted); width:120px; flex-shrink:0; font-variant-numeric:tabular-nums; }
+    .hol-name { font-size:13px; font-weight:600; color:var(--color-text); flex:1; }
+    .hol-del { border:none; background:transparent; color:var(--color-text-subtle); cursor:pointer; font-size:14px; }
+    .hol-del:hover { color:var(--color-danger); }
+
+    .hol-hint { font-size:12px; color:var(--color-text-subtle); margin:0 0 10px; }
+    .hol-days { display:flex; flex-wrap:wrap; gap:7px; }
+    .hol-day { border:1px solid var(--color-border-strong); background:var(--color-surface); color:var(--color-text-muted);
+        border-radius:99px; padding:6px 15px; font-size:12.5px; font-weight:600; cursor:pointer; transition:all .12s; }
+    .hol-day:hover { border-color:var(--color-primary); color:var(--color-primary); }
+    .hol-day.on { background:var(--color-primary); border-color:var(--color-primary); color:#fff; }
+    .hol-save { display:flex; align-items:center; gap:10px; margin-top:16px; }
+    .hol-saved { color:var(--color-success); font-size:12.5px; font-weight:600; display:inline-flex; align-items:center; gap:5px; }
+</style>
+
+@code {
+    private static readonly DayOfWeek[] AllDays =
+    {
+        DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday,
+        DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday
+    };
+
+    private bool loading = true;
+    private bool saving;
+    private bool weeklySaved;
+    private string? error;
+
+    private int year = DateTime.UtcNow.Year;
+    private List<Holiday> holidays = new();
+    private List<WorkingDayOverride> workingDays = new();
+    private HashSet<DayOfWeek> offDays = new();
+
+    private DateTime newDate = DateTime.Today;
+    private string newName = string.Empty;
+
+    private DateTime newWorkingDate = DateTime.Today;
+    private string newWorkingName = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadCalendarData();
+        try
+        {
+            // Only group-wide weekly offs are edited here.
+            offDays = (await Client.WeeklyOffsAsync())
+                .Where(w => w.CompanyCode is null)
+                .Select(w => w.Day)
+                .ToHashSet();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not load weekly offs.");
+        }
+        loading = false;
+    }
+
+    private async Task LoadCalendarData()
+    {
+        try
+        {
+            holidays = await Client.HolidaysAsync(year);
+            workingDays = await Client.WorkingDaysAsync(year);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not load holidays and working days.");
+            error = "Calendar data could not be loaded.";
+        }
+    }
+
+    private async Task LoadHolidays() => await LoadCalendarData();
+
+    private async Task AddHoliday()
+    {
+        error = null;
+        if (string.IsNullOrWhiteSpace(newName)) { error = "Give the holiday a name."; return; }
+
+        saving = true;
+        var failure = await Client.SaveHolidayAsync(new HolidayDto
+        {
+            Date = DateOnly.FromDateTime(newDate),
+            Name = newName.Trim()
+        });
+        saving = false;
+
+        if (failure is not null) { error = failure; return; }
+
+        newName = string.Empty;
+        await LoadCalendarData();
+    }
+
+    private async Task Delete(int id)
+    {
+        error = null;
+        var failure = await Client.DeleteHolidayAsync(id);
+        if (failure is not null) { error = failure; return; }
+        await LoadCalendarData();
+    }
+
+    private async Task AddWorkingDay()
+    {
+        error = null;
+        if (string.IsNullOrWhiteSpace(newWorkingName)) { error = "Give the working day override a title (e.g. Last Saturday Working)."; return; }
+
+        saving = true;
+        var failure = await Client.SaveWorkingDayAsync(new WorkingDayOverrideDto
+        {
+            Date = DateOnly.FromDateTime(newWorkingDate),
+            Name = newWorkingName.Trim()
+        });
+        saving = false;
+
+        if (failure is not null) { error = failure; return; }
+
+        newWorkingName = string.Empty;
+        await LoadCalendarData();
+    }
+
+    private async Task DeleteWorkingDay(int id)
+    {
+        error = null;
+        var failure = await Client.DeleteWorkingDayAsync(id);
+        if (failure is not null) { error = failure; return; }
+        await LoadCalendarData();
+    }
+
+    private void ToggleDay(DayOfWeek day)
+    {
+        weeklySaved = false;
+        if (offDays.Contains(day)) offDays.Remove(day); else offDays.Add(day);
+    }
+
+    private async Task SaveWeeklyOffs()
+    {
+        error = null;
+        saving = true;
+        var failure = await Client.SetWeeklyOffsAsync(null, offDays.ToList());
+        saving = false;
+
+        if (failure is not null) { error = failure; return; }
+        weeklySaved = true;
+    }
+}

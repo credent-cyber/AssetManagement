@@ -1,0 +1,446 @@
+@typeparam TItem
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject HttpClient Http
+@inject ILogger<NexGrid<TItem>> Logger
+
+@* The application's data grid. The table itself is NexGrid's browser bundle (NexGrid.AspNetCore on
+   the Server serves it); this component declares it in C# and hands it rows.
+
+   Three ways to feed it:
+     Items         every row, once. Paging, sort, search, filters and export all run in the browser,
+                   so export covers the whole list. For lists that stay small.
+     ServerUrl     an existing OData endpoint. Each page, sort, search or filter the user makes
+                   becomes one OData request for that page alone (NexGridOData). For lists that grow
+                   — at the price that export covers only the page on screen.
+     DataProvider  the page answers each query itself, for a server endpoint that pages but is not
+                   OData. Same trade-off as ServerUrl.
+
+   Everything in <div @ref="host"> belongs to the bundle. Blazor never renders into it, so it never
+   diffs away what the grid drew. *@
+<div @ref="host" class="nexgrid-host"></div>
+
+@if (failed)
+{
+    <div class="alert alert-danger m-2" role="alert">
+        <i class="bi bi-exclamation-triangle"></i> The table could not be displayed. Refresh to try again.
+    </div>
+}
+
+@code {
+    /// <summary>
+    /// What the table is, for a screen reader: the grid names the table and its search box with it
+    /// ("Search Companies") and titles an Excel export with it. It is not drawn on screen — the page
+    /// header already says what this is. Also the default export file name.
+    /// </summary>
+    [Parameter, EditorRequired] public string Caption { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired] public IReadOnlyList<NexGridColumn<TItem>> Columns { get; set; } = Array.Empty<NexGridColumn<TItem>>();
+
+    /// <summary>
+    /// Every row, for a grid that pages in the browser. Replace the reference to refresh. Ignored
+    /// when <see cref="ServerUrl"/> is set.
+    /// </summary>
+    [Parameter] public IEnumerable<TItem>? Items { get; set; }
+
+    /// <summary>
+    /// An OData endpoint ("odata/Employee") to page on the server through. Its permission gate and
+    /// scope filter apply to every request, so the grid can never show more than the endpoint would.
+    /// </summary>
+    [Parameter] public string? ServerUrl { get; set; }
+
+    /// <summary>
+    /// An OData $filter the server-paged grid always applies, such as a drill-down's company.
+    /// Build values with <see cref="NexGridOData.Literal"/>. A change reloads from the first page.
+    /// </summary>
+    [Parameter] public string? ServerFilter { get; set; }
+
+    /// <summary>$orderby until the user sorts, e.g. "Id desc" for newest first.</summary>
+    [Parameter] public string? DefaultOrderBy { get; set; }
+
+    /// <summary>
+    /// Answers one grid query with one page and the total that matches, for a server endpoint that
+    /// pages but does not speak OData. Sort fields and filter keys arrive as column ids ("c0"…),
+    /// in column order. Throw HttpRequestException to show the grid's error card. Ignored when
+    /// <see cref="ServerUrl"/> is set.
+    /// </summary>
+    [Parameter] public Func<NexGridQuery, CancellationToken, Task<NexGridPage<TItem>>>? DataProvider { get; set; }
+
+    /// <summary>
+    /// Drops the grid's own card — border, shadow, rounding — for a grid that already sits inside a
+    /// card or panel of the page's, where a second frame would nest.
+    /// </summary>
+    [Parameter] public bool Flat { get; set; }
+
+    /// <summary>A checkbox per row, and "select all on this page", reported through <see cref="OnSelectionChanged"/>.</summary>
+    [Parameter] public bool EnableSelection { get; set; }
+
+    /// <summary>The selected rows, whenever the selection changes. Only rows the grid has loaded can be reported.</summary>
+    [Parameter] public EventCallback<IReadOnlyList<TItem>> OnSelectionChanged { get; set; }
+
+    /// <summary>Identifies a row across refreshes, and is how an action finds its row again.</summary>
+    [Parameter, EditorRequired] public Func<TItem, object> RowKey { get; set; } = default!;
+
+    [Parameter] public IReadOnlyList<NexGridAction<TItem>> Actions { get; set; } = Array.Empty<NexGridAction<TItem>>();
+
+    [Parameter] public EventCallback<NexGridActionArgs<TItem>> OnAction { get; set; }
+
+    [Parameter] public string ActionsHeader { get; set; } = "Actions";
+
+    /// <summary>10, 25, 50 or 100 — the sizes the grid's own selector offers.</summary>
+    [Parameter] public int PageSize { get; set; } = 10;
+
+    [Parameter] public bool EnableSearch { get; set; } = true;
+
+    [Parameter] public string? SearchPlaceholder { get; set; }
+
+    [Parameter] public bool EnableExport { get; set; } = true;
+
+    [Parameter] public string? ExportFileName { get; set; }
+
+    [Parameter] public bool ShowSerialNumber { get; set; } = true;
+
+    [Parameter] public string? EmptyText { get; set; }
+
+    /// <summary>"compact", "default" or "comfortable".</summary>
+    [Parameter] public string Density { get; set; } = "default";
+
+    /// <summary>
+    /// Remembers this viewer's column widths, order and visibility in localStorage. Give each grid
+    /// its own key; two grids sharing one would overwrite each other's layout.
+    /// </summary>
+    [Parameter] public string? StorageKey { get; set; }
+
+    private static readonly int[] PageSizes = { 10, 25, 50, 100 };
+
+    private ElementReference host;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<NexGrid<TItem>>? self;
+    private int handle;
+    private bool failed;
+
+    // Rows by key, for the action callback: the browser sends back only the key it was given.
+    private Dictionary<string, TItem> byKey = new();
+
+    // Every row loaded so far, for the selection callback. The grid keeps a selection across pages,
+    // and a server-paged grid only holds the current page in byKey — so rows ticked two pages back
+    // would otherwise drop out of a bulk action while the grid still counted them as selected.
+    private readonly Dictionary<string, TItem> seen = new();
+    private IEnumerable<TItem>? pushedItems;
+
+    // Server mode: the query on screen, and the request answering it. A newer query cancels the
+    // older request, and a response that lost the race is dropped rather than drawn over a newer one.
+    private bool ServerMode => ServerUrl is not null || DataProvider is not null;
+    private NexGridQuery query = new();
+    private string? loadedFilter;
+    private CancellationTokenSource? inFlight;
+    private int requestSeq;
+
+    // The row buttons the grid was built with. The browser grid takes its buttons once, when it is
+    // created — so a page that works out which buttons someone may have only after an await (Edit
+    // and Delete behind a permission check) would otherwise keep whatever it had at first render:
+    // usually none, whenever the grid was created before the check came back.
+    private string builtActions = "";
+
+    private string ActionsSignature() =>
+        string.Join("|", Actions.Select(a => $"{a.Key}:{a.Title}:{a.Icon}:{a.CssClass}"));
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (handle == 0) return;
+
+        if (ActionsSignature() != builtActions)
+        {
+            await RebuildAsync();
+            return;
+        }
+
+        if (ServerMode)
+        {
+            // A drill-down that swaps its filter in place (another company on the same route) is a
+            // different list, so it starts again from the first page.
+            if (!string.Equals(ServerFilter, loadedFilter, StringComparison.Ordinal))
+            {
+                await FirstPageAsync();
+            }
+        }
+        // Only a new Items reference means new rows. Re-sending on every parent render would
+        // reset the grid's page, sort and search each time the page around it changed.
+        else if (!ReferenceEquals(Items, pushedItems))
+        {
+            await PushRowsAsync();
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        try
+        {
+            // Bump ?v whenever nexgrid-interop.js changes, as with the app's other scripts: without it
+            // browsers keep the cached module after a deploy.
+            module = await JS.InvokeAsync<IJSObjectReference>("import", "./assets/js/nexgrid-interop.js?v=4");
+            self = DotNetObjectReference.Create(this);
+            query = new NexGridQuery { Page = 1, PageSize = PageSizes.Contains(PageSize) ? PageSize : 10 };
+
+            await CreateAsync();
+
+            // The buttons may have changed while the grid was being created, when a parameter
+            // update found no grid yet to rebuild.
+            if (ActionsSignature() != builtActions) await RebuildAsync();
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException)
+        {
+            Logger.LogError(ex, "NexGrid {Caption} could not be created.", Caption);
+            failed = true;
+            StateHasChanged();
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        builtActions = ActionsSignature();
+        if (ServerMode)
+        {
+            handle = await module!.InvokeAsync<int>("create", host, BuildConfig(), Array.Empty<object>(), self);
+            await LoadPageAsync();
+        }
+        else
+        {
+            pushedItems = Items;
+            handle = await module!.InvokeAsync<int>("create", host, BuildConfig(), Project(Items), self);
+        }
+    }
+
+    /// <summary>
+    /// Builds the browser grid again with the current buttons. It happens right after the page
+    /// opens — the permission check coming back — so it starts from the first page like a new grid.
+    /// </summary>
+    private async Task RebuildAsync()
+    {
+        if (module is null || handle == 0) return;
+        inFlight?.Cancel();
+        var old = handle;
+        handle = 0;
+        await module.InvokeVoidAsync("destroy", old);
+        query = new NexGridQuery { Page = 1, PageSize = PageSizes.Contains(PageSize) ? PageSize : 10 };
+        await CreateAsync();
+    }
+
+    /// <summary>
+    /// Reloads what is on screen: the current page from the server, or the current Items. Call it
+    /// after an edit, a delete or anything else that changed rows behind the grid's back.
+    /// </summary>
+    public Task RefreshAsync() => ServerMode ? LoadPageAsync() : PushRowsAsync();
+
+    /// <summary>
+    /// Server mode: reloads from the first page, keeping sort, search and filters — for after an
+    /// add, when the new row sorts first and the user may be several pages in.
+    /// </summary>
+    public async Task FirstPageAsync()
+    {
+        if (!ServerMode || module is null || handle == 0) { await RefreshAsync(); return; }
+        query.Page = 1;
+        await module.InvokeVoidAsync("resetToFirstPage", handle);
+        await LoadPageAsync();
+    }
+
+    private async Task PushRowsAsync()
+    {
+        if (module is null || handle == 0) return;
+        pushedItems = Items;
+        await module.InvokeVoidAsync("setRows", handle, Project(Items));
+    }
+
+    private async Task LoadPageAsync()
+    {
+        if (module is null || handle == 0 || !ServerMode) return;
+
+        inFlight?.Cancel();
+        var cts = inFlight = new CancellationTokenSource();
+        var seq = ++requestSeq;
+        loadedFilter = ServerFilter;
+
+        await module.InvokeVoidAsync("setLoading", handle);
+        try
+        {
+            IReadOnlyList<TItem> items;
+            int total;
+            if (ServerUrl is not null)
+            {
+                var queryString = NexGridOData.BuildQueryString(query, Columns, ServerFilter, DefaultOrderBy);
+                (var list, total) = await NexGridOData.FetchPageAsync<TItem>(Http, ServerUrl, queryString, cts.Token);
+                items = list;
+            }
+            else
+            {
+                var page = await DataProvider!(query, cts.Token);
+                (items, total) = (page.Items, page.Total);
+            }
+            if (seq != requestSeq) return;
+
+            await module.InvokeVoidAsync("setPage", handle, Project(items), total);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            // Superseded by a newer query; that request draws the grid.
+        }
+        // Anything else: a DataProvider is page code and may throw whatever its client throws. This
+        // runs from a JS callback, so an escaped exception would only leave the grid spinning.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            if (seq != requestSeq) return;
+            Logger.LogWarning(ex, "NexGrid {Caption} could not load a page from {Url}.", Caption, ServerUrl ?? "its data provider");
+            // The grid's own error card, with a Retry that comes back to RetryAsync.
+            await module.InvokeVoidAsync("setError", handle);
+        }
+    }
+
+    [JSInvokable]
+    public Task OnQueryChangeAsync(NexGridQuery next)
+    {
+        query = next;
+        return LoadPageAsync();
+    }
+
+    [JSInvokable]
+    public Task RetryAsync() => LoadPageAsync();
+
+    [JSInvokable]
+    public async Task OnSelectionChangedAsync(string[] rowIds)
+    {
+        var rows = rowIds.Where(seen.ContainsKey).Select(id => seen[id]).ToList();
+        await OnSelectionChanged.InvokeAsync(rows);
+    }
+
+    /// <summary>Unticks every row — after a bulk action has used the selection up.</summary>
+    public async Task ClearSelectionAsync()
+    {
+        if (module is null || handle == 0) return;
+        await module.InvokeVoidAsync("clearSelection", handle);
+    }
+
+    [JSInvokable]
+    public async Task OnActionAsync(string key, string rowId)
+    {
+        if (byKey.TryGetValue(rowId, out var item))
+        {
+            await OnAction.InvokeAsync(new NexGridActionArgs<TItem>(key, item));
+        }
+    }
+
+    private object BuildConfig() => new
+    {
+        // Never null: the grid interpolates it into labels, and a missing one reads "Search null".
+        caption = string.IsNullOrWhiteSpace(Caption) ? "records" : Caption,
+        serverMode = ServerMode,
+        columns = Columns.Select((c, i) => new
+        {
+            id = ColumnId(i),
+            header = c.Header,
+            kind = c.Kind.ToString().ToLowerInvariant(),
+            linkIcon = c.LinkIcon,
+            // Through OData a column sorts and filters by its field, so one without a field — or of
+            // a type OData cannot filter — must not offer it. A DataProvider page maps column ids
+            // itself, so what it declares is what it handles.
+            sortable = c.Sortable && (ServerUrl is null || c.Field is not null),
+            align = c.Align.ToString().ToLowerInvariant(),
+            width = c.Width,
+            minWidth = c.MinWidth,
+            hidden = c.Hidden,
+            exportable = c.Exportable,
+            filterable = (c.Filterable || c.FilterOptions is { Count: > 0 })
+                         && (ServerUrl is null || (c.Field is not null && NexGridOData.CanFilter(c.FieldType))),
+            filterOptions = c.FilterOptions
+        }),
+        enableSelection = EnableSelection,
+        flat = Flat,
+        actions = Actions.Select(a => new { key = a.Key, title = a.Title, icon = a.Icon, cssClass = a.CssClass }),
+        actionsHeader = ActionsHeader,
+        pageSize = query.PageSize,
+        enableSearch = EnableSearch,
+        searchPlaceholder = SearchPlaceholder,
+        enableExport = EnableExport,
+        exportFileName = ExportFileName ?? (string.IsNullOrWhiteSpace(Caption) ? null : Caption),
+        showSerialNumber = ShowSerialNumber,
+        emptyText = EmptyText,
+        density = Density,
+        storageKey = StorageKey
+    };
+
+    // Positional rather than derived from the header, so a renamed header is not a new column to
+    // the grid — and cannot collide with the "actions" id it reserves.
+    private static string ColumnId(int index) => "c" + index;
+
+    private List<Dictionary<string, object?>> Project(IEnumerable<TItem>? items)
+    {
+        var keyed = new Dictionary<string, TItem>();
+        var rows = new List<Dictionary<string, object?>>();
+
+        foreach (var item in items ?? Enumerable.Empty<TItem>())
+        {
+            var key = Convert.ToString(RowKey(item), System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+            keyed[key] = item;
+            seen[key] = item;
+
+            var row = new Dictionary<string, object?> { ["__id"] = key };
+            for (var i = 0; i < Columns.Count; i++)
+            {
+                var column = Columns[i];
+                var id = ColumnId(i);
+
+                // Column expressions cannot use ?. (expression trees do not allow it), so a chain
+                // through a missing navigation — an allocation with no Employee — throws here. It
+                // shows as an empty cell, as it did in the old grid, rather than losing the page.
+                object? raw;
+                try { raw = column.Value(item); }
+                catch (NullReferenceException) { raw = null; }
+
+                row[id] = NexGridColumn<TItem>.ToWire(raw);
+                // Always sent, so every cell is drawn as text by the same path and a column with
+                // no Display still shows dates the way the rest of the app does.
+                row["$" + id] = column.Display is not null
+                    ? column.Display(item)
+                    : NexGridColumn<TItem>.DefaultDisplay(raw) ?? Convert.ToString(row[id], System.Globalization.CultureInfo.CurrentCulture);
+
+                // A link column's target, beside its text. Never searched or exported: the grid
+                // reads only the column id and, for display, "$" + id.
+                if (column.Href is not null)
+                    row["@" + id] = column.Href(item);
+
+                // A badge column's colour, likewise kept out of search and export.
+                if (column.BadgeClass is not null)
+                    row["%" + id] = column.BadgeClass(item);
+            }
+
+            if (Actions.Count > 0)
+            {
+                row["__actions"] = Actions.Where(a => a.Visible is null || a.Visible(item)).Select(a => a.Key).ToArray();
+            }
+
+            rows.Add(row);
+        }
+
+        byKey = keyed;
+        return rows;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        inFlight?.Cancel();
+        try
+        {
+            if (module is not null)
+            {
+                if (handle != 0) await module.InvokeVoidAsync("destroy", handle);
+                await module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // The page is going away with the runtime; there is nothing left to tidy.
+        }
+        self?.Dispose();
+    }
+}

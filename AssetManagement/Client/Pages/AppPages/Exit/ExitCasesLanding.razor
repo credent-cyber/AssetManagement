@@ -1,0 +1,499 @@
+@page "/exit/cases"
+@using AssetManagement.Client.Modules.Exit
+@using AssetManagement.Client.Modules.Security
+@using AssetManagement.Dto.Models
+@using AssetManagement.Dto.Modules.Exit
+@using AssetManagement.Dto.RBAC
+@inject ExitClient Exit
+@inject RoleGrantClient Grants
+@inject AppClient AppClient
+@inject NavigationManager Nav
+@attribute [Authorize]
+
+<PageTitle>Exit Cases &amp; Clearance</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="pg-head">
+    <div class="pg-head-l">
+        <span class="pg-head-ic"><i class="bi bi-box-arrow-right"></i></span>
+        <div class="pg-head-t">
+            <h3>Employee Exit &amp; Clearance</h3>
+            <span class="pg-head-sub">Track employee resignations, department sign-offs, asset recovery and full clearance progress.</span>
+        </div>
+    </div>
+    <div class="pg-head-actions">
+        <a class="btn btn-sm btn-outline-primary" href="exit/analytics">
+            <i class="bi bi-graph-up me-1"></i> Analytics &amp; Reports
+        </a>
+        @if (canManage)
+        {
+            <button class="btn btn-sm btn-primary" @onclick="OpenInitiateModal">
+                <i class="bi bi-plus-lg me-1"></i> Initiate Exit
+            </button>
+        }
+        <button class="btn btn-sm btn-outline-secondary" @onclick="RefreshAsync" title="Refresh">
+            <i class="bi bi-arrow-clockwise me-1"></i> Refresh
+        </button>
+    </div>
+</div>
+
+@if (loading)
+{
+    <div class="loader-container" style="min-height: 250px;"><div class="loader-progress"></div></div>
+}
+else
+{
+    <!-- KPI Strip -->
+    <div class="exit-kpis">
+        <div class="exit-kpi">
+            <span class="exit-kpi-ic amber"><i class="bi bi-hourglass-split"></i></span>
+            <div>
+                <div class="exit-kpi-v">@kpis.AwaitingAcceptanceCount</div>
+                <div class="exit-kpi-l">Awaiting Acceptance</div>
+            </div>
+        </div>
+        <div class="exit-kpi">
+            <span class="exit-kpi-ic blue"><i class="bi bi-arrow-repeat"></i></span>
+            <div>
+                <div class="exit-kpi-v">@kpis.InClearanceCount</div>
+                <div class="exit-kpi-l">In Clearance</div>
+            </div>
+        </div>
+        <div class="exit-kpi @(kpis.OverdueCount > 0 ? "alert-kpi" : "")">
+            <span class="exit-kpi-ic red"><i class="bi bi-exclamation-triangle"></i></span>
+            <div>
+                <div class="exit-kpi-v">@kpis.OverdueCount</div>
+                <div class="exit-kpi-l">Overdue Cases</div>
+            </div>
+        </div>
+        <div class="exit-kpi">
+            <span class="exit-kpi-ic purple"><i class="bi bi-calendar-event"></i></span>
+            <div>
+                <div class="exit-kpi-v">@kpis.LeavingThisWeekCount</div>
+                <div class="exit-kpi-l">Leaving This Week</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Filter & Toolbar -->
+    <div class="exit-card">
+        <div class="exit-toolbar">
+            <div class="exit-status-chips">
+                <button type="button" class="@(selectedStatus == null ? "on" : "")" @onclick="() => FilterByStatus(null)">All</button>
+                <button type="button" class="@(selectedStatus == ExitStatus.Submitted ? "on" : "")" @onclick="() => FilterByStatus(ExitStatus.Submitted)">Awaiting Acceptance</button>
+                <button type="button" class="@(selectedStatus == ExitStatus.InClearance ? "on" : "")" @onclick="() => FilterByStatus(ExitStatus.InClearance)">In Clearance</button>
+                <button type="button" class="@(selectedStatus == ExitStatus.Cleared ? "on" : "")" @onclick="() => FilterByStatus(ExitStatus.Cleared)">Cleared</button>
+                <button type="button" class="@(selectedStatus == ExitStatus.Relieved ? "on" : "")" @onclick="() => FilterByStatus(ExitStatus.Relieved)">Relieved</button>
+                <button type="button" class="@(selectedStatus == ExitStatus.Cancelled ? "on" : "")" @onclick="() => FilterByStatus(ExitStatus.Cancelled)">Cancelled</button>
+            </div>
+            <div class="exit-search-wrap">
+                <i class="bi bi-search search-ic"></i>
+                <input type="text" class="form-control form-control-sm exit-search" placeholder="Search employee, ID or code..."
+                       @bind="searchTerm" @bind:event="oninput" @onkeyup="HandleSearch" />
+            </div>
+        </div>
+
+        @if (cases.Count == 0)
+        {
+            <div class="exit-empty-state">
+                <i class="bi bi-inbox empty-ic"></i>
+                <h6>No exit cases found</h6>
+                <p class="text-muted">There are no exit records matching the active filters.</p>
+            </div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table exit-table align-middle">
+                    <thead>
+                        <tr>
+                            <th>Employee</th>
+                            <th>Exit Type</th>
+                            <th>Status</th>
+                            <th>Notice / LWD</th>
+                            <th>Clearance Progress</th>
+                            <th class="text-end">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var c in cases)
+                        {
+                            <tr>
+                                <td>
+                                    <div class="emp-col">
+                                        <div class="emp-avatar">
+                                            @GetInitials(c.EmployeeName)
+                                        </div>
+                                        <div class="emp-meta">
+                                            <a href="exit/cases/@c.Id" class="emp-name">@c.EmployeeName</a>
+                                            <span class="emp-code text-muted">@c.EmployeeCode · @(c.Department ?? "General")</span>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td>
+                                    <span class="badge type-badge">@c.Type</span>
+                                </td>
+                                <td>
+                                    <span class="badge status-badge status-@c.Status.ToString().ToLowerInvariant()">
+                                        @FormatStatus(c.Status)
+                                    </span>
+                                    @if (c.IsOverdue)
+                                    {
+                                        <span class="badge bg-danger ms-1" title="Case has passed Last Working Day">Overdue</span>
+                                    }
+                                </td>
+                                <td>
+                                    <div class="lwd-meta">
+                                        <strong>@(c.ApprovedLwd?.ToString("dd MMM yyyy") ?? c.RequestedLwd?.ToString("dd MMM yyyy") ?? "–")</strong>
+                                        <span class="text-muted small">
+                                            @(c.ApprovedLwd.HasValue ? "Approved LWD" : "Requested") · @c.NoticeDays d notice
+                                        </span>
+                                    </div>
+                                </td>
+                                <td>
+                                    @if (c.TotalItemsCount > 0)
+                                    {
+                                        var pct = (int)Math.Round((double)c.ClearedItemsCount / c.TotalItemsCount * 100);
+                                        <div class="progress-wrap">
+                                            <div class="progress progress-thin">
+                                                <div class="progress-bar @(c.BlockedItemsCount > 0 ? "bg-warning" : "bg-success")"
+                                                     style="width: @pct%;"></div>
+                                            </div>
+                                            <div class="progress-lbl">
+                                                <span>@c.ClearedItemsCount / @c.TotalItemsCount cleared</span>
+                                                @if (c.BlockedItemsCount > 0)
+                                                {
+                                                    <span class="text-danger fw-semibold ms-2"><i class="bi bi-exclamation-circle-fill"></i> @c.BlockedItemsCount blocked</span>
+                                                }
+                                            </div>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted small">Not generated</span>
+                                    }
+                                </td>
+                                <td class="text-end">
+                                    <a href="exit/cases/@c.Id" class="btn btn-sm btn-outline-primary me-1">
+                                        View Case
+                                    </a>
+                                    @if (canManage && c.Status == ExitStatus.Submitted)
+                                    {
+                                        <button class="btn btn-sm btn-success me-1" @onclick="() => OpenAcceptModal(c)">
+                                            Accept
+                                        </button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+}
+
+<!-- Initiate Exit Modal -->
+@if (showInitiateModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header border-bottom">
+                    <h5 class="modal-title fw-bold"><i class="bi bi-box-arrow-right me-2 text-primary"></i>Initiate Employee Exit</h5>
+                    <button type="button" class="btn-close" @onclick="() => showInitiateModal = false"></button>
+                </div>
+                <div class="modal-body p-4">
+                    @if (!string.IsNullOrWhiteSpace(modalError))
+                    {
+                        <div class="alert alert-danger py-2 small">@modalError</div>
+                    }
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Employee <span class="text-danger">*</span></label>
+                        <select class="form-select" @bind="newExit.EmployeeId">
+                            <option value="0">Select Employee...</option>
+                            @foreach (var emp in activeEmployees)
+                            {
+                                <option value="@emp.Id">@emp.EmployeeName (@emp.EmployeeId) - @emp.Department</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Exit Type</label>
+                            <select class="form-select" @bind="newExit.Type">
+                                <option value="@ExitType.Resignation">Resignation</option>
+                                <option value="@ExitType.Termination">Termination</option>
+                                <option value="@ExitType.Absconding">Absconding</option>
+                                <option value="@ExitType.Retirement">Retirement</option>
+                                <option value="@ExitType.ContractEnd">Contract End</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Notice Days</label>
+                            <input type="number" class="form-control" @bind="newExit.NoticeDays" min="0" max="180" />
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Requested Last Working Day</label>
+                        <input type="date" class="form-control" @bind="newExit.RequestedLwd" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Reason Category</label>
+                        <input type="text" class="form-control" placeholder="e.g. Better Opportunity, Relocation, Personal" @bind="newExit.ReasonCategory" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Reason / Resignation Comments</label>
+                        <textarea class="form-control" rows="3" placeholder="Provide background or explanation..." @bind="newExit.Reason"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer border-top bg-light">
+                    <button type="button" class="btn btn-secondary btn-sm" @onclick="() => showInitiateModal = false">Cancel</button>
+                    <button type="button" class="btn btn-primary btn-sm" @onclick="SaveInitiateExit" disabled="@submitting">
+                        @(submitting ? "Initiating..." : "Initiate Exit Case")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Accept Exit Modal -->
+@if (showAcceptModal && selectedCase != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header border-bottom">
+                    <h5 class="modal-title fw-bold"><i class="bi bi-check-circle me-2 text-success"></i>Accept Exit Case</h5>
+                    <button type="button" class="btn-close" @onclick="() => showAcceptModal = false"></button>
+                </div>
+                <div class="modal-body p-4">
+                    @if (!string.IsNullOrWhiteSpace(modalError))
+                    {
+                        <div class="alert alert-danger py-2 small">@modalError</div>
+                    }
+                    <p class="small text-muted mb-3">
+                        Accepting this resignation will put the case into <strong>In Clearance</strong> and generate multi-desk clearance items for Manager, IT (including all allocated assets), Finance, and HR.
+                    </p>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Approved Last Working Day (LWD) <span class="text-danger">*</span></label>
+                        <input type="date" class="form-control" @bind="acceptRequest.ApprovedLwd" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">HR Note / Notice Waiver Details</label>
+                        <textarea class="form-control" rows="3" placeholder="Notes on notice buyout, waiver, or handover arrangements..." @bind="acceptRequest.HrNote"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer border-top bg-light">
+                    <button type="button" class="btn btn-secondary btn-sm" @onclick="() => showAcceptModal = false">Cancel</button>
+                    <button type="button" class="btn btn-success btn-sm" @onclick="ConfirmAcceptExit" disabled="@submitting">
+                        @(submitting ? "Accepting..." : "Accept & Generate Checklist")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .exit-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 20px; }
+    .exit-kpi { background: #fff; border-radius: 12px; padding: 14px 18px; display: flex; align-items: center; gap: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.06); border: 1px solid #eef1f6; }
+    .exit-kpi.alert-kpi { border-color: #fca5a5; background: #fff5f5; }
+    .exit-kpi-ic { width: 42px; height: 42px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 1.25rem; flex-shrink: 0; }
+    .exit-kpi-ic.amber { background: #fef3c7; color: #d97706; }
+    .exit-kpi-ic.blue { background: #e0f2fe; color: #0284c7; }
+    .exit-kpi-ic.red { background: #fee2e2; color: #dc2626; }
+    .exit-kpi-ic.purple { background: #f3e8ff; color: #9333ea; }
+    .exit-kpi-v { font-size: 1.45rem; font-weight: 700; color: #1e293b; line-height: 1.2; }
+    .exit-kpi-l { font-size: 0.8rem; color: #64748b; font-weight: 500; }
+
+    .exit-card { background: #fff; border-radius: 12px; border: 1px solid #eef1f6; box-shadow: 0 1px 3px rgba(0,0,0,.06); overflow: hidden; }
+    .exit-toolbar { padding: 12px 16px; border-bottom: 1px solid #f1f5f9; display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; background: #fafbfc; }
+    .exit-status-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .exit-status-chips button { border: 1px solid #e2e8f0; background: #fff; color: #64748b; padding: 4px 12px; border-radius: 20px; font-size: 0.8rem; font-weight: 600; cursor: pointer; transition: all 0.15s ease; }
+    .exit-status-chips button:hover { background: #f1f5f9; color: #1e293b; }
+    .exit-status-chips button.on { background: #0284c7; border-color: #0284c7; color: #fff; }
+
+    .exit-search-wrap { position: relative; min-width: 240px; }
+    .exit-search-wrap .search-ic { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: #94a3b8; font-size: 0.85rem; }
+    .exit-search { padding-left: 32px; border-radius: 8px; border: 1px solid #cbd5e1; }
+
+    .exit-table { margin-bottom: 0; }
+    .exit-table thead th { background: #f8fafc; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; font-weight: 700; border-bottom: 1px solid #e2e8f0; padding: 10px 16px; }
+    .exit-table tbody td { padding: 12px 16px; border-bottom: 1px solid #f1f5f9; font-size: 0.875rem; }
+
+    .emp-col { display: flex; align-items: center; gap: 10px; }
+    .emp-avatar { width: 34px; height: 34px; border-radius: 50%; background: #e2e8f0; color: #475569; font-size: 0.8rem; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+    .emp-meta { display: flex; flex-direction: column; }
+    .emp-name { font-weight: 600; color: #1e293b; text-decoration: none; }
+    .emp-name:hover { color: #0284c7; text-decoration: underline; }
+    .emp-code { font-size: 0.75rem; }
+
+    .type-badge { font-weight: 500; font-size: 0.75rem; background: #f1f5f9; color: #334155; }
+    .status-badge { font-weight: 600; font-size: 0.75rem; padding: 4px 8px; border-radius: 6px; }
+    .status-submitted { background: #fef3c7; color: #92400e; }
+    .status-inclearance { background: #e0f2fe; color: #075985; }
+    .status-cleared { background: #dcfce7; color: #166534; }
+    .status-relieved { background: #f3e8ff; color: #6b21a8; }
+    .status-cancelled { background: #f1f5f9; color: #64748b; }
+
+    .progress-wrap { width: 140px; }
+    .progress-thin { height: 6px; border-radius: 3px; background: #e2e8f0; margin-bottom: 4px; }
+    .progress-lbl { font-size: 0.72rem; color: #64748b; }
+
+    .exit-empty-state { padding: 48px 16px; text-align: center; }
+    .exit-empty-state .empty-ic { font-size: 2.5rem; color: #cbd5e1; margin-bottom: 12px; display: inline-block; }
+</style>
+
+@code {
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Exit & Clearance", Url = "/exit/cases" },
+        new ClientBreadcrumbItem { Text = "Exit Cases", IsActive = true }
+    };
+    private ExitSummaryKpis kpis = new();
+    private List<ExitCaseSummaryDto> cases = new();
+    private List<Employee> activeEmployees = new();
+    private bool loading = true;
+    private bool canManage;
+    private ExitStatus? selectedStatus;
+    private string searchTerm = string.Empty;
+
+    private bool showInitiateModal;
+    private bool showAcceptModal;
+    private bool submitting;
+    private string? modalError;
+    private InitiateExitRequest newExit = new();
+    private ExitCaseSummaryDto? selectedCase;
+    private AcceptExitRequest acceptRequest = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        canManage = await Grants.HasAsync(Permissions.Exit.Manage);
+        await RefreshAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        loading = true;
+        try
+        {
+            kpis = await Exit.GetSummaryAsync();
+            cases = await Exit.GetCasesAsync(selectedStatus, searchTerm);
+        }
+        catch (Exception ex)
+        {
+            // log and surface
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task FilterByStatus(ExitStatus? status)
+    {
+        selectedStatus = status;
+        await RefreshAsync();
+    }
+
+    private async Task HandleSearch()
+    {
+        cases = await Exit.GetCasesAsync(selectedStatus, searchTerm);
+    }
+
+    private async Task OpenInitiateModal()
+    {
+        modalError = null;
+        newExit = new InitiateExitRequest
+        {
+            NoticeDays = 30,
+            RequestedLwd = DateTime.Today.AddDays(30)
+        };
+        try
+        {
+            var res = await AppClient.GetAllEmployee();
+            activeEmployees = (res ?? new List<Employee>()).Where(e => e.Status != EmployeeStatus.Resigned).OrderBy(e => e.EmployeeName).ToList();
+        }
+        catch { }
+        showInitiateModal = true;
+    }
+
+    private async Task SaveInitiateExit()
+    {
+        if (newExit.EmployeeId == 0)
+        {
+            modalError = "Please select an employee.";
+            return;
+        }
+
+        submitting = true;
+        modalError = null;
+        try
+        {
+            var res = await Exit.InitiateExitAsync(newExit);
+            showInitiateModal = false;
+            await RefreshAsync();
+            if (res != null)
+            {
+                Nav.NavigateTo($"exit/cases/{res.Id}");
+            }
+        }
+        catch (Exception ex)
+        {
+            modalError = ex.Message;
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+
+    private void OpenAcceptModal(ExitCaseSummaryDto c)
+    {
+        selectedCase = c;
+        modalError = null;
+        acceptRequest = new AcceptExitRequest
+        {
+            ApprovedLwd = c.RequestedLwd ?? DateTime.Today.AddDays(c.NoticeDays),
+            ConcurrencyToken = c.ConcurrencyToken
+        };
+        showAcceptModal = true;
+    }
+
+    private async Task ConfirmAcceptExit()
+    {
+        if (selectedCase == null) return;
+        submitting = true;
+        modalError = null;
+        try
+        {
+            await Exit.AcceptExitAsync(selectedCase.Id, acceptRequest);
+            showAcceptModal = false;
+            await RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            modalError = ex.Message;
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+
+    private static string GetInitials(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "E";
+        var parts = name.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length > 1 ? $"{parts[0][0]}{parts[1][0]}".ToUpper() : parts[0][0].ToString().ToUpper();
+    }
+
+    private static string FormatStatus(ExitStatus s) => s switch
+    {
+        ExitStatus.InClearance => "In Clearance",
+        _ => s.ToString()
+    };
+}

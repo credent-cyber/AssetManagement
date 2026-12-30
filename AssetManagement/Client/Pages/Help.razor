@@ -1,0 +1,228 @@
+@page "/help"
+@using AssetManagement.Client.Pages.AppPages.Policies
+@using AssetManagement.Client.Shared
+@using Microsoft.AspNetCore.Authorization
+@inject NavigationManager Nav
+@attribute [Authorize]
+
+<PageTitle>@(IsPoliciesTab ? "Support & Policies — Policies" : "Support & Policies")</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<style>
+    .sp-tabs { display:inline-flex; gap:6px; background:var(--color-surface); border:1px solid var(--color-border);
+        border-radius:12px; padding:4px; margin-bottom:18px; box-shadow:var(--shadow-xs); }
+    .sp-tab { display:inline-flex; align-items:center; gap:8px; border:none; background:transparent;
+        color:var(--color-text-muted); font-size:13.5px; font-weight:600; padding:8px 18px; border-radius:8px;
+        cursor:pointer; transition:background-color .15s ease, color .15s ease; }
+    .sp-tab:hover { color:var(--color-text); background:rgba(0,0,0,.04); }
+    .sp-tab.active { background:var(--color-primary); color:#fff; box-shadow:0 2px 6px rgba(99,102,241,.28); }
+
+    .hg-hero { position:relative; overflow:hidden; border-radius:16px; padding:26px 118px 26px 28px; margin-bottom:22px; color:#fff;
+        background:linear-gradient(120deg, var(--color-primary) 0%, #6d5ef0 55%, #8b5cf6 100%); box-shadow:var(--shadow-md); }
+    .hg-hero h4 { font-weight:700; margin:0; font-size:22px; }
+    .hg-hero p { margin:6px 0 0; font-size:13.5px; color:rgba(255,255,255,.9); max-width:640px; }
+    .hg-hero img { position:absolute; right:22px; top:50%; transform:translateY(-50%); width:74px; opacity:.95; }
+
+    .hg-jump { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:22px; }
+    .hg-chip { display:inline-flex; align-items:center; gap:7px; border:1px solid var(--color-border); background:var(--color-surface);
+        color:var(--color-text-muted); border-radius:999px; padding:6px 12px 6px 8px; font-size:12.5px; font-weight:600; text-decoration:none; cursor:pointer; }
+    .hg-chip:hover { border-color:var(--color-primary); color:var(--color-primary); }
+    .hg-chip img { width:20px; height:20px; }
+
+    .hg-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:16px; }
+    .hg-card { background:var(--color-surface); border:1px solid var(--color-border); border-radius:14px; padding:18px 20px; box-shadow:var(--shadow-xs); }
+    .hg-card-head { display:flex; align-items:center; gap:13px; margin-bottom:10px; }
+    .hg-card-head img { width:44px; height:44px; flex-shrink:0; filter:drop-shadow(0 3px 4px rgba(0,0,0,.14)); }
+    .hg-ic { width:44px; height:44px; flex-shrink:0; border-radius:12px; background:var(--color-primary-soft); color:var(--color-primary); display:flex; align-items:center; justify-content:center; font-size:22px; }
+    .hg-chip-bi { font-size:15px; color:var(--color-primary); }
+    .hg-card-head h5 { margin:0; font-size:16px; font-weight:700; color:var(--color-text); }
+    .hg-card-head .tag { font-size:11px; font-weight:600; color:var(--color-text-subtle); text-transform:uppercase; letter-spacing:.4px; }
+    .hg-what { font-size:13.3px; color:var(--color-text-muted); line-height:1.55; margin:0 0 10px; }
+    .hg-steps { margin:0; padding:0; list-style:none; }
+    .hg-steps li { position:relative; padding:4px 0 4px 26px; font-size:12.8px; color:var(--color-text); line-height:1.5; }
+    .hg-steps li::before { content:""; position:absolute; left:6px; top:11px; width:7px; height:7px; border-radius:50%; background:var(--color-primary); opacity:.8; }
+
+    .hg-section-title { font-size:13px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:var(--color-text-subtle); margin:30px 0 12px; }
+
+    .hg-support { display:flex; align-items:center; gap:14px; flex-wrap:wrap; background:var(--color-surface); border:1px solid var(--color-border);
+        border-radius:14px; padding:18px 20px; margin-top:22px; }
+    .hg-support img { width:46px; height:46px; }
+    .hg-support .t { font-weight:700; font-size:15px; color:var(--color-text); }
+    .hg-support .s { font-size:13px; color:var(--color-text-muted); }
+</style>
+
+<div class="sp-tabs" role="tablist" aria-label="Support and Policies">
+    <button type="button"
+            role="tab"
+            aria-selected="@(!IsPoliciesTab)"
+            class="sp-tab @(!IsPoliciesTab ? "active" : "")"
+            @onclick='() => SwitchTab("support")'>
+        <i class="bi bi-life-preserver"></i> Support
+    </button>
+    <button type="button"
+            role="tab"
+            aria-selected="@IsPoliciesTab"
+            class="sp-tab @(IsPoliciesTab ? "active" : "")"
+            @onclick='() => SwitchTab("policies")'>
+        <i class="bi bi-file-earmark-pdf"></i> Policies
+    </button>
+</div>
+
+@if (IsPoliciesTab)
+{
+    <PoliciesTabContent />
+}
+else
+{
+<div class="hg-hero">
+    <h4>Application Guide</h4>
+    <p>Everything you need to understand Credent Suite — what each menu does and how to use it. New to the portal? Start with the Dashboard, then explore each module below.</p>
+    <img src="/assets/img/nav3d/help.svg" alt="" />
+</div>
+
+<div class="hg-jump">
+    @foreach (var m in Modules)
+    {
+        <a class="hg-chip" @onclick="() => ScrollTo(m.Key)">
+            @if (!string.IsNullOrEmpty(m.Bi)) { <i class="bi @m.Bi hg-chip-bi"></i> } else { <img src="@m.Icon" alt="" /> }
+            @m.Name
+        </a>
+    }
+</div>
+
+<div class="hg-section-title">Modules</div>
+<div class="hg-grid">
+    @foreach (var m in Modules)
+    {
+        <div class="hg-card" id="@m.Key">
+            <div class="hg-card-head">
+                @if (!string.IsNullOrEmpty(m.Bi)) { <span class="hg-ic"><i class="bi @m.Bi"></i></span> } else { <img src="@m.Icon" alt="" /> }
+                <div>
+                    <div class="tag">@m.Section</div>
+                    <h5>@m.Name</h5>
+                </div>
+            </div>
+            <p class="hg-what">@m.What</p>
+            <ul class="hg-steps">
+                @foreach (var s in m.Steps)
+                {
+                    <li>@s</li>
+                }
+            </ul>
+        </div>
+    }
+</div>
+
+<div class="hg-section-title">Integrations &amp; Mobile</div>
+<div class="hg-grid">
+    <div class="hg-card">
+        <div class="hg-card-head"><img src="/assets/img/nav3d/developer.svg" alt="" /><div><div class="tag">Developer</div><h5>Mobile / Partner API</h5></div></div>
+        <p class="hg-what">A secure public API lets a partner backend and mobile app sign users in and use their profile, leave and attendance — the same data as the web portal.</p>
+        <ul class="hg-steps">
+            <li>Open <strong>Developer &amp; API</strong> to generate a scoped API key and copy the ready-made code samples.</li>
+            <li>The mobile app signs in via your backend (or Microsoft SSO) with the user's existing login.</li>
+            <li>Apply for leave, punch geo + photo attendance, and act on approvals — all from the mobile app.</li>
+        </ul>
+    </div>
+    <div class="hg-card">
+        <div class="hg-card-head"><img src="/assets/img/nav3d/config.svg" alt="" /><div><div class="tag">Configuration</div><h5>Email &amp; WhatsApp</h5></div></div>
+        <p class="hg-what">Outgoing email (Microsoft Graph) and the WhatsApp gateway are configured from Settings, so notifications go out under your own accounts.</p>
+        <ul class="hg-steps">
+            <li>Go to <strong>Configuration → System Settings</strong>.</li>
+            <li>Set the sender mailbox and send a test email to confirm it works.</li>
+            <li>Enter your WhatsApp gateway provider, endpoint and API key to enable WhatsApp alerts.</li>
+        </ul>
+    </div>
+</div>
+
+<div class="hg-support">
+    <img src="/assets/img/nav3d/help.svg" alt="" />
+    <div>
+        <div class="t">Still need help?</div>
+        <div class="s">Contact your system administrator, or check the <a href="/version-history">Version History</a> for the latest features and updates.</div>
+    </div>
+</div>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "tab")]
+    public string? Tab { get; set; }
+
+    public static bool IsPoliciesTabSelected(string? tab) =>
+        string.Equals(tab?.Trim(), "policies", StringComparison.OrdinalIgnoreCase);
+
+    private bool IsPoliciesTab => IsPoliciesTabSelected(Tab);
+
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Support & Policies", IsActive = true }
+    };
+
+    private void SwitchTab(string tab)
+    {
+        if (string.Equals(tab, "policies", StringComparison.OrdinalIgnoreCase))
+            Nav.NavigateTo("/help?tab=policies", false);
+        else
+            Nav.NavigateTo("/help", false);
+    }
+
+    private record Guide(string Key, string Name, string Section, string Icon, string What, string[] Steps, string? Bi = null);
+
+    private readonly List<Guide> Modules = new()
+    {
+        new("g-dashboard", "Dashboard", "Main", "/assets/img/nav3d/dashboard.svg",
+            "Your home screen — a live overview of headcount, assets, allocations and recent activity across the organization.",
+            new[] { "Land here after login to see key numbers at a glance.", "Use the company selector to focus on one company.", "Click any card to jump into the related module." }),
+
+        new("g-companies", "Companies", "Organization", "/assets/img/nav3d/companies.svg",
+            "Set up and manage the companies (and their zones/areas) that everything else in the portal belongs to.",
+            new[] { "Open Companies → All Companies to browse existing records.", "Use Add Company to register a new company with bank, GST and contact details.", "Employees and assets are always linked to a company." }),
+
+        new("g-employees", "Employees", "HR Management", "/assets/img/nav3d/employees.svg",
+            "The people module — a full employee directory, new-hire creation, and candidate onboarding.",
+            new[] { "Employee Directory lists all staff with search and filters.", "Add Employee captures personal, job, bank and document details.", "Onboarding sends and tracks joining forms for new candidates." }),
+
+        new("g-documents", "Documents", "HR Management", "/assets/img/nav3d/documents.svg",
+            "Generate official HR documents — experience/relieving certificates and offer & appointment letters from templates.",
+            new[] { "Certificates: pick a template and employee to generate.", "Letters: create a draft, edit it in the document preview, then submit → approve → release.", "Released documents download as Word files." }),
+
+        new("g-attendance", "Attendance", "HR Management", "/assets/img/nav3d/attendance.svg",
+            "Geo-verified, photo-based attendance — staff punch in and out from the field, with shifts, breaks, a monthly register and payroll locks.",
+            new[] { "Employees check in / out with a live location and selfie in one tap (from web or the mobile app).", "Managers review the daily register and approve corrections (regularizations).", "Export the monthly muster to Excel and lock a period once payroll is done." }),
+
+        new("g-leave", "Leave", "HR Management", "/assets/img/nav3d/leave.svg",
+            "A complete leave system — balances with accrual and carry-forward, a colour calendar, and scope-based approvals.",
+            new[] { "Employees apply for full- or half-day leave and see their balance and history.", "Approvers act on requests routed to them under My Approvals.", "Admins configure leave types, holidays and allocate balances in Leave Settings." }),
+
+        new("g-announcements", "Announcements", "Engagement", "/assets/img/nav3d/bell.svg",
+            "A company noticeboard with role-targeted posts, broadcast email, and automated birthday & work-anniversary wishes.",
+            new[] { "Read posts meant for you on the Announcements page — unread ones are highlighted.", "HR / Admins draft, target and publish (optionally emailing the audience) from Manage.", "Wish colleagues on their birthday or work anniversary right from the celebrations panel." }),
+
+        new("g-assets", "Asset Store", "Asset Management", "/assets/img/nav3d/assets.svg",
+            "The inventory of all company assets — laptops, devices and equipment — with add and transfer actions.",
+            new[] { "All Assets shows the full inventory with status.", "Add Asset registers a new asset under an asset type.", "Asset Transfer moves an asset between employees." }),
+
+        new("g-allocations", "Allocations", "Asset Management", "/assets/img/nav3d/allocations.svg",
+            "Assign assets to employees and keep an auditable record of who has what.",
+            new[] { "All Allocations lists every asset currently issued.", "New Allocation assigns an asset to an employee and shares the form.", "Track returns and re-allocations over time." }),
+
+        new("g-reports", "Reports & Analytics", "Reports", "/assets/img/nav3d/reports.svg",
+            "Ready-made reports across employees, assets and allocations, with export.",
+            new[] { "Open Reports to choose a report type.", "Filter by company, date or status.", "Export the results for sharing or record-keeping." }),
+
+        new("g-users", "Users & Access", "Administration", "/assets/img/nav3d/users.svg",
+            "One hub to manage who can sign in and exactly what each role may see and do.",
+            new[] { "Create logins, activate/deactivate accounts and assign roles — all from the Users & Access hub.", "Roles & Permissions grants each role specific permissions, each with a data scope (own records, their team, or everyone).", "Enable Microsoft SSO per user so they can sign in without a password." }),
+
+        new("g-config", "Configuration", "Administration", "/assets/img/nav3d/config.svg",
+            "System-wide settings and master data that power the rest of the portal.",
+            new[] { "System Settings holds probation rules, email/WhatsApp and onboarding options.", "Master Data manages designations, departments, skills and asset types.", "Changes here apply everywhere those lists are used." }),
+    };
+
+    private async Task ScrollTo(string id)
+    {
+        await Task.CompletedTask;
+        Nav.NavigateTo($"/help#{id}", false);
+    }
+}

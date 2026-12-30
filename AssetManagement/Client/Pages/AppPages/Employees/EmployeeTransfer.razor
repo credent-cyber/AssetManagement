@@ -1,0 +1,462 @@
+﻿@page "/EmployeeTransfer"
+@using AssetManagement.Client.Client;
+@using AssetManagement.Client.Pages.AppPages.Employees.Component
+@using AssetManagement.Client.Shared.Popup
+@using AssetManagement.Client.Shared
+@using AssetManagement.Dto.Models
+@using AssetManagement.Dto;
+@using System.Text.Json
+@using System.Text.RegularExpressions;
+
+@inject AppClient client
+@inject HttpClient _httpClient
+@inject ILogger<EmployeeDataConfig> logger
+@inject IJSRuntime JSRuntime
+@inject NavigationManager NavigationManager
+@attribute [Authorize]
+
+<Breadcrumb Items="breadcrumbItems" />
+
+@if (loadFailed)
+{
+    <DataUnavailable Title="Employee transfer can't be opened"
+                     Message="The employee and company lists it needs couldn't be loaded — your access may not cover them. Refresh to try again, and ask an administrator if it keeps happening." />
+}
+else
+{
+<div>
+    <div class="card section-panel">
+        <div class="card-body">
+            <div class="form-group row mb-2 p-2">
+
+            <EditForm Model="model">
+                <div class="form-group row" style="padding:4px">
+                    <div class="col-md-4">
+                        <DropdownSelect @bind-Value="SourceCompanyId"
+                                        EventDropdown="OnSourceCompanyChanged"
+                                        DataSource="CompanyDropdown"
+                                        EmptyText="-- Select Company --"
+                                        Css="form-select" />
+                        <span style="color:red; padding-left: 1px">@ErrorSourceCompany</span>
+                        @if (selectedSourceCompany == null)
+                        {
+                            selectedEmployee = null; selectedTargetCompany = null; model = new();
+                            ErrorSourceCompany = string.Empty;
+                            ErrorSourceEmployee = string.Empty;
+                            ErrorTargetCompany = string.Empty;
+                        }
+                    </div>
+                    <div class="col-md-4">
+                        <DropdownSelect @bind-Value="EmployeeId"
+                                        EventDropdown="OnEmployeeChanged"
+                                        DataSource="EmployeeDropdown"
+                                        EmptyText="-- Select Employee --"
+                                        Css="form-select" />
+                        <span style="color:red; padding-left: 1px">@ErrorSourceEmployee</span>
+                        @if (selectedEmployee != null) { OnEmployeeChange(selectedEmployee); } else { model = new(); }
+                    </div>
+                    <div class="col-md-4">
+                        <DropdownSelect @bind-Value="TargetCompanyId"
+                                        EventDropdown="OnTargetCompanyChanged"
+                                        DataSource="TargetCompanyDropdown"
+                                        EmptyText="-- Select Company --"
+                                        Css="form-select" />
+                        <span style="color:red; padding-left: 1px">@ErrorTargetCompany</span>
+                    </div>
+                </div>
+
+                <div class="card form-group row mb-2 m-1 mt-2" style="">
+                    <div class="form-group row mb-2">
+                        <label class="col-form-label col-md-2 bold-font">Company Code : </label>
+                        <div class="col-md-4 mt-1">
+                            <span class="text-info">@model.CompanyCode</span>
+                        </div>
+
+                        <label class="col-form-label col-md-2 bold-font">Employee Id : </label>
+                        <div class="col-md-4 mt-1">
+                            <span class="text-info">@model.EmployeeId</span>
+                        </div>
+                    </div>
+                    <div class="form-group row mb-2">
+
+                        <label class="col-form-label col-md-2 bold-font">Name : </label>
+                        <div class="col-md-4 mt-1">
+                            <span class="text-info">@model.EmployeeName</span>
+                        </div>
+
+                        <label class="col-form-label col-md-2 bold-font">Status : </label>
+                        <div class="col-md-4 mt-1">
+                            @if (model.Id > 0)
+                            {
+                                <span class="text-info">@model.Status</span>
+                            }
+                        </div>
+                    </div>
+                    <div class="form-group row mb-2">
+                        <label class="col-form-label col-md-2 bold-font">Email Id : </label>
+                        <div class="col-md-4 mt-1">
+                            <span class="text-info">@model.EmailId</span>
+                        </div>
+
+                        <label class="col-form-label col-md-2 bold-font">MobileNumber : </label>
+                        <div class="col-md-4 mt-1">
+                            <span class="text-info">@model.MobileNumber</span>
+                        </div>
+                    </div>
+
+                    <div class="form-group row mb-2">
+                        <label class="col-form-label col-md-2 bold-font">ReportingTo : </label>
+                        <div class="col-md-4 mt-1">
+                            <span class="text-info">@model.ReportingTo</span>
+                        </div>
+
+                        <label class="col-form-label col-md-2 bold-font">Designation : </label>
+                        <div class="col-md-4 mt-1">
+                            <span class="text-info">@model.Designation</span>
+                        </div>
+                    </div>
+                    <div class="form-group row mb-2">
+                        <label class="col-form-label col-md-2 bold-font">Category : </label>
+                        <div class="col-md-4 mt-1">
+                            <span class="text-info">@model.EmployeeCategory</span>
+                        </div>
+                    </div>
+                    <div style="text-align:center;" class="mt-4 fixed-div">
+                        <button type="button" @onclick="Back" class="btn btn-secondary col-md-2 mr-1"><i class="fa fa-arrow-left" aria-hidden="true"></i> Back</button>
+                        <button type="button" @onclick="Validate" class="btn btn-primary col-md-2 mr-1">Transfer <i class="fa fa-arrow-right" aria-hidden="true"></i></button>
+                    </div>
+                </div>
+            </EditForm>
+
+
+            <SimpleDailog Title="@Message" Show="@show" OnCloseDialog="ResetForm">
+                @if (show)
+                {
+                    @if (!TaskCompleted && !process)
+                    {
+                        <div class="form-group mb-2">
+                            <label for="email" class="bold-font required-field">New EmployeeID:</label>
+                            <input type="text" class="form-control" @bind-value="NewEmployeeID">
+                            <span style="color:red">@NewEmployeeIDErrorMessage</span>
+                        </div>
+                        <div class="form-group mb-2">
+                            <label for="email" class="bold-font required-field">New Email of Employee:</label>
+                            <input type="email" class="form-control" id="email" @bind-value="NewEmailOfEmployee">
+                            <span style="color:red">@ErrorMessage</span>
+                        </div>
+                        <div class="form-group mb-2">
+                            <label for="TransferDate" class="bold-font required-field">Transfer Date:</label>
+                            <input type="date" class="form-control" id="TransferDate" @bind-value="TransferDate">
+                            <span style="color:red">@TransferDateValidation</span>
+                        </div>
+                        <div style="text-align:center;" class="mt-4">
+                         @*   <button type="button" @onclick="Back" class="btn btn-secondary col-md-2 mr-1"><i class="fa fa-arrow-left" aria-hidden="true"></i> Back</button>*@
+                            <button type="button" @onclick="OnValidSubmit" class="btn btn-primary col-md-6">Go <i class="fa fa-arrow-right" aria-hidden="true"></i></button>
+                        </div>
+                    }                   
+                    else if (TaskCompleted && process)
+                    {
+                        <div style="text-align:center;">
+                            @MessageBody
+                        </div>
+                        <br />
+                        <div style="text-align:center;" class="mt-4">
+                            <button type="button" @onclick="ResetForm" class="btn btn-outline-secondary col-md-6">Close</button>
+                        </div>
+                    }
+                    else
+                    {
+                        <div style="text-align:center">
+                            <div class="lds-ellipsis"><div></div><div></div><div></div><div></div></div>
+                        </div>
+                    }
+                }
+            </SimpleDailog>
+
+        </div>
+    </div>
+</div>
+</div>
+}
+
+
+@code {
+    private bool show = false;
+    private bool unallocate = false;
+    bool process = false;
+    bool TaskCompleted = false;
+
+    string Message = "Process";
+    string MessageBody = "Thank you!";
+    string ErrorMessage = string.Empty;
+    string ReturnDateValidation = string.Empty;
+    string TransferDateValidation = string.Empty;
+
+    string NewEmployeeID = string.Empty;
+    string NewEmailOfEmployee = string.Empty;
+    DateTime TransferDate = DateTime.Now;
+    string ErrorSourceCompany = string.Empty;
+    string ErrorSourceEmployee = string.Empty;
+    string ErrorTargetCompany = string.Empty;
+    string NewEmployeeIDErrorMessage = string.Empty;
+
+    private int SourceCompanyId;
+    private int EmployeeId;
+    private int TargetCompanyId;
+
+    List<Company> company = new();
+    List<Employee> employee = new();
+    Employee model = new();
+    EmployeeTransferModel employeeTransfer = new();
+    private List<ClientBreadcrumbItem> breadcrumbItems = new();
+    string Title = "Employee Transfer";
+
+    // Set when the dropdown sources could not be fetched, so the page says so rather than throwing
+    // out of OnInitializedAsync into blazor-error-ui and taking the app down with it.
+    private bool loadFailed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        breadcrumbItems = new()
+        {
+            new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+            new ClientBreadcrumbItem { Text = Title, IsActive = true }
+        };
+        var BaseUri = NavigationManager.BaseUri;
+        try
+        {
+            employee = new List<Employee>(await client.GetAllEmployee());
+            company = new List<Company>(await client.GetAllCompany());
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "The employee transfer page's reference data could not be loaded.");
+            loadFailed = true;
+        }
+    }
+
+    public void Validate()
+    {
+        ErrorSourceCompany = string.Empty;
+        ErrorSourceEmployee = string.Empty;
+        ErrorTargetCompany = string.Empty;
+        if (selectedSourceCompany == null)
+        {
+            ErrorSourceCompany = "This Field is required";
+            return;
+        }
+        if (selectedEmployee == null)
+        {
+            ErrorSourceEmployee = "This Field is required";
+            return;
+        }
+        if (selectedTargetCompany == null)
+        {
+            ErrorTargetCompany = "This Field is required";
+            return;
+        }
+
+        NewEmployeeID = SuggestEmployeeId(selectedTargetCompany);
+        NewEmailOfEmployee = model.EmailId;
+        show = true;
+    }
+
+    protected async Task OnValidSubmit()
+    {
+        process = false;
+        Message = "Process";
+        MessageBody = "Thank you!";
+        TransferDateValidation = string.Empty;
+        NewEmployeeIDErrorMessage = string.Empty;
+        ErrorMessage = string.Empty;
+        show = true;
+        TaskCompleted = false;
+
+        try
+        {
+           
+            if (NewEmailOfEmployee == "")
+            {
+                ErrorMessage = "New Email is required!";
+                return;
+            }           
+            else
+            {
+                var targetCompanyEmails = employee.Where(o => o.CompanyCode == selectedTargetCompany?.CompanyCode).Select(o => o.EmailId).ToList();
+                if (targetCompanyEmails.Contains(NewEmailOfEmployee))
+                {
+                    ErrorMessage = "This Email already Exist!";
+                    return;         
+                }
+            }
+            if (NewEmployeeID == "")
+            {
+                NewEmployeeIDErrorMessage = "New EmployeeID is required!";
+                return;
+            }
+            if (!Regex.IsMatch(NewEmailOfEmployee, ImportEmployeeConfig.EmailRegex))
+            {
+                ErrorMessage = "Invalid EmailID!";
+                return;
+            }
+            if (TransferDate == DateTime.MinValue)
+            {
+                TransferDateValidation = "Invalid Transfer Date!";
+                return;
+            }
+            if (TransferDate < model.DateOfJoin)
+            {
+                TransferDateValidation = "Transfer Date greate then Joininig Date!";
+                return;
+            }
+
+            process = true;
+            employeeTransfer.Id = selectedEmployee.Id;
+            employeeTransfer.NewEmail = NewEmailOfEmployee;
+            employeeTransfer.NewEmployeeId = NewEmployeeID;
+            employeeTransfer.SourceCompanyCode = selectedSourceCompany.CompanyCode;
+            employeeTransfer.TargetCompanyCode = selectedTargetCompany.CompanyCode;
+            employeeTransfer.TargetCompanyId = selectedTargetCompany.Id;
+            employeeTransfer.TransferDate = TransferDate;
+
+            var responce = await client.EmployeeTransfer(employeeTransfer);
+            MessageBody = string.IsNullOrWhiteSpace(responce.Message)
+                ? (responce.IsSuccess ? "Employee transferred." : "The transfer could not be completed.")
+                : responce.Message;
+            Message = responce.IsSuccess ? "Completed" : "Transfer failed";
+            TaskCompleted = true;
+
+            if (responce.IsSuccess)
+            {
+                // The list this page suggests IDs from and validates emails against was loaded when
+                // it opened. Without this a second transfer in the same sitting works off a picture
+                // of the data taken before the first one.
+                try { employee = new List<Employee>(await client.GetAllEmployee()); }
+                catch (Exception ex) { logger.LogWarning(ex, "The employee list could not be refreshed after a transfer."); }
+            }
+
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            // Swallowed, this left the dialog spinning with no explanation and no way back.
+            logger.LogError(ex, "Transferring employee {EmployeeId} failed.", selectedEmployee?.Id);
+            Message = "Transfer failed";
+            MessageBody = "Something went wrong and the transfer was not completed. Please try again.";
+            TaskCompleted = true;
+            StateHasChanged();
+        }
+    }
+
+    private async void ResetForm()
+    {
+        show = false;
+        TaskCompleted = false;
+        process = false;
+        if (Message.Contains("Completed"))
+        {
+            model = new();
+        }
+
+        selectedEmployee = null;
+        selectedSourceCompany = null;
+        selectedTargetCompany = null;
+    }
+
+    private Employee? selectedEmployee { get; set; }
+    private Task OnEmployeeChanged(string val)
+    {
+        if (int.TryParse(val, out var id))
+        {
+            EmployeeId = id;
+            selectedEmployee = employee.FirstOrDefault(e => e.Id == id);
+            if (selectedEmployee != null)
+                OnEmployeeChange(selectedEmployee);
+            else
+                model = new();
+        }
+        return Task.CompletedTask;
+    }
+
+    private void OnEmployeeChange(Employee employee)
+    {
+        model = employee;
+    }
+
+    private Company? selectedSourceCompany { get; set; }
+    private Task OnSourceCompanyChanged(string val)
+    {
+        if (int.TryParse(val, out var id))
+        {
+            SourceCompanyId = id;
+            selectedSourceCompany = company.FirstOrDefault(c => c.Id == id);
+            selectedEmployee = null;
+            selectedTargetCompany = null;
+            model = new();
+            ErrorSourceCompany = ErrorSourceEmployee = ErrorTargetCompany = string.Empty;
+        }
+        return Task.CompletedTask;
+    }
+
+    private Company? selectedTargetCompany { get; set; }
+    private Task OnTargetCompanyChanged(string val)
+    {
+        if (int.TryParse(val, out var id))
+        {
+            TargetCompanyId = id;
+            selectedTargetCompany = company.FirstOrDefault(c => c.Id == id);
+        }
+        return Task.CompletedTask;
+    }
+
+    private List<KeyValuePair<string, string>> CompanyDropdown =>
+        company.Select(c => new KeyValuePair<string, string>(c.Id.ToString(), $"{c.Name} ({c.CompanyCode})")).ToList();
+
+    private List<KeyValuePair<string, string>> EmployeeDropdown =>
+        selectedSourceCompany == null ? new() :
+        employee.Where(o => o.CompanyCode == selectedSourceCompany.CompanyCode && o.Status != EmployeeStatus.Resigned)
+                .Select(e => new KeyValuePair<string, string>(e.Id.ToString(), $"{e.EmployeeName} - {e.CompanyCode} (EmpID - {e.EmployeeId})"))
+                .ToList();
+
+    private List<KeyValuePair<string, string>> TargetCompanyDropdown =>
+        selectedSourceCompany == null ? CompanyDropdown :
+        company.Where(c => c.CompanyCode != selectedSourceCompany.CompanyCode)
+               .Select(c => new KeyValuePair<string, string>(c.Id.ToString(), $"{c.Name} ({c.CompanyCode})"))
+               .ToList();
+
+    /// <summary>
+    /// The next Employee ID for <paramref name="target"/>, in the same shape the rest of the
+    /// application uses: the company's configured prefix followed by a four-digit number.
+    ///
+    /// This is only a suggestion. The employee list it counts from was loaded when the page opened
+    /// and is scoped to what the signed-in user may see, so it can propose an ID somebody else
+    /// already has; the server checks against live data and assigns a free one when it does. It is
+    /// still worth getting the shape right — an ID the server keeps is the one that ends up on the
+    /// record, and CTS013 alongside CTS0014 reads as a data-entry mistake for years afterwards.
+    /// </summary>
+    private string SuggestEmployeeId(Company target)
+    {
+        var prefix = string.IsNullOrWhiteSpace(target.EmployeeIdPrefix)
+            ? target.CompanyCode ?? string.Empty
+            : target.EmployeeIdPrefix;
+
+        var highest = employee
+            .Where(o => !string.IsNullOrWhiteSpace(o.EmployeeId)
+                        && o.EmployeeId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                        && !o.EmployeeId.Contains("CONS", StringComparison.OrdinalIgnoreCase))
+            .Select(o =>
+            {
+                var match = Regex.Match(o.EmployeeId, @"(\d+)$");
+                return match.Success && int.TryParse(match.Value, out var number) ? number : 0;
+            })
+            .DefaultIfEmpty(0)
+            .Max();
+
+        return $"{prefix}{highest + 1:D4}";
+    }
+
+    public void Back()
+    {
+        NavigationManager.NavigateTo("/employees");
+    }
+}

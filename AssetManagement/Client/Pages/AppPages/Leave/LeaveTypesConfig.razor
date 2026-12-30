@@ -1,0 +1,233 @@
+@using AssetManagement.Client.Modules.Leave
+@using AssetManagement.Dto.Modules.Leave
+@inject LeaveClient Client
+@inject ILogger<LeaveTypesConfig> Logger
+
+@* Panel (hosted inside the Leave Settings hub). *@
+<div class="lt">
+    <div class="lt-bar">
+        <span class="lt-barsub">The kinds of leave, their yearly quota, how it accrues, and carry-forward.</span>
+        <button class="btn btn-primary btn-sm lt-add" @onclick="StartNew"><i class="bi bi-plus-lg"></i> New category</button>
+    </div>
+
+    @if (error is not null)
+    {
+        <div class="lt-note err"><i class="bi bi-exclamation-triangle"></i><span>@error</span><button @onclick="() => error = null"><i class="bi bi-x"></i></button></div>
+    }
+    @if (saved)
+    {
+        <div class="lt-note ok"><i class="bi bi-check-circle-fill"></i><span>Saved.</span><button @onclick="() => saved = false"><i class="bi bi-x"></i></button></div>
+    }
+
+    @if (loading)
+    {
+        <div class="loader-container mt-4"><div class="loader-progress"></div></div>
+    }
+    else
+    {
+        <div class="lt-grid">
+            <!-- List -->
+            <div class="in-card">
+                <div class="in-head"><i class="bi bi-list-ul"></i><h5>Categories</h5></div>
+                <div class="in-body">
+                    @if (types.Count == 0)
+                    {
+                        <div class="lt-empty">No leave categories yet. Add your first one.</div>
+                    }
+                    else
+                    {
+                        <div class="lt-list">
+                            @foreach (var t in types)
+                            {
+                                <button class="lt-row @(editing?.Id == t.Id ? "sel" : "") @(t.IsActive ? "" : "off")" @onclick="() => Edit(t)">
+                                    <span class="lt-dot" style="background:@t.ColorHex"></span>
+                                    <span class="lt-name">@DisplayName(t) <span class="lt-code">@t.Code</span></span>
+                                    <span class="lt-meta">
+                                        @t.DefaultAnnualDays.ToString("0.#")/yr ·
+                                        @(t.AccrualMethod == AccrualMethod.Monthly ? "monthly" : "upfront")
+                                        @(t.AllowCarryForward ? " · CF" : "")
+                                    </span>
+                                    @if (!t.IsActive)
+                                    {
+                                        <span class="lt-inactive">inactive</span>
+                                    }
+                                </button>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <!-- Editor -->
+            @if (editing is not null)
+            {
+                <div class="in-card">
+                    <div class="in-head"><i class="bi bi-pencil-square"></i><h5>@(editing.Id == 0 ? "New category" : "Edit category")</h5></div>
+                    <div class="in-body lt-form">
+                        <div class="lt-field lt-2">
+                            <label>Name</label>
+                            <input class="form-control form-control-sm" @bind="editing.Name" placeholder="e.g. Casual Leave" />
+                        </div>
+                        <div class="lt-field">
+                            <label>Code</label>
+                            <input class="form-control form-control-sm" @bind="editing.Code" placeholder="CL" maxlength="12" />
+                        </div>
+                        <div class="lt-field">
+                            <label>Colour</label>
+                            <input type="color" class="form-control form-control-sm lt-color" @bind="editing.ColorHex" />
+                        </div>
+                        <div class="lt-field">
+                            <label>Days / year</label>
+                            <input type="number" step="0.5" min="0" class="form-control form-control-sm" @bind="editing.DefaultAnnualDays" />
+                        </div>
+                        <div class="lt-field">
+                            <label>Accrual</label>
+                            <select class="form-select form-select-sm" @bind="editing.AccrualMethod">
+                                <option value="@AccrualMethod.Upfront">All upfront</option>
+                                <option value="@AccrualMethod.Monthly">Monthly (1/12)</option>
+                            </select>
+                        </div>
+                        <div class="lt-field">
+                            <label>Sort order</label>
+                            <input type="number" class="form-control form-control-sm" @bind="editing.SortOrder" />
+                        </div>
+
+                        <div class="lt-checks">
+                            <label class="lt-check"><input type="checkbox" @bind="editing.IsPaid" /> Paid</label>
+                            <label class="lt-check"><input type="checkbox" @bind="editing.AllowsHalfDay" /> Allow half-day</label>
+                            <label class="lt-check"><input type="checkbox" @bind="editing.IsActive" /> Active</label>
+                            <label class="lt-check"><input type="checkbox" @bind="editing.AllowCarryForward" /> Carry forward unused</label>
+                        </div>
+
+                        @if (editing.AllowCarryForward)
+                        {
+                            <div class="lt-field lt-2">
+                                <label>Max days to carry forward <span class="lt-hint">(0 = no cap)</span></label>
+                                <input type="number" step="0.5" min="0" class="form-control form-control-sm" @bind="editing.MaxCarryForwardDays" />
+                            </div>
+                        }
+
+                        <div class="lt-actions">
+                            <button class="btn btn-primary btn-sm" @onclick="Save" disabled="@saving">
+                                <i class="bi bi-check2"></i> @(saving ? "Saving…" : "Save")
+                            </button>
+                            <button class="btn btn-outline-secondary btn-sm" @onclick="() => editing = null" disabled="@saving">Cancel</button>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+<style>
+    .lt { padding: 0; }
+    .lt-bar { display:flex; align-items:center; gap:12px; margin-bottom:14px; }
+    .lt-barsub { font-size:12.5px; color:var(--color-text-subtle); }
+    .lt-add { margin-left:auto; white-space:nowrap; }
+
+    .lt-note { display:flex; align-items:center; gap:9px; border-radius:var(--radius-lg); padding:10px 14px; margin-bottom:12px; font-size:13px; }
+    .lt-note.err { background:var(--color-danger-soft); color:#b91c1c; border:1px solid #fecaca; }
+    .lt-note.ok { background:var(--color-success-soft, #dcfce7); color:#15803d; border:1px solid #bbf7d0; }
+    .lt-note button { margin-left:auto; border:none; background:transparent; color:inherit; cursor:pointer; }
+
+    .lt-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; align-items:start; }
+    @@media (max-width: 900px) { .lt-grid { grid-template-columns:1fr; } }
+
+    .in-card { background:var(--color-surface); border:1px solid var(--color-border); border-radius:14px; box-shadow:var(--shadow-xs); overflow:hidden; }
+    .in-head { display:flex; align-items:center; gap:9px; padding:12px 16px; border-bottom:1px solid var(--color-border); }
+    .in-head i { color:var(--color-primary); font-size:15px; }
+    .in-head h5 { margin:0; font-size:14px; font-weight:700; color:var(--color-text); }
+    .in-body { padding:14px 16px; }
+
+    .lt-empty { color:var(--color-text-subtle); font-size:13px; padding:12px 2px; text-align:center; }
+    .lt-list { display:flex; flex-direction:column; gap:2px; }
+    .lt-row { display:flex; align-items:center; gap:10px; padding:10px 10px; border:1px solid transparent; border-radius:10px;
+        background:transparent; cursor:pointer; text-align:left; width:100%; transition:background .12s, border-color .12s; }
+    .lt-row:hover { background:var(--color-surface-alt); }
+    .lt-row.sel { border-color:var(--color-primary); background:var(--color-primary-soft); }
+    .lt-row.off { opacity:.55; }
+    .lt-dot { width:12px; height:12px; border-radius:50%; flex-shrink:0; }
+    .lt-name { font-size:13.5px; font-weight:600; color:var(--color-text); }
+    .lt-code { font-size:11px; color:var(--color-text-subtle); font-weight:700; margin-left:5px; }
+    .lt-meta { margin-left:auto; font-size:11.5px; color:var(--color-text-subtle); font-variant-numeric:tabular-nums; }
+    .lt-inactive { font-size:10.5px; color:var(--color-text-subtle); border:1px solid var(--color-border-strong); border-radius:99px; padding:1px 7px; }
+
+    .lt-form { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+    .lt-field { display:flex; flex-direction:column; gap:5px; }
+    .lt-field.lt-2 { grid-column:1 / -1; }
+    .lt-field label { font-size:11.5px; font-weight:600; color:var(--color-text-muted); }
+    .lt-hint { font-weight:400; color:var(--color-text-subtle); }
+    .lt-color { padding:2px; height:32px; }
+    .lt-checks { grid-column:1 / -1; display:flex; flex-wrap:wrap; gap:14px; padding:4px 0; }
+    .lt-check { display:flex; align-items:center; gap:6px; font-size:12.5px; color:var(--color-text); margin:0; cursor:pointer; }
+    .lt-actions { grid-column:1 / -1; display:flex; gap:8px; margin-top:6px; }
+</style>
+
+@code {
+    private bool loading = true;
+    private bool saving;
+    private bool saved;
+    private string? error;
+
+    private List<LeaveType> types = new();
+    private LeaveType? editing;
+
+    protected override async Task OnInitializedAsync() => await Load();
+
+    private async Task Load()
+    {
+        loading = true;
+        try { types = await Client.AllTypesAsync(); }
+        catch (Exception ex) { Logger.LogError(ex, "Load leave types"); error = "Could not load leave categories."; }
+        loading = false;
+    }
+
+    private void StartNew()
+    {
+        saved = false;
+        editing = new LeaveType
+        {
+            ColorHex = "#4f46e5",
+            IsPaid = true,
+            AllowsHalfDay = true,
+            IsActive = true,
+            AccrualMethod = AccrualMethod.Upfront,
+            SortOrder = types.Count
+        };
+    }
+
+    private void Edit(LeaveType t)
+    {
+        saved = false;
+        // Copy so a cancelled edit doesn't mutate the list.
+        editing = new LeaveType
+        {
+            Id = t.Id, Name = t.Name, Code = t.Code, ColorHex = t.ColorHex, IsPaid = t.IsPaid,
+            AllowsHalfDay = t.AllowsHalfDay, DefaultAnnualDays = t.DefaultAnnualDays,
+            AccrualMethod = t.AccrualMethod, AllowCarryForward = t.AllowCarryForward,
+            MaxCarryForwardDays = t.MaxCarryForwardDays, IsActive = t.IsActive, SortOrder = t.SortOrder
+        };
+    }
+
+    private async Task Save()
+    {
+        error = null;
+        if (editing is null) return;
+        if (string.IsNullOrWhiteSpace(editing.Name)) { error = "Give the category a name."; return; }
+
+        saving = true;
+        var failure = await Client.SaveTypeAsync(editing);
+        saving = false;
+
+        if (failure is not null) { error = failure; return; }
+        saved = true;
+        editing = null;
+        await Load();
+    }
+
+    private static string DisplayName(LeaveType t) =>
+        (t.Name.Equals("Earned Leave", StringComparison.OrdinalIgnoreCase) || t.Name.Equals("Earned", StringComparison.OrdinalIgnoreCase))
+            ? "Paid Leave"
+            : t.Name;
+}

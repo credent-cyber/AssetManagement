@@ -1,0 +1,49 @@
+@using AssetManagement.Dto.Models
+@inherits RowDialogBase<Allocation>
+
+@* An allocation's details (was AllocationViewButton). *@
+<PageDialog Title="Allocation Details" Show="@show" OnCloseDialog="CloseAsync">
+    @if (show)
+    {
+        <div class="detail-view">
+            <div class="detail-profile-header mb-3">
+                <div class="detail-avatar" style="background:var(--color-success-soft);color:var(--color-success);"><i class="bi bi-ui-checks-grid"></i></div>
+                <div>
+                    <h5 class="m-0 fw-bold">@Item.AssetType — @(string.IsNullOrEmpty(Item.AssetModel) ? Item.AssetId.ToString() : Item.AssetModel)</h5>
+                    <div class="text-muted small">@Item.CompanyCode · @Item.AllocationType allocation</div>
+                </div>
+            </div>
+
+            <div class="detail-section">
+                <div class="detail-section-title"><i class="bi bi-laptop me-1"></i>Asset</div>
+                <div class="row g-1">
+                    <div class="col-md-4"><span class="detail-label">Asset Type</span><span class="detail-value">@Item.AssetType</span></div>
+                    <div class="col-md-4"><span class="detail-label">Asset</span><span class="detail-value">@(string.IsNullOrEmpty(Item.AssetModel) ? Item.AssetId.ToString() : Item.AssetModel)</span></div>
+                    <div class="col-md-4"><span class="detail-label">Inter-Company</span><span class="detail-value">@(Item.Checkbox ? "Yes" : "No")</span></div>
+                </div>
+            </div>
+
+            <div class="detail-section">
+                <div class="detail-section-title"><i class="bi bi-person me-1"></i>Employee</div>
+                <div class="row g-1">
+                    <div class="col-md-6"><span class="detail-label">Name</span><span class="detail-value">@Item.EmployeeName</span></div>
+                    <div class="col-md-6"><span class="detail-label">Employee ID</span><span class="detail-value">@Item.EmployeeId</span></div>
+                </div>
+            </div>
+
+            <div class="detail-section">
+                <div class="detail-section-title"><i class="bi bi-calendar-event me-1"></i>Dates</div>
+                <div class="row g-1">
+                    <div class="col-md-4"><span class="detail-label">Allocated On</span><span class="detail-value">@Item.IssueDate.ToDisplayDate()</span></div>
+                    <div class="col-md-4"><span class="detail-label">Allocated Till</span><span class="detail-value">@(Item.IssueTill.HasValue ? Item.IssueTill.Value.ToDisplayDate() : "")</span></div>
+                    <div class="col-md-4"><span class="detail-label">Return Date</span><span class="detail-value">@(Item.ReturnDate.HasValue ? Item.ReturnDate.Value.ToDisplayDate() : "")</span></div>
+                </div>
+            </div>
+
+            <div class="detail-section">
+                <div class="detail-section-title"><i class="bi bi-chat-text me-1"></i>Response</div>
+                <div class="detail-value">@Item.Responce</div>
+            </div>
+        </div>
+    }
+</PageDialog>

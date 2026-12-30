@@ -1,0 +1,157 @@
+@page "/register"
+@layout LoginLayout
+@inject NavigationManager navigationManager
+@inject IdentityAuthenticationStateProvider authStateProvider
+@using AssetManagement.Dto.Auth
+@using AssetManagement.Dto.Enum
+
+<PageTitle>Create account</PageTitle>
+
+@if (userCount == 0)
+{
+    <div class="auth-card auth-card-wide">
+        <div class="auth-brand">
+            <CredentLogo Size="46" ShowSubtitle="false" ContainerStyle="justify-content:center;" />
+            <h1 class="auth-title">Create your account</h1>
+            <p class="auth-subtitle">First-time setup — register the administrator account</p>
+        </div>
+
+        <EditForm class="auth-form" OnValidSubmit="OnSubmit" Model="registerParameters">
+            <DataAnnotationsValidator />
+
+            @if (!string.IsNullOrWhiteSpace(error))
+            {
+                <div class="auth-alert auth-alert-danger" role="alert">
+                    <i class="bi bi-exclamation-circle me-1"></i>@error
+                </div>
+            }
+
+            <div class="row g-3">
+                <div class="col-12 col-md-4">
+                    <label class="form-label">Username</label>
+                    <div class="input-group">
+                        <span class="input-group-text"><i class="bi bi-person"></i></span>
+                        <input type="text" class="form-control" placeholder="Username" @bind="registerParameters.UserName" />
+                    </div>
+                    <ValidationMessage For="@(() => registerParameters.UserName)" />
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label">Email address</label>
+                    <div class="input-group">
+                        <span class="input-group-text"><i class="bi bi-envelope"></i></span>
+                        <input type="email" class="form-control" placeholder="you@company.com" @bind="registerParameters.Email" />
+                    </div>
+                    <ValidationMessage For="@(() => registerParameters.Email)" />
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label">Mobile number</label>
+                    <div class="input-group">
+                        <span class="input-group-text"><i class="bi bi-phone"></i></span>
+                        <input type="text" class="form-control" placeholder="10-digit mobile" @bind="registerParameters.MobileNo" />
+                    </div>
+                    <ValidationMessage For="@(() => registerParameters.MobileNo)" />
+                </div>
+
+                <div class="col-12 col-md-4">
+                    <label class="form-label">Password</label>
+                    <div class="input-group">
+                        <span class="input-group-text"><i class="bi bi-lock"></i></span>
+                        <input type="@(_showPw ? "text" : "password")" class="form-control" placeholder="Password" @bind="registerParameters.Password" />
+                        <span class="input-group-text password-toggle" @onclick="() => _showPw = !_showPw">
+                            <i class="bi @(_showPw ? "bi-eye-slash" : "bi-eye")"></i>
+                        </span>
+                    </div>
+                    <ValidationMessage For="@(() => registerParameters.Password)" />
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label">Confirm password</label>
+                    <div class="input-group">
+                        <span class="input-group-text"><i class="bi bi-shield-check"></i></span>
+                        <input type="@(_showConfirm ? "text" : "password")" class="form-control" placeholder="Re-enter password" @bind="registerParameters.PasswordConfirm" />
+                        <span class="input-group-text password-toggle" @onclick="() => _showConfirm = !_showConfirm">
+                            <i class="bi @(_showConfirm ? "bi-eye-slash" : "bi-eye")"></i>
+                        </span>
+                    </div>
+                    <ValidationMessage For="@(() => registerParameters.PasswordConfirm)" />
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label">Gender</label>
+                    <select class="form-select" @bind="registerParameters.Gender">
+                        @foreach (GenderEnum gender in Enum.GetValues(typeof(GenderEnum)))
+                        {
+                            <option value="@gender">@gender.ToString()</option>
+                        }
+                    </select>
+                    <ValidationMessage For="@(() => registerParameters.Gender)" />
+                </div>
+
+                <div class="col-12 col-md-4">
+                    <label class="form-label">Date of birth</label>
+                    <div class="input-group">
+                        <span class="input-group-text"><i class="bi bi-calendar-event"></i></span>
+                        <input type="date" class="form-control" @bind="registerParameters.Dob" />
+                    </div>
+                    <ValidationMessage For="@(() => registerParameters.Dob)" />
+                </div>
+                <div class="col-12 col-md-8">
+                    <label class="form-label">Address</label>
+                    <div class="input-group">
+                        <span class="input-group-text"><i class="bi bi-geo-alt"></i></span>
+                        <input type="text" class="form-control" placeholder="Street, city, state" @bind="registerParameters.Address" />
+                    </div>
+                    <ValidationMessage For="@(() => registerParameters.Address)" />
+                </div>
+            </div>
+
+            <button type="submit" class="auth-btn-primary mt-3">
+                <i class="bi bi-person-plus"></i>
+                <span>Create account</span>
+            </button>
+        </EditForm>
+
+        <div class="auth-divider">or</div>
+        <div class="auth-links">
+            Already have an account? <a href="login">Sign in</a>
+        </div>
+    </div>
+}
+else
+{
+    <div class="auth-card">
+        <div class="auth-brand">
+            <CredentLogo Size="46" ShowSubtitle="false" ContainerStyle="justify-content:center;" />
+            <h1 class="auth-title">Registration closed</h1>
+            <p class="auth-subtitle">New accounts must be created by an administrator</p>
+        </div>
+        <div class="auth-links mt-2">
+            <a href="login">Back to sign in</a>
+        </div>
+    </div>
+}
+
+@code {
+    RegisterParameters registerParameters { get; set; } = new RegisterParameters();
+    string error { get; set; }
+    int userCount = 1;
+    private bool _showPw;
+    private bool _showConfirm;
+
+    async Task OnSubmit()
+    {
+        error = null;
+        try
+        {
+            await authStateProvider.Register(registerParameters);
+            navigationManager.NavigateTo("");
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        userCount = await authStateProvider.GetUserCount();
+    }
+}

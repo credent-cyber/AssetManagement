@@ -1,0 +1,622 @@
+@page "/settings"
+@using AssetManagement.Client.Client
+@using AssetManagement.Client.Shared
+@using AssetManagement.Dto.Models
+@inject AppClient client
+@inject IJSRuntime JSRuntime
+@inject HttpClient Http
+@attribute [Authorize]
+
+<PageTitle>Asset | Settings</PageTitle>
+
+<Breadcrumb Items="breadcrumbItems" />
+
+<style>
+    .wa-master { display:flex; align-items:center; justify-content:space-between; gap:16px; background:var(--color-surface-alt); border:1px solid var(--color-border); border-radius:12px; padding:14px 16px; margin-bottom:20px; }
+    .wa-master-t { font-weight:700; color:var(--color-text); font-size:14px; }
+    .wa-master-s { font-size:12px; color:var(--color-text-muted); margin-top:2px; }
+    .wa-switch { position:relative; display:inline-block; width:48px; height:27px; flex-shrink:0; }
+    .wa-switch input { opacity:0; width:0; height:0; }
+    .wa-slider { position:absolute; inset:0; background:var(--color-border); border-radius:99px; transition:.2s; cursor:pointer; }
+    .wa-slider::before { content:""; position:absolute; height:21px; width:21px; left:3px; top:3px; background:#fff; border-radius:50%; transition:.2s; box-shadow:0 1px 3px rgba(0,0,0,.35); }
+    .wa-switch input:checked + .wa-slider { background:#25D366; }
+    .wa-switch input:checked + .wa-slider::before { transform:translateX(21px); }
+    .wa-field { margin-bottom:18px; max-width:900px; }
+    .wa-field > label { display:block; font-weight:700; font-size:13px; color:var(--color-text); margin-bottom:6px; }
+    .wa-hint { font-size:12px; color:var(--color-text-subtle); margin-top:6px; }
+    .wa-hint.ok { color:var(--color-success); } .wa-hint.err { color:var(--color-danger); }
+    .wa-session-row { display:flex; gap:10px; align-items:stretch; }
+    .wa-session-row .form-select { flex:1; }
+    .wa-session-row .btn { white-space:nowrap; display:inline-flex; align-items:center; gap:6px; }
+</style>
+
+<div class="d-flex align-items-center gap-2 mb-3">
+    <h5 class="m-0 fw-semibold">App Settings</h5>
+    <small class="text-muted">Configure system-wide parameters</small>
+</div>
+
+@if (isLoading)
+{
+    <div class="loader-container" style="min-height: 200px;">
+        <div class="loader-progress"></div>
+    </div>
+}
+else
+{
+    <div class="form-section">
+        <div class="form-section-head">
+            <i class="bi bi-gear"></i> Employee Auto-Promotion
+            <span class="form-section-sub">probation → permanent</span>
+        </div>
+        <div class="form-section-body">
+            <div class="row g-2 align-items-end">
+                <div class="col-md-4">
+                    <label class="form-label">Auto-promote probation to permanent after</label>
+                    <div class="input-group">
+                        <input type="number" class="form-control" min="1" max="24"
+                               @bind="probationMonths" />
+                        <span class="input-group-text">month(s)</span>
+                    </div>
+                    <div class="text-muted small mt-1">
+                        Employees with <strong>Probation</strong> status whose join date exceeds this
+                        threshold will be auto-promoted to <strong>Permanent</strong> by the daily background job.
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <button type="button" class="btn btn-primary w-100" @onclick="SaveProbationMonths" disabled="@(_busyKey is not null || isSaving)">
+                        @if (_busyKey == "probation")
+                        {
+                            <span class="btn-dots"><span></span><span></span><span></span></span>
+                        }
+                        else
+                        {
+                            <i class="bi bi-check2"></i> <text>Save</text>
+                        }
+                    </button>
+                </div>
+            </div>
+            @if (!string.IsNullOrEmpty(saveMessage))
+            {
+                <div class="mt-2 small @(saveSuccess ? "text-success" : "text-danger")">
+                    <i class="bi @(saveSuccess ? "bi-check-circle-fill" : "bi-exclamation-circle")"></i> @saveMessage
+                </div>
+            }
+        </div>
+    </div>
+
+    <!-- Onboarding Email Settings -->
+    <div class="form-section">
+        <div class="form-section-head">
+            <i class="bi bi-envelope-paper"></i> Onboarding Email
+            <span class="form-section-sub">shown in onboarding invitation emails</span>
+        </div>
+        <div class="form-section-body">
+            <div class="row g-2 align-items-end">
+                <div class="col-md-3">
+                    <label class="form-label">HR Contact Name</label>
+                    <input type="text" class="form-control" @bind="hrName" placeholder="e.g. Pradeep Sharma" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">HR Mobile</label>
+                    <input type="text" class="form-control" @bind="hrMobile" placeholder="e.g. 9312291234" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">HR Email</label>
+                    <input type="email" class="form-control" @bind="hrEmail" placeholder="e.g. hr@company.com" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Email Subject</label>
+                    <input type="text" class="form-control" @bind="emailSubject" placeholder="Welcome! Please Complete..." />
+                </div>
+                <div class="col-md-2">
+                    <button type="button" class="btn btn-primary w-100" @onclick="SaveEmailSettings" disabled="@(_busyKey is not null || isSavingEmail)">
+                        @if (_busyKey == "email") { <span class="btn-dots"><span></span><span></span><span></span></span> }
+                        else { <i class="bi bi-check2"></i> <text>Save</text> }
+                    </button>
+                </div>
+            </div>
+            @if (!string.IsNullOrEmpty(emailSaveMessage))
+            {
+                <div class="mt-2 small @(emailSaveSuccess ? "text-success" : "text-danger")">
+                    <i class="bi @(emailSaveSuccess ? "bi-check-circle-fill" : "bi-exclamation-circle")"></i> @emailSaveMessage
+                </div>
+            }
+           @*  <div class="text-muted small mt-2">
+                <i class="bi bi-info-circle"></i> These values replace <code>&lt;###HRName###&gt;</code>, <code>&lt;###HRMobile###&gt;</code> placeholders
+                in the email template (<code>wwwroot/EmailTemplets/OnboardingForm.txt</code>).
+            </div> *@
+        </div>
+    </div>
+
+    <!-- Email (Microsoft Graph) send configuration -->
+    <div class="form-section">
+        <div class="form-section-head">
+            <i class="bi bi-envelope-at"></i> Email Sending (Microsoft Graph)
+            <span class="form-section-sub">outgoing email via Graph API</span>
+        </div>
+        <div class="form-section-body">
+            <div class="row g-2 align-items-end">
+                <div class="col-md-4">
+                    <label class="form-label">Sender mailbox (From)</label>
+                    <input type="email" class="form-control" @bind="mailFrom" placeholder="e.g. hr@company.com" />
+                    <div class="text-muted small mt-1">The mailbox all system emails are sent from (must exist in your tenant).</div>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label d-block">Status</label>
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" role="switch" id="mailEnabled" @bind="mailEnabled" />
+                        <label class="form-check-label" for="mailEnabled">@(mailEnabled ? "Enabled" : "Disabled")</label>
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <button type="button" class="btn btn-primary w-100" @onclick="SaveMailSettings" disabled="@(_busyKey is not null || isSavingMail)">
+                        @if (_busyKey == "mail") { <span class="btn-dots"><span></span><span></span><span></span></span> }
+                        else { <i class="bi bi-check2"></i> <text>Save</text> }
+                    </button>
+                </div>
+            </div>
+
+            <hr class="my-3" />
+            <div class="row g-2 align-items-end">
+                <div class="col-md-4">
+                    <label class="form-label">Send a test email to</label>
+                    <input type="email" class="form-control" @bind="testTo" placeholder="you@company.com" />
+                </div>
+                <div class="col-md-2">
+                    <button type="button" class="btn btn-outline-primary w-100" @onclick="SendTestEmail" disabled="@isTesting">
+                        @if (isTesting) { <span class="spinner-border spinner-border-sm me-1"></span> }
+                        <i class="bi bi-send"></i> Send Test
+                    </button>
+                </div>
+            </div>
+
+            <div class="text-muted small mt-2">
+                <i class="bi bi-info-circle"></i> Microsoft Graph credentials (Tenant / Client ID / Secret) are managed under
+                <strong>Developer &rarr; Integrations</strong>. This section controls the sender mailbox and on/off switch.
+            </div>
+            @if (!string.IsNullOrEmpty(mailSaveMessage))
+            {
+                <div class="mt-2 small @(mailSaveSuccess ? "text-success" : "text-danger")">
+                    <i class="bi @(mailSaveSuccess ? "bi-check-circle-fill" : "bi-exclamation-circle")"></i> @mailSaveMessage
+                </div>
+            }
+        </div>
+    </div>
+
+    <!-- WhatsApp gateway configuration -->
+    <div class="form-section">
+        <div class="form-section-head">
+            <i class="bi bi-whatsapp" style="color:#25D366;"></i> WhatsApp Integration
+            <span class="form-section-sub">Send notifications through the WaLink gateway (@WaHost)</span>
+        </div>
+        <div class="form-section-body">
+
+            <div class="wa-master">
+                <div>
+                    <div class="wa-master-t">Enable WhatsApp notifications</div>
+                    <div class="wa-master-s">Master switch. When off, no WhatsApp messages are sent anywhere in the app.</div>
+                </div>
+                <label class="wa-switch">
+                    <input type="checkbox" @bind="waEnabled" />
+                    <span class="wa-slider"></span>
+                </label>
+            </div>
+
+            <div class="wa-field">
+                <label>Gateway Base URL</label>
+                <input type="text" class="form-control" @bind="waApiUrl" placeholder="https://wa.credentinfotech.com" />
+                <div class="wa-hint">Your WaLink origin — e.g. https://wa.credentinfotech.com</div>
+            </div>
+
+            <div class="wa-field">
+                <label>API Key</label>
+                <input type="password" class="form-control" @bind="waApiKey" @onblur="OnKeyBlur"
+                       placeholder="@(waKeyIsSet ? "••••••••••••••••" : "Paste your gateway API key")" />
+                <div class="wa-hint">
+                    @(waKeyIsSet ? "A key is already saved. Leave blank to keep it, or type a new one to replace." : "Enter your gateway API key.")
+                    Sessions auto-detect when you click away.
+                </div>
+            </div>
+
+            <div class="wa-field">
+                <label>Session (WhatsApp number)</label>
+                <div class="wa-session-row">
+                    <select class="form-select" @bind="waSender">
+                        @if (!waSessions.Any())
+                        {
+                            <option value="@waSender">@(string.IsNullOrEmpty(waSender) ? "— not detected yet —" : waSender)</option>
+                        }
+                        @foreach (var s in waSessions)
+                        {
+                            <option value="@s.number">@FormatSession(s)</option>
+                        }
+                    </select>
+                    <button type="button" class="btn btn-outline-secondary" @onclick="DetectSessions" disabled="@waDetecting">
+                        @if (waDetecting) { <span class="spinner-border spinner-border-sm"></span> } else { <i class="bi bi-arrow-repeat"></i> }
+                        Refresh
+                    </button>
+                </div>
+                <div class="wa-hint">Auto-detected from the gateway once the API Key is entered. Use ↻ Refresh to re-check, or pick the connected number to send from.</div>
+                @if (!string.IsNullOrEmpty(waDetectMsg))
+                {
+                    <div class="wa-hint @(waDetectOk ? "ok" : "err")"><i class="bi @(waDetectOk ? "bi-check-circle" : "bi-exclamation-circle")"></i> @waDetectMsg</div>
+                }
+            </div>
+
+            <div class="wa-field">
+                <label>Default Country Code</label>
+                <input type="text" class="form-control" @bind="waCountryCode" placeholder="91" />
+                <div class="wa-hint">Prepended to 10-digit local numbers (digits only, no +).</div>
+            </div>
+
+            <div class="wa-master">
+                <div>
+                    <div class="wa-master-t">Notify employees on leave decisions</div>
+                    <div class="wa-master-s">When on, an employee gets a WhatsApp message when their leave is approved or rejected. If off (or a send fails), they are emailed instead.</div>
+                </div>
+                <label class="wa-switch">
+                    <input type="checkbox" @bind="leaveNotifyWa" />
+                    <span class="wa-slider"></span>
+                </label>
+            </div>
+
+            <div class="wa-master">
+                <div>
+                    <div class="wa-master-t">Notify employees on attendance corrections</div>
+                    <div class="wa-master-s">When on, an employee gets a WhatsApp message when their attendance correction is decided or a check-out is auto-recorded. Email fallback otherwise.</div>
+                </div>
+                <label class="wa-switch">
+                    <input type="checkbox" @bind="attNotifyWa" />
+                    <span class="wa-slider"></span>
+                </label>
+            </div>
+
+            <button type="button" class="btn btn-primary" @onclick="SaveWhatsAppSettings" disabled="@(_busyKey is not null || isSavingWa)">
+                @if (_busyKey == "wa") { <span class="btn-dots"><span></span><span></span><span></span></span> }
+                else { <i class="bi bi-check2"></i> <text>Save WhatsApp settings</text> }
+            </button>
+            @if (!string.IsNullOrEmpty(waSaveMessage))
+            {
+                <div class="mt-2 small @(waSaveSuccess ? "text-success" : "text-danger")">
+                    <i class="bi @(waSaveSuccess ? "bi-check-circle-fill" : "bi-exclamation-circle")"></i> @waSaveMessage
+                </div>
+            }
+        </div>
+    </div>
+
+    @* <div class="form-section">
+        <div class="form-section-head">
+            <i class="bi bi-clock-history"></i> Background Service
+            <span class="form-section-sub">info only — configured in server appsettings.json</span>
+        </div>
+        <div class="form-section-body">
+            <div class="row g-2">
+                <div class="col-md-4">
+                    <label class="form-label">Daily Run Time</label>
+                    <div class="text-muted small">
+                        The background job (auto-promotion, reference mail scheduler) runs daily.
+                        The exact time is configured in the server's <code>appsettings.json</code> under
+                        <code>BackgroundService:RunAt</code>.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div> *@
+
+    <div class="form-section">
+        <div class="form-section-head">
+            <i class="bi bi-list-ul"></i> All Settings
+        </div>
+        <div class="form-section-body">
+            <NexGrid TItem="AppSetting"
+                     Caption="Settings"
+                     Items="settings"
+                     Columns="settingColumns"
+                     RowKey="s => s.Key"
+                     Flat="true"
+                     PageSize="25"
+                     SearchPlaceholder="Search settings…"
+                     EmptyText="No settings."
+                     ExportFileName="Settings"
+                     StorageKey="grid.settings" />
+        </div>
+    </div>
+}
+
+@code {
+    private List<ClientBreadcrumbItem> breadcrumbItems = new();
+    private List<AppSetting> settings = new();
+
+    private static readonly IReadOnlyList<NexGridColumn<AppSetting>> settingColumns = new NexGridColumn<AppSetting>[]
+    {
+        new("Key", s => s.Key) { MinWidth = 200 },
+        new("Value", s => s.Value) { MinWidth = 160 },
+        new("Description", s => s.Description) { MinWidth = 260 },
+    };
+    private bool isLoading = true;
+    private string? _busyKey;
+    private bool isSaving;
+    private string saveMessage = "";
+    private bool saveSuccess;
+    private int probationMonths = 3;
+
+    // Onboarding email settings
+    private string hrName = "";
+    private string hrMobile = "";
+    private string hrEmail = "";
+    private string emailSubject = "";
+    private bool isSavingEmail;
+    private string emailSaveMessage = "";
+    private bool emailSaveSuccess;
+
+    // Email (Graph) send settings
+    private string mailFrom = "";
+    private bool mailEnabled = true;
+    private bool isSavingMail;
+    private string mailSaveMessage = "";
+    private bool mailSaveSuccess;
+    private string testTo = "";
+    private bool isTesting;
+
+    // WhatsApp gateway settings
+    private bool waEnabled = false;
+    private string waApiUrl = "";
+    private string waApiKey = "";
+    private bool waKeyIsSet = false;
+    private string waSender = "";
+    private string waSessionName = "";
+    private string waCountryCode = "91";
+    private bool leaveNotifyWa = false;
+    private bool attNotifyWa = false;
+    private bool isSavingWa;
+    private string waSaveMessage = "";
+    private bool waSaveSuccess;
+
+    // WhatsApp session auto-detection
+    private List<WaSessionDto> waSessions = new();
+    private bool waDetecting;
+    private string waDetectMsg = "";
+    private bool waDetectOk;
+
+    private string WaHost
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(waApiUrl)) return "your gateway";
+            try { return new Uri(waApiUrl).Host; } catch { return waApiUrl; }
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        breadcrumbItems = new()
+        {
+            new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+            new ClientBreadcrumbItem { Text = "Settings", IsActive = true }
+        };
+
+        settings = await client.GetAllSettings();
+
+        var pm = settings.FirstOrDefault(s => s.Key == "ProbationMonths");
+        if (pm != null && int.TryParse(pm.Value, out var v))
+            probationMonths = v;
+
+        hrName = settings.FirstOrDefault(s => s.Key == "HRName")?.Value ?? "";
+        hrMobile = settings.FirstOrDefault(s => s.Key == "HRMobile")?.Value ?? "";
+        hrEmail = settings.FirstOrDefault(s => s.Key == "HREmail")?.Value ?? "";
+        emailSubject = settings.FirstOrDefault(s => s.Key == "OnboardingEmailSubject")?.Value ?? "";
+
+        // Email (Graph) send
+        mailFrom = settings.FirstOrDefault(s => s.Key == "Mail:FromEmail")?.Value ?? "";
+        mailEnabled = (settings.FirstOrDefault(s => s.Key == "Mail:Enabled")?.Value ?? "true") != "false";
+
+        // WhatsApp gateway
+        waEnabled = (settings.FirstOrDefault(s => s.Key == "WhatsApp:Enabled")?.Value ?? "false") == "true";
+        waApiUrl = settings.FirstOrDefault(s => s.Key == "WhatsApp:ApiUrl")?.Value ?? "";
+        // API key is masked by the server (write-only); track whether one is already set.
+        var waKeyVal = settings.FirstOrDefault(s => s.Key == "WhatsApp:ApiKey")?.Value ?? "";
+        waKeyIsSet = !string.IsNullOrEmpty(waKeyVal);
+        waApiKey = "";
+        waSender = settings.FirstOrDefault(s => s.Key == "WhatsApp:SenderNumber")?.Value ?? "";
+        waSessionName = settings.FirstOrDefault(s => s.Key == "WhatsApp:Session")?.Value ?? "";
+        waCountryCode = settings.FirstOrDefault(s => s.Key == "WhatsApp:CountryCode")?.Value ?? "91";
+        leaveNotifyWa = (settings.FirstOrDefault(s => s.Key == "Leave:NotifyWhatsApp")?.Value ?? "false") == "true";
+        attNotifyWa = (settings.FirstOrDefault(s => s.Key == "Attendance:NotifyWhatsApp")?.Value ?? "false") == "true";
+
+        isLoading = false;
+
+        // Auto-detect connected sessions when a key + gateway are already saved.
+        if (waKeyIsSet && !string.IsNullOrWhiteSpace(waApiUrl))
+            _ = DetectSessions();
+    }
+
+    private async Task OnKeyBlur()
+    {
+        if (!string.IsNullOrWhiteSpace(waApiUrl) && (waKeyIsSet || !string.IsNullOrWhiteSpace(waApiKey)))
+            await DetectSessions();
+    }
+
+    private async Task DetectSessions()
+    {
+        if (waDetecting) return;
+        waDetecting = true; waDetectMsg = ""; StateHasChanged();
+        try
+        {
+            var payload = new WaSessionsRequestDto
+            {
+                BaseUrl = waApiUrl,
+                ApiKey = string.IsNullOrWhiteSpace(waApiKey) ? null : waApiKey
+            };
+            var resp = await Http.PostAsJsonAsync("api/Settings/whatsapp-sessions", payload);
+            var result = await resp.Content.ReadFromJsonAsync<WaSessionsResponse>();
+            waSessions = result?.sessions ?? new();
+            waDetectOk = result?.success ?? false;
+            waDetectMsg = result?.message ?? "";
+
+            // Keep the current selection if it's still connected; otherwise pick the first.
+            var match = waSessions.FirstOrDefault(s => s.number == waSender);
+            if (match != null) { waSessionName = match.session; }
+            else if (waSessions.Any()) { waSender = waSessions[0].number; waSessionName = waSessions[0].session; }
+        }
+        catch (Exception ex) { waDetectOk = false; waDetectMsg = "Detect failed: " + ex.Message; }
+        waDetecting = false; StateHasChanged();
+    }
+
+    private static string FormatSession(WaSessionDto s)
+    {
+        var status = (s.status ?? "").ToUpperInvariant() switch
+        {
+            "WORKING" => "ready",
+            "" => "",
+            _ => (s.status ?? "").ToLowerInvariant()
+        };
+        var parts = new List<string>();
+        if (!string.IsNullOrEmpty(s.number)) parts.Add(s.number);
+        if (!string.IsNullOrEmpty(s.name)) parts.Add(s.name);
+        if (!string.IsNullOrEmpty(status)) parts.Add(status);
+        return parts.Count > 0 ? string.Join(" — ", parts) : (s.session ?? "session");
+    }
+
+    private class WaSessionsRequestDto { public string? BaseUrl { get; set; } public string? ApiKey { get; set; } }
+    private class WaSessionsResponse { public bool success { get; set; } public string message { get; set; } = ""; public List<WaSessionDto> sessions { get; set; } = new(); }
+    private class WaSessionDto { public string session { get; set; } = ""; public string number { get; set; } = ""; public string name { get; set; } = ""; public string status { get; set; } = ""; }
+
+    private async Task SaveMailSettings()
+    {
+        _busyKey = "mail";
+        isSavingMail = true; mailSaveMessage = "";
+        try
+        {
+            var a = await client.UpdateSetting("Mail:FromEmail", mailFrom ?? "");
+            var b = await client.UpdateSetting("Mail:Enabled", mailEnabled ? "true" : "false");
+            mailSaveSuccess = a && b;
+            mailSaveMessage = mailSaveSuccess ? "Email settings saved." : "Some settings failed to save.";
+            if (mailSaveSuccess) settings = await client.GetAllSettings();
+        }
+        finally
+        {
+            isSavingMail = false;
+            _busyKey = null;
+        }
+    }
+
+    private async Task SendTestEmail()
+    {
+        if (string.IsNullOrWhiteSpace(testTo)) { mailSaveMessage = "Enter a recipient for the test email."; mailSaveSuccess = false; return; }
+        isTesting = true; mailSaveMessage = "";
+        try
+        {
+            var resp = await Http.PostAsJsonAsync("api/Settings/test-email", new { To = testTo });
+            var result = await resp.Content.ReadFromJsonAsync<TestResult>();
+            mailSaveSuccess = result?.success ?? false;
+            mailSaveMessage = result?.message ?? "No response.";
+        }
+        catch (Exception ex) { mailSaveSuccess = false; mailSaveMessage = "Test failed: " + ex.Message; }
+        isTesting = false;
+    }
+
+    private async Task SaveWhatsAppSettings()
+    {
+        _busyKey = "wa";
+        isSavingWa = true; waSaveMessage = "";
+        try
+        {
+            // Ensure the stored session name matches the currently selected number.
+            var selected = waSessions.FirstOrDefault(s => s.number == waSender);
+            if (selected != null) waSessionName = selected.session;
+            var ok = true;
+            ok &= await client.UpdateSetting("WhatsApp:Enabled", waEnabled ? "true" : "false");
+            ok &= await client.UpdateSetting("WhatsApp:ApiUrl", waApiUrl ?? "");
+            // Only overwrite the API key when a new one was typed (it's write-only / masked).
+            if (!string.IsNullOrWhiteSpace(waApiKey))
+            {
+                ok &= await client.UpdateSetting("WhatsApp:ApiKey", waApiKey);
+                if (ok) { waKeyIsSet = true; waApiKey = ""; }
+            }
+            ok &= await client.UpdateSetting("WhatsApp:SenderNumber", waSender ?? "");
+            ok &= await client.UpdateSetting("WhatsApp:Session", waSessionName ?? "");
+            ok &= await client.UpdateSetting("WhatsApp:CountryCode", (waCountryCode ?? "").Trim());
+            ok &= await client.UpdateSetting("Leave:NotifyWhatsApp", leaveNotifyWa ? "true" : "false");
+            ok &= await client.UpdateSetting("Attendance:NotifyWhatsApp", attNotifyWa ? "true" : "false");
+            waSaveSuccess = ok;
+            waSaveMessage = ok ? "WhatsApp gateway settings saved." : "Some settings failed to save.";
+            if (ok) settings = await client.GetAllSettings();
+        }
+        finally
+        {
+            isSavingWa = false;
+            _busyKey = null;
+        }
+    }
+
+    private class TestResult
+    {
+        public bool success { get; set; }
+        public string message { get; set; } = "";
+    }
+
+    private async Task SaveProbationMonths()
+    {
+        _busyKey = "probation";
+        saveMessage = "";
+        isSaving = true;
+        try
+        {
+            if (probationMonths < 1 || probationMonths > 24)
+            {
+                saveMessage = "Value must be between 1 and 24 months.";
+                saveSuccess = false;
+                return;
+            }
+
+            var ok = await client.UpdateSetting("ProbationMonths", probationMonths.ToString());
+            if (ok)
+            {
+                saveMessage = $"Probation period updated to {probationMonths} month(s).";
+                saveSuccess = true;
+                settings = await client.GetAllSettings(); // refresh table
+            }
+            else
+            {
+                saveMessage = "Failed to save. Please try again.";
+                saveSuccess = false;
+            }
+        }
+        finally
+        {
+            isSaving = false;
+            _busyKey = null;
+        }
+    }
+
+    private async Task SaveEmailSettings()
+    {
+        _busyKey = "email";
+        emailSaveMessage = "";
+        isSavingEmail = true;
+        try
+        {
+            var ok1 = await client.UpdateSetting("HRName", hrName ?? "");
+            var ok2 = await client.UpdateSetting("HRMobile", hrMobile ?? "");
+            var ok3 = await client.UpdateSetting("HREmail", hrEmail ?? "");
+            var ok4 = await client.UpdateSetting("OnboardingEmailSubject", emailSubject ?? "");
+
+            if (ok1 && ok2 && ok3 && ok4)
+            {
+                emailSaveMessage = "Onboarding email settings saved.";
+                emailSaveSuccess = true;
+                settings = await client.GetAllSettings();
+            }
+            else
+            {
+                emailSaveMessage = "Some settings failed to save. Please retry.";
+                emailSaveSuccess = false;
+            }
+        }
+        finally
+        {
+            isSavingEmail = false;
+            _busyKey = null;
+        }
+    }
+}

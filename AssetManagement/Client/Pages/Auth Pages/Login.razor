@@ -1,0 +1,209 @@
+@page "/login"
+@layout LoginLayout
+@inject NavigationManager navigationManager
+@inject IdentityAuthenticationStateProvider authStateProvider
+@inject HttpClient Http
+@using System.Net.Http.Json
+@using Microsoft.AspNetCore.Components.Forms
+@using AssetManagement.Client.States
+@using AssetManagement.Dto.Auth
+
+<PageTitle>Sign in</PageTitle>
+
+<div class="auth-card">
+    <div class="auth-brand">
+        <CredentLogo Size="46" ShowSubtitle="false" ContainerStyle="justify-content:center;" />
+        <h1 class="auth-title">Welcome back</h1>
+        <p class="auth-subtitle">Sign in to your Asset Management account</p>
+    </div>
+
+    <EditForm class="auth-form" OnValidSubmit="OnSubmit" Model="loginParameters">
+        <DataAnnotationsValidator />
+
+        @if (!string.IsNullOrWhiteSpace(error))
+        {
+            <div class="auth-alert auth-alert-danger" role="alert">
+                <i class="bi bi-exclamation-circle me-1"></i>@error
+            </div>
+        }
+
+        <div class="mb-3">
+            <label for="email" class="form-label">Email address</label>
+            <div class="input-group">
+                <span class="input-group-text"><i class="bi bi-envelope"></i></span>
+                <input id="email" type="email" @bind="loginParameters.UserEmail" class="form-control"
+                       placeholder="you@company.com" autocomplete="email" required />
+            </div>
+            <ValidationMessage For="@(() => loginParameters.UserEmail)" />
+        </div>
+
+        <div class="mb-3">
+            <label for="password" class="form-label">Password</label>
+            <div class="input-group">
+                <span class="input-group-text"><i class="bi bi-lock"></i></span>
+                <input id="password" type="@(_showPassword ? "text" : "password")"
+                       @bind="loginParameters.Password" class="form-control"
+                       placeholder="Your password" autocomplete="current-password" required />
+                <span class="input-group-text password-toggle" @onclick="() => _showPassword = !_showPassword" title="Toggle visibility">
+                    <i class="bi @(_showPassword ? "bi-eye-slash" : "bi-eye")"></i>
+                </span>
+            </div>
+            <ValidationMessage For="@(() => loginParameters.Password)" />
+        </div>
+
+        <div class="d-flex align-items-center justify-content-between mb-3">
+            <div class="form-check">
+                <input id="rememberMe" type="checkbox" class="form-check-input" @bind="loginParameters.RememberMe" />
+                <label class="form-check-label small" for="rememberMe">Remember me</label>
+            </div>
+            <a href="forgetpassword" class="small text-decoration-none" style="color: var(--color-primary);">Forgot password?</a>
+        </div>
+
+        <button type="submit" class="auth-btn-primary" disabled="@_isSubmitting">
+            @if (_isSubmitting)
+            {
+                <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                <span>Signing in…</span>
+            }
+            else
+            {
+                <i class="bi bi-box-arrow-in-right"></i>
+                <span>Sign in</span>
+            }
+        </button>
+    </EditForm>
+
+    @if (ssoEnabled)
+    {
+        <div class="auth-divider">or</div>
+        <button type="button" class="auth-btn-microsoft" @onclick="SignInWithMicrosoft">
+            <span class="ms-logo"><span></span><span></span><span></span><span></span></span>
+            <span>Sign in with Microsoft</span>
+        </button>
+    }
+
+    @if (userCount == 0)
+    {
+        <div class="auth-divider">or</div>
+        <div class="auth-links">
+            Don't have an account? <a href="register">Create one</a>
+        </div>
+    }
+
+    <div class="auth-footer">
+        <a href="privacy-policy" class="auth-privacy-link">
+            <i class="bi bi-shield-check" aria-hidden="true"></i>
+            <span>Privacy Policy</span>
+        </a>
+    </div>
+</div>
+
+<style>
+    .auth-btn-microsoft {
+        width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+        background: var(--color-surface); color: var(--color-text);
+        border: 1px solid var(--color-border-strong); border-radius: var(--radius);
+        padding: .6rem 1rem; font-size: .9rem; font-weight: 600; cursor: pointer;
+        transition: background .12s, border-color .12s;
+    }
+    .auth-btn-microsoft:hover { background: var(--color-surface-alt); border-color: var(--color-primary); }
+    .ms-logo { display: inline-grid; grid-template-columns: 9px 9px; grid-gap: 1px; }
+    .ms-logo span { width: 9px; height: 9px; display: block; }
+    .ms-logo span:nth-child(1) { background: #f25022; }
+    .ms-logo span:nth-child(2) { background: #7fba00; }
+    .ms-logo span:nth-child(3) { background: #00a4ef; }
+    .ms-logo span:nth-child(4) { background: #ffb900; }
+    .auth-footer {
+        margin-top: 1.15rem;
+        padding-top: 0.85rem;
+        border-top: 1px solid var(--color-border);
+        text-align: center;
+    }
+    .auth-privacy-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        font-size: 0.8rem;
+        font-weight: 500;
+        color: var(--color-text-muted);
+        text-decoration: none;
+    }
+    .auth-privacy-link:hover {
+        color: var(--color-primary);
+        text-decoration: underline;
+    }
+    body.dark-mode .auth-privacy-link:hover {
+        color: #a5b4fc;
+    }
+</style>
+
+@code {
+    private LoginParameters loginParameters { get; set; } = new LoginParameters();
+    private string error { get; set; }
+    private int userCount = 1;
+    private bool _showPassword;
+    private bool _isSubmitting;
+    private bool ssoEnabled;
+
+    private sealed record SsoStatus(bool Microsoft);
+
+    private async Task OnSubmit()
+    {
+        error = null;
+        _isSubmitting = true;
+        try
+        {
+            await authStateProvider.Login(loginParameters);
+            navigationManager.NavigateTo("/");
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        userCount = await authStateProvider.GetUserCount();
+
+        // Surface the reason if a Microsoft sign-in bounced back here (?sso=...).
+        var reason = QueryValue(navigationManager.Uri, "sso");
+        if (!string.IsNullOrWhiteSpace(reason))
+            error = reason == "failed" ? "Microsoft sign-in was cancelled or failed." : reason;
+
+        try
+        {
+            var status = await Http.GetFromJsonAsync<SsoStatus>("api/Authorize/SsoEnabled");
+            ssoEnabled = status?.Microsoft ?? false;
+        }
+        catch
+        {
+            ssoEnabled = false;   // never block the password form if the probe fails
+        }
+    }
+
+    private void SignInWithMicrosoft()
+    {
+        // OAuth needs a real browser navigation, not a fetch — force a full-page load to the
+        // server challenge endpoint.
+        navigationManager.NavigateTo("api/Authorize/MicrosoftLogin?returnUrl=/", forceLoad: true);
+    }
+
+    private static string? QueryValue(string uri, string key)
+    {
+        var q = uri.IndexOf('?');
+        if (q < 0) return null;
+        foreach (var pair in uri[(q + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var eq = pair.IndexOf('=');
+            var name = eq < 0 ? pair : pair[..eq];
+            if (string.Equals(name, key, StringComparison.OrdinalIgnoreCase))
+                return eq < 0 ? "" : Uri.UnescapeDataString(pair[(eq + 1)..]);
+        }
+        return null;
+    }
+}

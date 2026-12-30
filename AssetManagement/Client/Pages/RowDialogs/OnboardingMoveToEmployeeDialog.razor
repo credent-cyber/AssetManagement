@@ -1,0 +1,30 @@
+@using AssetManagement.Dto.Models
+@inherits RowDialogBase<EmployeeOnboardingDto>
+
+@* Picks a joining date and moves a candidate on to the employee form (was
+   OnboardingCandidateMoveToEmployee). *@
+<BorderlessDialog Show="@show" OnCloseDialog="CloseAsync">
+    @if (show)
+    {
+        <label class="col-form-label col-md-6 bold-font">Joining Date</label>
+        <div class="col-md-12">
+            <InputDate id="DateOfJoin" @bind-Value="Item.DateOfJoin" class="form-control" />
+        </div>
+        <br />
+        <button class='btn btn-sm btn-primary' style="text-align: center;" @onclick="ProceedAsync" title="Add as Employee">Proceed <i class="fa fa-rocket"></i></button>
+        <button class='btn btn-sm btn-secondary' style="text-align: center;" @onclick="CloseAsync">Close</button>
+    }
+</BorderlessDialog>
+
+@code {
+    private async Task ProceedAsync()
+    {
+        await CloseAsync();
+        // ISO, deliberately not the portal's display format. The target route is
+        // "/employee-config/{Key}/{date:datetime?}" and Blazor resolves a datetime constraint with
+        // the invariant culture, where "07 Sept 2026" does not parse — so the route simply fails to
+        // match and the router answers "Sorry, there's nothing at this address" instead of opening
+        // the form. A URL segment is a machine format; display formatting belongs on the page.
+        NavigationManager.NavigateTo($"employee-config/{Item.SecurityStamp}/{Item.DateOfJoin:yyyy-MM-dd}");
+    }
+}

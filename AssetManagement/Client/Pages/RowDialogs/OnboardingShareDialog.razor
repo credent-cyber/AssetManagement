@@ -1,0 +1,32 @@
+@using AssetManagement.Dto.Models
+@inherits RowDialogBase<EmployeeOnboardingDto>
+
+@* Emails the candidate their onboarding form (was EmployeeOnboardShareButton). Sends as it opens,
+   as the button did. *@
+<Dailog Title="Share form with Candidate" Show="@show" OnCloseDialog="CloseAsync">
+    @if (show)
+    {
+        @if (sent)
+        {
+            <div style="text-align:center;">@message</div>
+        }
+        else
+        {
+            <div style="text-align:center">
+                <div class="lds-ellipsis"><div></div><div></div><div></div><div></div></div>
+            </div>
+        }
+    }
+</Dailog>
+
+@code {
+    private bool sent;
+    private string message = string.Empty;
+
+    protected override async Task OpenAsync()
+    {
+        var response = await client.ShareFormWithOnboardeeViaEmail(Item.Id);
+        message = response.Message;
+        sent = true;
+    }
+}

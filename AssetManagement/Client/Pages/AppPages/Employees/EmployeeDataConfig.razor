@@ -1,0 +1,2596 @@
+@page "/employee-config"
+@page "/employee-config/{Id:int}"
+@page "/employee-config/{Key}/{date:datetime?}"
+@using AssetManagement.Client.Client;
+@using AssetManagement.Client.Pages.AppPages.Employees.Component
+@using AssetManagement.Client.Shared.Popup
+@using AssetManagement.Client.Shared
+@using AssetManagement.Dto.Models
+@using AssetManagement.Dto;
+@using AssetManagement.Dto.RBAC;
+@using System.Text.Json;
+@using System.Text.RegularExpressions;
+@using System.Linq;
+@using Microsoft.AspNetCore.Components.Forms
+@using Newtonsoft.Json;
+
+@inject AppClient client
+@inject HttpClient _httpClient
+@inject ILogger<EmployeeDataConfig> logger
+@inject IJSRuntime JSRuntime;
+@inject NavigationManager NavigationManager
+@attribute [Authorize]
+
+<style>
+
+    .name-column {
+        width: 200px;
+    }
+
+    @@media (max-width: 768px) {
+        .name-column {
+            width: 150px;
+        }
+
+        .table-responsive {
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+    }
+
+</style>
+<Breadcrumb Items="breadcrumbItems" />
+<div>
+    @if (Onload)
+    {
+        <div class="col-sm-12" style="margin-top:40vh">
+            <div class="loader-progress"></div>
+        </div>
+    }
+    else
+    {
+        <div class="">
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <EditForm Model="@model" OnValidSubmit="@OnValidSubmit">
+                        <DataAnnotationsValidator />
+                        @* <ValidationSummary /> *@
+                    @* ========== SECTION 1: Basic Info ========== *@
+                    <div class="form-section">
+                        <div class="form-section-head">
+                            <i class="bi bi-person-badge"></i> Basic Information
+                        </div>
+                        <div class="form-section-body">
+                            <div class="row g-2">
+                                <div class="col-md-3">
+                                    <label class="form-label required-field">Company Code</label>
+                                    <DropdownSelect @bind-Value="model.CompanyCode"
+                                                   DataSource="CompanyDropdown"
+                                                   EmptyText="Select Company"
+                                                   Disabled="@(model.Id > 0)"
+                                                   EventDropdown="OnCompanyChanged"
+                                                   Css="form-select" />
+                                    <ValidationMessage For="() => model.CompanyCode" />
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label required-field">Employee Status</label>
+                                    <InputSelect id="Status" @bind-Value="model.Status" class="form-select" @oninput="OnStatusChanged">
+                                        @foreach (var s in Enum.GetValues(typeof(EmployeeStatus)))
+                                        {
+                                            <option value="@s">@s</option>
+                                        }
+                                    </InputSelect>
+                                    <ValidationMessage For="() => model.Status" />
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label required-field">Title</label>
+                                    <InputSelect @bind-Value="model.Title" class="form-select">
+                                        <option value="Mr.">Mr.</option>
+                                        <option value="Ms.">Ms.</option>
+                                        <option value="Mrs.">Mrs.</option>
+                                    </InputSelect>
+                                    <ValidationMessage For="() => model.Title" />
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label required-field">Name</label>
+                                    <InputText id="EmployeeName" @bind-Value="model.EmployeeName" class="form-control" />
+                                    <ValidationMessage For="() => model.EmployeeName" />
+                                </div>
+
+                                <div class="col-md-3">
+                                    <label class="form-label required-field">Employee ID</label>
+                                    <InputText id="EmployeeId" @bind-Value="model.EmployeeId" class="form-control" />
+                                    <ValidationMessage For="() => model.EmployeeId" />
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label required-field">Father's Name</label>
+                                    <InputText id="fatherName" @bind-Value="model.fatherName" class="form-control" />
+                                    <ValidationMessage For="() => model.fatherName" />
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label required-field">Date of Join</label>
+                                    <InputDate id="DateOfJoin" @bind-Value="model.DateOfJoin" class="form-control" />
+                                    <ValidationMessage For="() => model.DateOfJoin" />
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label required-field">Date of Birth</label>
+                                    <InputDate id="DateOfBirth" @bind-Value="model.DateOfBirth" class="form-control" />
+                                    <ValidationMessage For="() => model.DateOfBirth" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    @* ========== SECTION 2: Contact ========== *@
+                    <div class="form-section">
+                        <div class="form-section-head">
+                            <i class="bi bi-telephone"></i> Contact
+                        </div>
+                        <div class="form-section-body">
+                            <div class="row g-2">
+                                <div class="col-md-5">
+                                    <label class="form-label required-field">Email</label>
+                                    <div class="input-group">
+                                        <InputText id="EmailId" @bind-Value="model.EmailId" class="form-control" />
+                                        <button type="button"
+                                                @onclick="OnEmailRequestClicked"
+                                                disabled="@(EmailRequest || emailRequestBusy)"
+                                                class="btn btn-sm @(EmailRequest ? "btn-success" : "btn-primary")">
+                                            @if (emailRequestBusy)
+                                            {
+                                                <span class="spinner-border spinner-border-sm me-1"></span><span>Sending…</span>
+                                            }
+                                            else if (EmailRequest)
+                                            {
+                                                <i class="bi bi-check2"></i> <span>Request Sent</span>
+                                            }
+                                            else
+                                            {
+                                                <i class="bi bi-envelope-plus"></i> <span>Create Email Request</span>
+                                            }
+                                        </button>
+                                    </div>
+                                    <ValidationMessage For="() => model.EmailId" />
+                                    @if (!string.IsNullOrEmpty(emailRequestError))
+                                    {
+                                        <div class="text-danger small mt-1">
+                                            <i class="bi bi-exclamation-circle"></i> @emailRequestError
+                                        </div>
+                                    }
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label">External Email</label>
+                                    <InputText id="ExternalEmailId" @bind-Value="model.ExternalEmailId" class="form-control" />
+                                    <ValidationMessage For="() => model.ExternalEmailId" />
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label required-field">Mobile</label>
+                                    <InputText id="MobileNumber" @bind-Value="model.MobileNumber" class="form-control" />
+                                    <ValidationMessage For="() => model.MobileNumber" />
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label">Emergency Number</label>
+                                    <InputText id="EmergencyContactNumber" @bind-Value="model.EmergencyContactNumber" class="form-control" />
+                                    <ValidationMessage For="() => model.EmergencyContactNumber" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    @* ========== SECTION 3: Identity Documents (numbers) ========== *@
+                    <div class="form-section">
+                        <div class="form-section-head">
+                            <i class="bi bi-person-vcard"></i> Identity Numbers
+                        </div>
+                        <div class="form-section-body">
+                            <div class="row g-2">
+                                <div class="col-md-4">
+                                    <label class="form-label required-field">Aadhaar No</label>
+                                    <InputText id="AadhaarNumber" @bind-Value="model.AadhaarNumber" class="form-control" />
+                                    <ValidationMessage For="() => model.AadhaarNumber" />
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label">PAN No</label>
+                                    <InputText id="PANNumber" @bind-Value="model.PANNumber" class="form-control" />
+                                    <ValidationMessage For="() => model.PANNumber" />
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label">UAN No</label>
+                                    <InputText id="UANNo" @bind-Value="model.UANNo" class="form-control" />
+                                    <ValidationMessage For="() => model.UANNo" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    @* ========== SECTION 4: Role & Department ========== *@
+                    <div class="form-section">
+                        <div class="form-section-head">
+                            <i class="bi bi-briefcase"></i> Role &amp; Department
+                        </div>
+                        <div class="form-section-body">
+                            <div class="row g-2">
+                                <div class="col-md-3">
+                                    <label class="form-label required-field">Designation</label>
+                                    <div class="input-group">
+                                        <DropdownSelect @bind-Value="model.Designation"
+                                                       DataSource="DesignationDropdown"
+                                                       EmptyText="-- Select --"
+                                                       Css="form-select" />
+                                        <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => { AddDesigntions = true; }" title="Add Designation">
+                                            <i class="bi bi-plus-lg"></i>
+                                        </button>
+                                    </div>
+                                    <ValidationMessage For="() => model.Designation" />
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label">Department</label>
+                                    <InputSelect id="Department" @bind-Value="model.Department" class="form-select">
+                                        <option value="">- Select -</option>
+                                        @foreach (var dept in dbDepartments)
+                                        {
+                                            <option value="@dept.Name">@dept.Name</option>
+                                        }
+                                    </InputSelect>
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label">Category</label>
+                                    <InputSelect id="EmployeeCategory" @bind-Value="model.EmployeeCategory" class="form-select">
+                                        <option>- Select -</option>
+                                        <option value="L1">L1</option>
+                                        <option value="L2">L2</option>
+                                        <option value="L3">L3</option>
+                                        <option value="L4">L4</option>
+                                        <option value="L5">L5</option>
+                                    </InputSelect>
+                                    <ValidationMessage For="() => model.EmployeeCategory" />
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label required-field">Reporting To</label>
+                                    <DropdownSelect @bind-Value="model.ReportingTo"
+                                                   DataSource="@EmployeeOptions(model.ReportingTo)"
+                                                   EmptyText="-- Select --"
+                                                   Css="form-select" />
+                                    <ValidationMessage For="() => model.ReportingTo" />
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label required-field">Reference From</label>
+                                    <DropdownSelect @bind-Value="model.Reference"
+                                                   DataSource="@EmployeeOptions(model.Reference)"
+                                                   EmptyText="-- Select --"
+                                                   Css="form-select" />
+                                    <ValidationMessage For="() => model.Reference" />
+                                </div>
+                                <RequirePermission Permission="@Permissions.Employees.Manage" AtLeast="PermissionScope.Self">
+                                    <div class="col-12 mt-2">
+                                        <div class="card p-2 bg-light border">
+                                            <div class="form-check form-switch mb-0">
+                                                <InputCheckbox id="IsFieldEmployee" @bind-Value="model.IsFieldEmployee" class="form-check-input" />
+                                                <label class="form-check-label fw-bold ms-2" for="IsFieldEmployee">
+                                                    <i class="bi bi-geo-alt-fill text-primary me-1"></i> Field Employee (Flexible Geofence)
+                                                </label>
+                                                <div class="text-muted small ms-4">
+                                                    Allows check-in/out outside registered office radius with mandatory selfie photo and reason (min 10 characters). Security checks (mock-GPS, time integrity) remain strictly enforced.
+                                                </div>
+                                            </div>
+                                            <hr class="my-2" />
+                                            <div class="form-check form-switch mb-0">
+                                                <InputCheckbox id="IsFlexibleTiming" @bind-Value="model.IsFlexibleTiming" class="form-check-input" />
+                                                <label class="form-check-label fw-bold ms-2" for="IsFlexibleTiming">
+                                                    <i class="bi bi-clock-history text-primary me-1"></i> Flexible Timing (24/7 Hours-Based)
+                                                </label>
+                                                <div class="text-muted small ms-4">
+                                                    Allows check-in at any time (day or night) with no fixed window or Late tags. Status is evaluated purely by duration worked (&lt; 1 hr: Absent, 1–4.25 hrs: Half Day, &ge; 4.25 hrs: Present).
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </RequirePermission>
+                            </div>
+                        </div>
+                    </div>
+
+                    @* ========== SECTION 5: Education & Skills ========== *@
+                    <div class="form-section">
+                        <div class="form-section-head">
+                            <i class="bi bi-mortarboard"></i> Education &amp; Skills
+                        </div>
+                        <div class="form-section-body">
+                            <div class="row g-2">
+                                <div class="col-md-3">
+                                    <label class="form-label">Gender</label>
+                                    <InputSelect @bind-Value="model.Gender" class="form-select">
+                                        <option value="Male">Male</option>
+                                        <option value="Female">Female</option>
+                                        <option value="Other">Other</option>
+                                    </InputSelect>
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label">Marital Status</label>
+                                    <InputSelect @bind-Value="model.MaritalStatus" class="form-select">
+                                        <option value="Single">Single</option>
+                                        <option value="Married">Married</option>
+                                        <option value="Divorced">Divorced</option>
+                                        <option value="Widowed">Widowed</option>
+                                    </InputSelect>
+                                </div>
+
+                                @* ----- Structured education: 10th, 12th, Graduation, Post Graduation ----- *@
+                                @foreach (var block in EducationBlocks)
+                                {
+                                    <div class="col-12 mt-2"><strong>@block.Heading</strong><hr class="my-1" /></div>
+                                    <div class="col-md-4">
+                                        <label class="form-label">@block.InstitutionLabel</label>
+                                        <InputText @bind-Value="block.Entry.InstitutionName" class="form-control" />
+                                    </div>
+                                    <div class="col-md-2">
+                                        <label class="form-label">Percentage / CGPA</label>
+                                        <InputText @bind-Value="block.Entry.PercentageOrCgpa" class="form-control" />
+                                    </div>
+                                    <div class="col-md-2">
+                                        <label class="form-label">Passing Year</label>
+                                        <InputSelect @bind-Value="block.Entry.PassingYear" class="form-select">
+                                            <option value="">- Select -</option>
+                                            @foreach (var year in PassingYears)
+                                            {
+                                                <option value="@year">@year</option>
+                                            }
+                                        </InputSelect>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label">@block.UploadLabel</label>
+                                        <InputFile OnChange="@(e => LoadEduCert(e, block.Level))" class="form-control" accept=".pdf, image/jpeg, image/jpg, image/png" />
+                                        @if (!string.IsNullOrEmpty(block.Entry.CertificateFile))
+                                        {
+                                            <div class="small text-success text-truncate">Uploaded: @block.Entry.CertificateFile</div>
+                                        }
+                                    </div>
+                                }
+                                <div class="col-12 text-danger small">@SizeLimitInfoEdu</div>
+
+                                <div class="col-md-9">
+                                    <label class="form-label">Skills</label>
+                                    <div class="multi-select-dropdown-scroll">
+                                        <HxMultiSelect TItem="EmployeeSkills"
+                                                       AutoSort="false"
+                                                       TValue="int"
+                                                       Data="@SkillOptions"
+                                                       Value="@SelectedSkill"
+                                                       ValueChanged="OnSkillChanged"
+                                                       ValueExpression="@(() => SelectedSkill)"
+                                                       TextSelector="@(p => p.Skill)"
+                                                       ValueSelector="@(p => p.Id)"
+                                                       EmptyText="- select -"
+                                                       NullDataText="Loading..." />
+                                    </div>
+                                </div>
+                                <div class="col-md-3 d-flex align-items-end">
+                                    <button type="button" class="btn btn-sm btn-outline-primary w-100" @onclick="() => { AddSkill = true; }">
+                                        <i class="bi bi-plus-lg"></i> Add Skill
+                                    </button>
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label">Other Skills</label>
+                                    <InputTextArea id="OtherSkills" @bind-Value="model.OtherSkills" class="form-control" rows="2" />
+                                    <ValidationMessage For="() => model.OtherSkills" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    @* ========== SECTION: Work Experience ========== *@
+                    <div class="form-section">
+                        <div class="form-section-head">
+                            <i class="bi bi-briefcase"></i> Work Experience
+                        </div>
+                        <div class="form-section-body">
+                            <div class="row g-2">
+                                <div class="col-md-12">
+                                    <label class="form-label required-field d-block">Are you a Fresher or Experienced?</label>
+                                    <InputRadioGroup @bind-Value="model.EmploymentType">
+                                        <div class="form-check form-check-inline">
+                                            <InputRadio class="form-check-input" Value="EmploymentType.Fresher" id="freshRadio" />
+                                            <label class="form-check-label" for="freshRadio">Fresher</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <InputRadio class="form-check-input" Value="EmploymentType.Experienced" id="expRadio" />
+                                            <label class="form-check-label" for="expRadio">Experienced</label>
+                                        </div>
+                                    </InputRadioGroup>
+                                </div>
+
+                                @if (model.EmploymentType == EmploymentType.Experienced)
+                                {
+                                    <div class="col-md-4">
+                                        <label class="form-label required-field">Previous Company Name</label>
+                                        <InputText @bind-Value="model.PreviousCompanyName" class="form-control" />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label required-field">Designation</label>
+                                        <InputText @bind-Value="model.PreviousDesignation" class="form-control" />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label required-field">Total Years of Experience</label>
+                                        <div class="row g-2">
+                                            <div class="col-6">
+                                                <select class="form-select" @bind="SelectedExperienceYears">
+                                                    @for (int i = 0; i <= 40; i++)
+                                                    {
+                                                        <option value="@i">@i Years</option>
+                                                    }
+                                                </select>
+                                            </div>
+                                            <div class="col-6">
+                                                <select class="form-select" @bind="SelectedExperienceMonths">
+                                                    @for (int i = 0; i <= 11; i++)
+                                                    {
+                                                        <option value="@i">@i Months</option>
+                                                    }
+                                                </select>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label required-field">Date of Joining (DOJ)</label>
+                                        <InputDate TValue="DateTime?" @bind-Value="model.PreviousDateOfJoining" class="form-control" />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label required-field">Last Working Day (LWD)</label>
+                                        <InputDate TValue="DateTime?" @bind-Value="model.LastWorkingDay" class="form-control" />
+                                    </div>
+                                    <div class="col-12"><strong>Last 3 Months' Payslips</strong><hr class="my-1" /></div>
+                                    <div class="col-md-4">
+                                        <label class="form-label">Payslip 1</label>
+                                        <InputFile OnChange="@(e => LoadPayslip(e, 1))" class="form-control" accept=".pdf, image/jpeg, image/jpg, image/png" />
+                                        @if (!string.IsNullOrEmpty(employeeFiles.Payslip1File)) { <div class="small text-success text-truncate">Uploaded: @employeeFiles.Payslip1File</div> }
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label">Payslip 2</label>
+                                        <InputFile OnChange="@(e => LoadPayslip(e, 2))" class="form-control" accept=".pdf, image/jpeg, image/jpg, image/png" />
+                                        @if (!string.IsNullOrEmpty(employeeFiles.Payslip2File)) { <div class="small text-success text-truncate">Uploaded: @employeeFiles.Payslip2File</div> }
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label">Payslip 3</label>
+                                        <InputFile OnChange="@(e => LoadPayslip(e, 3))" class="form-control" accept=".pdf, image/jpeg, image/jpg, image/png" />
+                                        @if (!string.IsNullOrEmpty(employeeFiles.Payslip3File)) { <div class="small text-success text-truncate">Uploaded: @employeeFiles.Payslip3File</div> }
+                                    </div>
+                                    <div class="col-12 text-danger small">@SizeLimitInfoPayslip</div>
+                                }
+                                <div class="col-12 text-danger small">@ExperienceValidationMessage</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    @* ========== SECTION 6: Vendor & Deputation ========== *@
+                    <div class="form-section">
+                        <div class="form-section-head">
+                            <i class="bi bi-building"></i> Vendor &amp; Deputation
+                            <span class="form-section-sub">optional</span>
+                        </div>
+                        <div class="form-section-body">
+                            <div class="row g-2">
+                                <div class="col-md-4">
+                                    <label class="form-label">Vendor Name</label>
+                                    <InputSelect id="vendorName" @bind-Value="model.vendorName" class="form-select">
+                                        <option selected>- Select -</option>
+                                        @foreach (var c in vendordata.ToList())
+                                        {
+                                            <option value="@c.firm_name">@c.firm_name</option>
+                                        }
+                                    </InputSelect>
+                                    <ValidationMessage For="() => model.vendorName" />
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label">Pin Code</label>
+                                    <InputNumber class="form-control" @bind-Value="model.VendorPincode" maxlength="6" @oninput="async () => { if(model.VendorPincode.ToString().Length == 6) await SeachPin(); }" @onblur="SeachPin" />
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label">Vendor Location</label>
+                                    <InputSelect id="vendorLocation" @bind-Value="model.vendorLocation" class="form-select">
+                                        <option selected>- Select -</option>
+                                        @foreach (var a in FirstAdd.ToList())
+                                        {
+                                            <option value="@a.Name,@a.District">@a.Name,@a.District</option>
+                                        }
+                                    </InputSelect>
+                                </div>
+
+                                @if (!string.IsNullOrWhiteSpace(model.vendorName) && model.vendorName != "- Select -")
+                                {
+                                    <div class="col-md-3">
+                                        <label class="form-label">Deputation Status</label>
+                                        <InputSelect id="DeputationCompanyStatus"
+                                                     @bind-Value="model.DeputationCompanyStatus"
+                                                     class="form-select"
+                                                     @onchange="OnDeputationCompanyChanged">
+                                            @foreach (var s in Enum.GetValues(typeof(DeputationCompanyStatus)))
+                                            {
+                                                <option value="@s">@s</option>
+                                            }
+                                        </InputSelect>
+                                        <ValidationMessage For="() => model.DeputationCompanyStatus" />
+                                    </div>
+                                    @if (model.DeputationCompanyStatus?.ToString() == "Deputation")
+                                    {
+                                        <div class="col-md-3">
+                                            <label class="form-label">Deputation Start Date</label>
+                                            <InputDate id="DeputationStartDate" @bind-Value="model.DeputationStartDate" class="form-control" />
+                                        </div>
+                                        <div class="col-md-3">
+                                            <label class="form-label">Deputation End Date</label>
+                                            <InputDate id="DeputationEndDate" @bind-Value="model.DeputationEndDate" class="form-control" />
+                                            <ValidationMessage For="() => model.DeputationEndDate" />
+                                        </div>
+                                    }
+                                }
+                            </div>
+                        </div>
+                    </div>
+
+                    @* ========== SECTION 7: Resignation (only when Resigned) ========== *@
+                    @if (model.Status.Equals(EmployeeStatus.Resigned))
+                    {
+                        <div class="form-section">
+                            <div class="form-section-head">
+                                <i class="bi bi-door-open text-danger"></i> Resignation
+                            </div>
+                            <div class="form-section-body">
+                                <div class="d-flex align-items-center gap-3 flex-wrap">
+                                    <div class="small">
+                                        <div><strong>Resigned:</strong> @(model.ResignedDate?.ToDisplayDate() ?? "-")</div>
+                                        <div><strong>Relieving:</strong> @((RelievingDate ?? (model.DateOfLeaving != default ? model.DateOfLeaving : null))?.ToDisplayDate() ?? "-")</div>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-outline-primary" @onclick="OpenResignationDialog">
+                                        <i class="bi bi-pencil"></i> Update
+                                    </button>
+                                </div>
+                                <ValidationMessage For="() => model.DateOfLeaving" />
+                            </div>
+                        </div>
+                    }
+
+                    @* ========== SECTION 8: Documents ========== *@
+                    <div class="form-section">
+                        <div class="form-section-head">
+                            <i class="bi bi-paperclip"></i> Documents
+                            <span class="form-section-sub">max 2 MB each</span>
+                        </div>
+                        <div class="form-section-body">
+                            <div class="row g-2">
+                                <div class="col-md-6">
+                                    <label class="form-label">Aadhaar</label>
+                                    <div class="input-group">
+                                        <InputFile id="aadharfile" OnChange="@LoadAadhaarFiles" class="form-control" accept=".pdf, image/jpeg, image/jpg, image/png" />
+                                        <span class="input-group-text p-1">
+                                            <FileThumb ViewUrl="@(string.IsNullOrEmpty(AdharView) ? "" : Uri.EscapeUriString(AdharView))"
+                                                       HasNewSelection="@(aadhaarFile != null)"
+                                                       OnPreview="@((string u) => { ShowPreview = true; filePath = u; })" />
+                                        </span>
+                                    </div>
+                                    <div class="text-danger small">@SizeLimitInfoAadhar</div>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">PAN Card</label>
+                                    <div class="input-group">
+                                        <InputFile id="panfile" OnChange="@LoadPanFiles" class="form-control" accept=".pdf, image/jpeg, image/jpg, image/png" />
+                                        <span class="input-group-text p-1">
+                                            <FileThumb ViewUrl="@(string.IsNullOrEmpty(PanView) ? "" : Uri.EscapeUriString(PanView))"
+                                                       HasNewSelection="@(panCardFile != null)"
+                                                       OnPreview="@((string u) => { ShowPreview = true; filePath = u; })" />
+                                        </span>
+                                    </div>
+                                    <div class="text-danger small">@SizeLimitInfoPan</div>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">Check / Passbook</label>
+                                    <div class="input-group">
+                                        <InputFile id="passbookfile" OnChange="@LoadBankFiles" class="form-control" accept=".pdf, image/jpeg, image/jpg, image/png" />
+                                        <span class="input-group-text p-1">
+                                            <FileThumb ViewUrl="@(string.IsNullOrEmpty(BankPassView) ? "" : Uri.EscapeUriString(BankPassView))"
+                                                       HasNewSelection="@(bankPassbookFile != null)"
+                                                       OnPreview="@((string u) => { ShowPreview = true; filePath = u; })" />
+                                        </span>
+                                    </div>
+                                    <div class="text-danger small">@SizeLimitInfoPassbook</div>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">Certificate / Marksheet</label>
+                                    <div class="input-group">
+                                        <InputFile id="certificatefile" OnChange="@LoadCertificateFiles" class="form-control" accept=".pdf, image/jpeg, image/jpg, image/png" />
+                                        <span class="input-group-text p-1">
+                                            <FileThumb ViewUrl="@(string.IsNullOrEmpty(CertificateView) ? "" : Uri.EscapeUriString(CertificateView))"
+                                                       HasNewSelection="@(certificateFiles != null)"
+                                                       OnPreview="@((string u) => { ShowPreview = true; filePath = u; })" />
+                                        </span>
+                                    </div>
+                                    <div class="text-danger small">@SizeLimitInfoCertificate</div>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">Profile Pic</label>
+                                    <div class="input-group">
+                                        <InputFile id="ProfilePicfile" OnChange="@LoademployeeProfilePhoto" class="form-control" accept="image/jpeg, image/jpg, image/png" />
+                                        <span class="input-group-text p-1">
+                                            <FileThumb ViewUrl="@(string.IsNullOrEmpty(ProfilePicView) ? "" : Uri.EscapeUriString(ProfilePicView))"
+                                                       HasNewSelection="@(employeeProfilePhoto != null)"
+                                                       OnPreview="@((string u) => { ShowPreview = true; filePath = u; })" />
+                                        </span>
+                                    </div>
+                                    <div class="text-danger small">@SizeLimitInfoProfilePic</div>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">Resume</label>
+                                    <div class="input-group">
+                                        <InputFile id="resumefile" OnChange="@LoadEmployeeResume" class="form-control" accept=".pdf, image/jpeg, image/jpg, image/png" />
+                                        <span class="input-group-text p-1">
+                                            <FileThumb ViewUrl="@(string.IsNullOrEmpty(ResumeView) ? "" : Uri.EscapeUriString(ResumeView))"
+                                                       HasNewSelection="@(employeeResume != null)"
+                                                       OnPreview="@((string u) => { ShowPreview = true; filePath = u; })" />
+                                        </span>
+                                    </div>
+                                    <div class="text-danger small">@SizeLimitInfoResume</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    @* ========== SECTION 9: Permanent Address ========== *@
+                    <div class="form-section">
+                        <div class="form-section-head">
+                            <i class="bi bi-geo-alt"></i> Permanent Address
+                            <span class="form-section-sub">enter PIN first — state &amp; country auto-fill</span>
+                        </div>
+                        <div class="form-section-body">
+                            <div class="row g-2">
+                                <div class="col-md-3">
+                                    <label class="form-label required-field">PIN Code</label>
+                                    <input id="PPin" type="text" @bind="model.PPin" @bind:event="oninput"
+                                           @bind:after="LookupPermanentPin"
+                                           class="form-control" maxlength="6"
+                                           placeholder="6-digit PIN" inputmode="numeric" />
+                                    @if (permPinLookedUp)
+                                    {
+                                        <div class="text-success small mt-1"><i class="bi bi-check-circle-fill"></i> state &amp; country auto-filled</div>
+                                    }
+                                    else if (permPinLookingUp)
+                                    {
+                                        <div class="text-muted small mt-1"><span class="spinner-border spinner-border-sm" style="width:0.7rem;height:0.7rem;"></span> looking up…</div>
+                                    }
+                                    <ValidationMessage For="() => model.PPin" />
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label required-field">State</label>
+                                    <InputText id="PState" @bind-Value="model.PState" class="form-control" />
+                                    <ValidationMessage For="() => model.PState" />
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label required-field">Country</label>
+                                    <InputText id="PCountry" @bind-Value="model.PCountry" class="form-control" />
+                                    <ValidationMessage For="() => model.PCountry" />
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label">District</label>
+                                    <input type="text" class="form-control" value="@permDistrict" readonly placeholder="auto from PIN" />
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label required-field">Address</label>
+                                    <InputText id="PermanentAddress" @bind-Value="model.PermanentAddress" class="form-control" />
+                                    <ValidationMessage For="() => model.PermanentAddress" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    @* ========== SECTION 10: Current Address ========== *@
+                    <div class="form-section">
+                        <div class="form-section-head">
+                            <i class="bi bi-house"></i> Current Address
+                        </div>
+                        <div class="form-section-body">
+                            <div class="form-check mb-2">
+                                <input class="form-check-input" id="sameAsPerm" type="checkbox" @bind="@model.checkbox" @oninput="CopyAddress">
+                                <label class="form-check-label small" for="sameAsPerm">Same as permanent address</label>
+                            </div>
+                            <div class="row g-2">
+                                <div class="col-md-3">
+                                    <label class="form-label">PIN Code</label>
+                                    <input id="CPin" type="text" @bind="model.CPin" @bind:event="oninput"
+                                           @bind:after="LookupCurrentPin"
+                                           class="form-control" maxlength="6"
+                                           placeholder="6-digit PIN" inputmode="numeric" />
+                                    @if (currPinLookedUp)
+                                    {
+                                        <div class="text-success small mt-1"><i class="bi bi-check-circle-fill"></i> state &amp; country auto-filled</div>
+                                    }
+                                    else if (currPinLookingUp)
+                                    {
+                                        <div class="text-muted small mt-1"><span class="spinner-border spinner-border-sm" style="width:0.7rem;height:0.7rem;"></span> looking up…</div>
+                                    }
+                                    <ValidationMessage For="() => model.CPin" />
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label">State</label>
+                                    <InputText id="CState" @bind-Value="model.CState" class="form-control" />
+                                    <ValidationMessage For="() => model.CState" />
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label">Country</label>
+                                    <InputText id="CCountry" @bind-Value="model.CCountry" class="form-control" />
+                                    <ValidationMessage For="() => model.CCountry" />
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label">District</label>
+                                    <input type="text" class="form-control" value="@currDistrict" readonly placeholder="auto from PIN" />
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label">Address</label>
+                                    <InputText id="CurrentAddress" @bind-Value="model.CurrentAddress" class="form-control" />
+                                    <ValidationMessage For="() => model.CurrentAddress" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    @* ========== SECTION 10: Bank ========== *@
+                    <div class="form-section">
+                        <div class="form-section-head">
+                            <i class="bi bi-bank"></i> Bank Details
+                        </div>
+                        <div class="form-section-body">
+                            <div class="row g-2">
+                                <div class="col-md-4">
+                                    <label class="form-label required-field">Bank Name</label>
+                                    <InputText id="EmpBankName" @bind-Value="model.EmpBankName" class="form-control" />
+                                    <ValidationMessage For="() => model.EmpBankName" />
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label">Account Name</label>
+                                    <InputText id="EmpAccountName" @bind-Value="model.EmpAccountName" class="form-control" />
+                                    <ValidationMessage For="() => model.EmpAccountName" />
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label required-field">Account Number</label>
+                                    <InputText id="EmpBankAccNumber" @bind-Value="model.EmpBankAccNumber" class="form-control" />
+                                    <ValidationMessage For="() => model.EmpBankAccNumber" />
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label required-field">IFSC</label>
+                                    <InputText id="EmpBankIfsc" @bind-Value="model.EmpBankIfsc" class="form-control" />
+                                    <ValidationMessage For="() => model.EmpBankIfsc" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    @* ========== SECTION 11: Insurance / Dependents ========== *@
+                    <div class="form-section">
+                        <div class="form-section-head">
+                            <i class="bi bi-shield-check"></i> Insurance &amp; Dependents
+                            <button type="button" class="btn btn-sm btn-outline-primary ms-auto" @onclick="AddEmployeeInsurance">
+                                <i class="bi bi-plus-lg"></i> Add Row
+                            </button>
+                        </div>
+                        <div class="form-section-body">
+                            <div class="table-responsive">
+                                <table class="table table-sm table-striped table-bordered mb-0">
+                                    <thead>
+                                        <tr>
+                                            <th style="width: 40px;">SN</th>
+                                            <th class="name-column">Name</th>
+                                            <th style="width: 110px;">Relation</th>
+                                            <th style="width: 140px;">DOB</th>
+                                            <th style="width: 150px;">Aadhaar</th>
+                                            <th style="width: 70px;">Age</th>
+                                            <th style="width: 50px;"></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var e in EmployeeInsurance.Select((value, index) => new { value, index }))
+                                        {
+                                            if (e.value.DOB == default(DateTime))
+                                            {
+                                                e.value.DOB = DateTime.Today;
+                                            }
+                                            <tr>
+                                                <td>@(e.index + 1)</td>
+                                                <td><input type="text" class="form-control form-control-sm" @bind="@e.value.Name" /></td>
+                                                <td>
+                                                    <select class="form-select form-select-sm" @bind="@e.value.Relation">
+                                                        @foreach (var relation in Enum.GetValues(typeof(Relation)).Cast<Relation>())
+                                                        {
+                                                            <option value="@relation">@relation</option>
+                                                        }
+                                                    </select>
+                                                </td>
+                                                <td>
+                                                    <InputDate class="form-control form-control-sm" @bind-Value="@e.value.DOB" />
+                                                </td>
+                                                <td><input type="text" class="form-control form-control-sm" @bind="@e.value.Aadhaar" /></td>
+                                                <td>
+                                                    <input type="text" class="form-control form-control-sm" value="@(CalculateAge(e.value.DOB))" readonly />
+                                                </td>
+                                                <td class="text-center">
+                                                    <a title="Remove" style="cursor:pointer;" @onclick="() => RemoveEmployeeInsurance(e.value)">
+                                                        <i class="bi bi-trash text-danger"></i>
+                                                    </a>
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    @* ========== SECTION 12: Portal Permissions ========== *@
+                    <div class="form-section">
+                        <div class="form-section-head">
+                            <i class="bi bi-shield-lock"></i> Portal Permissions
+                            <span class="form-section-sub">
+                                SharePoint sync is <strong>@(model.SharepointSync ? "on" : "off")</strong>
+                            </span>
+                        </div>
+                        <div class="form-section-body">
+                            <div class="row g-2 align-items-center">
+                                <div class="col-md-3">
+                                    <div class="form-check form-switch">
+                                        <input type="checkbox" class="form-check-input" id="spSync" @bind="model.SharepointSync" />
+                                        <label class="form-check-label small" for="spSync">SharePoint Sync</label>
+                                    </div>
+                                </div>
+                                <div class="col-md-3">
+                                    <div class="form-check form-switch">
+                                        <input type="checkbox" class="form-check-input" id="spPortal" @bind="model.SharepointPortal" />
+                                        <label class="form-check-label small" for="spPortal">Portal Access</label>
+                                    </div>
+                                </div>
+                                <div class="col-md-3">
+                                    <div class="form-check form-switch">
+                                        <input type="checkbox" class="form-check-input" id="cms" @bind="model.CMS" />
+                                        <label class="form-check-label small" for="cms">CMS</label>
+                                    </div>
+                                </div>
+                            </div>
+
+                            @if (model.SharepointPortal)
+                            {
+                                model.LM = true;
+                                model.EMS = true;
+                            }
+                            else
+                            {
+                                model.LM = false;
+                                model.EMS = false;
+                            }
+
+                            <div class="row g-2 mt-2 align-items-end">
+                                <div class="col-md-1 pt-2">
+                                    <div class="form-check">
+                                        <input type="checkbox" @bind="model.EMS" class="form-check-input" disabled />
+                                        <label class="form-check-label small required-field">EMS</label>
+                                    </div>
+                                </div>
+                                @if (model.EMS)
+                                {
+                                    <div class="col-md-3">
+                                        <label class="form-label">Manager</label>
+                                        <DropdownSelect @bind-Value="selectedEmsId"
+                                                       EventDropdown="OnEMSChanged"
+                                                       DataSource="@EmployeeOptions(selectedEmsId)"
+                                                       EmptyText="-- Select --"
+                                                       Css="form-select" />
+                                        @if (selectedEMS != null) { model.EmsManagerEmpId = selectedEMS.EmployeeId; model.EmsManagerEmail = selectedEMS.EmailId; }
+                                        else if (submit)
+                                        {
+                                            <div class="text-danger small">Please select a manager</div>
+                                        }
+                                    </div>
+                                    <div class="col-md-3">
+                                        <label class="form-label">Manager ID</label>
+                                        <InputText id="EmsManagerEmpId" @bind-Value="model.EmsManagerEmpId" class="form-control" disabled placeholder="Employee ID" />
+                                        <ValidationMessage For="() => model.EmsManagerEmpId" />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label">Manager Email</label>
+                                        <InputText id="EmsManagerEmail" @bind-Value="model.EmsManagerEmail" class="form-control" disabled placeholder="email@domain.com" />
+                                    </div>
+                                }
+                            </div>
+
+                            <div class="row g-2 mt-2 align-items-end">
+                                <div class="col-md-1 pt-2">
+                                    <div class="form-check">
+                                        <input type="checkbox" @bind="model.LM" class="form-check-input" disabled />
+                                        <label class="form-check-label small required-field">LM</label>
+                                    </div>
+                                </div>
+                                @if (model.LM)
+                                {
+                                    <div class="col-md-3">
+                                        <label class="form-label">Manager</label>
+                                        <DropdownSelect @bind-Value="selectedLMId"
+                                                       EventDropdown="OnLMChanged"
+                                                       DataSource="@EmployeeOptions(selectedLMId)"
+                                                       EmptyText="-- Select --"
+                                                       Css="form-select" />
+                                        @if (selectedLM != null) { model.LmManagerEmpId = selectedLM.EmployeeId; model.LmManagerEmail = selectedLM.EmailId; }
+                                        else if (submit)
+                                        {
+                                            <div class="text-danger small">Please select a manager</div>
+                                        }
+                                    </div>
+                                    <div class="col-md-3">
+                                        <label class="form-label">Manager ID</label>
+                                        <InputText id="LmManagerEmpId" @bind-Value="model.LmManagerEmpId" class="form-control" disabled placeholder="Employee ID" />
+                                        <ValidationMessage For="() => model.LmManagerEmpId" />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label">Manager Email</label>
+                                        <InputText id="LmManagerEmail" @bind-Value="model.LmManagerEmail" class="form-control" disabled placeholder="email@domain.com" />
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+
+                    @* ========== SUBMIT / CLOSE ========== *@
+                    <div class="d-flex justify-content-end gap-2 mt-3 mb-3">
+                        <button type="button" class="btn btn-outline-secondary" @onclick="OnClose">
+                            <i class="bi bi-x-lg"></i> Close
+                        </button>
+                        <button type="submit" class="btn btn-success">
+                            <i class="bi bi-check2-circle"></i> Submit
+                        </button>
+                    </div>
+                </EditForm>
+           
+            <Dailog Title="@Message" Show="@show" OnCloseDialog="ResetForm">
+                @if (show)
+                {
+                    @if (TaskCompleted)
+                    {
+                        <div style="text-align:center;">
+                            @MessageBody
+                        </div>
+                    }
+                    else
+                    {
+                        <div style="text-align:center">
+                            <div class="lds-ellipsis"><div></div><div></div><div></div><div></div></div>
+                        </div>
+                    }
+                }
+            </Dailog>
+            <PageDialog Title="Add Skills" Show="AddSkill" OnCloseDialog="ClosePopUp">
+                <AddSkillComponent />
+            </PageDialog>
+
+            <PageDialog Title="Add Designtions" Show="AddDesigntions" OnCloseDialog="ClosePopUp">
+                <AddDesignationComponent OnSaveDesignation="HandleSaveDesignation" />
+            </PageDialog>
+
+            <PageDialog Title="Update Resignation Details" Show="ShowResignationDialog" OnCloseDialog="CloseResignationDialog">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label bold-font">Resigned Date</label>
+                                <input type="date"
+                                       class="form-control"
+                                       value="@(model.ResignedDate.HasValue? model.ResignedDate.Value.ToString("yyyy-MM-dd") : "")"
+                                       max="@(RelievingDate.HasValue? RelievingDate.Value.ToString("yyyy-MM-dd") : DateTime.Today.ToString("yyyy-MM-dd"))"
+                                       @onchange="(e) => model.ResignedDate = string.IsNullOrWhiteSpace(e.Value?.ToString()) ? (DateTime?)null : DateTime.Parse(e.Value.ToString())" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label bold-font">Relieving Date</label>
+                                <input type="date"
+                                       class="form-control"
+                                       value="@(RelievingDate.HasValue? RelievingDate.Value.ToString("yyyy-MM-dd") : "")"
+                                       min="@((model.ResignedDate ?? model.DateOfJoin.AddDays(1)).ToString("yyyy-MM-dd"))"
+                                       @onchange="(e) => RelievingDate = string.IsNullOrWhiteSpace(e.Value?.ToString()) ? (DateTime?)null : DateTime.Parse(e.Value.ToString())" />
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(ResignationValidationMessage))
+                    {
+                        <div class="col-12">
+                            <div class="alert alert-warning" role="alert">@ResignationValidationMessage</div>
+                        </div>
+                    }
+                </div>
+                <div class="d-flex justify-content-end mt-3">
+                    <button type="button" class="btn btn-secondary me-2" @onclick="CloseResignationDialog">Cancel</button>
+                    <button type="button" class="btn btn-primary" @onclick="SaveResignationDetails">Save</button>
+                </div>
+            </PageDialog>
+
+            <FilePreviewDailog Title="Preview" Show="ShowPreview" ClosePreview="ClosePreview">
+                <div style="width: 100%; overflow: auto;">
+                    @if (IsImageFile(filePath))
+                    {
+                        <ZoomableImageComponent ImageUrlPath="@filePath"
+                        ImageWidthInPx="400"
+                        ImageHeightInPx="400"
+                        ShowResetButton="true"
+                        DefaultScaleBy="0.1f" />
+                    }
+                    else
+                    {
+                        @* <iframe src="@filePath" style="height:400px; width:100%"></iframe> *@
+                        @* <a href="@filePath" target="_blank" rel="noopener noreferrer">Open PDF</a> *@
+                    }
+
+                </div>
+            </FilePreviewDailog>
+        </div>
+    </div>
+</div>
+    }
+</div>
+
+@code {
+
+    [Parameter]
+    public int Id { get; set; }
+    [Parameter]
+    public string Key { get; set; }
+    [Parameter]
+    public DateTime date { get; set; }
+
+    bool Onload = false;
+    bool EmailRequest = false;
+    private IEnumerable<dynamic> listItems;
+    bool submit = false;
+    private List<ClientBreadcrumbItem> breadcrumbItems = new();
+    private DesignationDTO? selectedDesigantion { get; set; }
+    private Employee? selectedManager { get; set; }
+    private Employee? selectedReference { get; set; }
+    private string? selectedEmsId { get; set; }
+    private string? selectedLMId { get; set; }
+
+
+    private bool IsImageFile(string filePath)
+    {
+        string[] imageExtensions = { ".jpg", ".jpeg", ".png", ".gif", ".bmp" }; // Add more extensions if needed
+
+        string extension = System.IO.Path.GetExtension(filePath);
+        return imageExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private async void HandleSaveDesignation(List<DesignationDTO> designations)
+    {
+        designation = new List<DesignationDTO>(await client.GetAllDesignations());
+    }
+
+    public string Title
+    {
+        get
+        {
+            return model?.Id > 0 ? "Modify Employee Data" : "Add Employee Data";
+        }
+    }
+
+    string filePath = string.Empty;
+    public bool AddSkill = false;
+    public bool AddDesigntions = false;
+    public bool ShowPreview = false;
+    Dictionary<int, List<int>> EmployeeSkillIds = new Dictionary<int, List<int>>();
+    private List<int> SelectedSkill { get; set; } = new();
+    private bool show = false;
+    public bool ShowResignationDialog = false;
+    private DateTime? RelievingDate;
+    private string ResignationValidationMessage = string.Empty;
+
+
+    string SizeLimitInfoAadhar = string.Empty;
+    string SizeLimitInfoPan = string.Empty;
+    string SizeLimitInfoPassbook = string.Empty;
+    string SizeLimitInfoCertificate = string.Empty;
+    string SizeLimitInfoProfilePic = string.Empty;
+    string SizeLimitInfoResume = string.Empty;
+
+    string Message = string.Empty;
+    string MessageBody = "Thank you!";
+    bool IsError = false;
+    bool IsSuccess = false;
+    bool TaskCompleted = false;
+    Employee model = new();
+    List<Company> company = new();
+    List<EntityVendorDto> vendordata = new();
+    List<DesignationDTO> designation = new();
+    List<EmployeeSkills> SkillOptions = new();
+    List<Employee> employee = new();
+    List<Department> dbDepartments = new();
+    EmployeeFilesMapping employeeFiles = new();
+
+    EmployeeOnboardingDto employeeOnboardingDto = new();
+
+    private IBrowserFile? aadhaarFile;
+    private IBrowserFile? panCardFile;
+    private IBrowserFile? bankPassbookFile;
+    private IBrowserFile? certificateFiles;
+    private IBrowserFile? employeeProfilePhoto;
+    private IBrowserFile? employeeResume;
+
+    // ----- Structured education (10th / 12th / Graduation / Post Graduation) -----
+    private EmployeeEducationDetail edu10 = new() { Level = QualificationLevel.Tenth };
+    private EmployeeEducationDetail edu12 = new() { Level = QualificationLevel.Twelfth };
+    private EmployeeEducationDetail eduGrad = new() { Level = QualificationLevel.Graduation };
+    private EmployeeEducationDetail eduPG = new() { Level = QualificationLevel.PostGraduation };
+    private IBrowserFile? cert10File;
+    private IBrowserFile? cert12File;
+    private IBrowserFile? certGradFile;
+    private IBrowserFile? certPGFile;
+    string SizeLimitInfoEdu = string.Empty;
+
+    // Passing-year options: current year back 60 years.
+    private readonly List<string> PassingYears =
+        Enumerable.Range(0, 60).Select(i => (DateTime.Today.Year - i).ToString()).ToList();
+
+    // ----- Experience payslips -----
+    private IBrowserFile? payslip1File;
+    private IBrowserFile? payslip2File;
+    private IBrowserFile? payslip3File;
+    string SizeLimitInfoPayslip = string.Empty;
+    string ExperienceValidationMessage = string.Empty;
+
+    private int _selectedExperienceYears;
+    private int SelectedExperienceYears
+    {
+        get => _selectedExperienceYears;
+        set
+        {
+            _selectedExperienceYears = value;
+            UpdateTotalYearsOfExperience();
+        }
+    }
+
+    private int _selectedExperienceMonths;
+    private int SelectedExperienceMonths
+    {
+        get => _selectedExperienceMonths;
+        set
+        {
+            _selectedExperienceMonths = value;
+            UpdateTotalYearsOfExperience();
+        }
+    }
+
+    private void UpdateTotalYearsOfExperience()
+    {
+        model.TotalYearsOfExperience = $"{SelectedExperienceYears} Years {SelectedExperienceMonths} Months";
+    }
+
+    private void ParseTotalYearsOfExperience(string? val)
+    {
+        if (string.IsNullOrWhiteSpace(val))
+        {
+            _selectedExperienceYears = 0;
+            _selectedExperienceMonths = 0;
+            return;
+        }
+
+        if (double.TryParse(val, out var d))
+        {
+            _selectedExperienceYears = (int)d;
+            _selectedExperienceMonths = (int)Math.Round((d - _selectedExperienceYears) * 12);
+            return;
+        }
+
+        var match = Regex.Match(val, @"(\d+)\s*Year", RegexOptions.IgnoreCase);
+        if (match.Success)
+        {
+            int.TryParse(match.Groups[1].Value, out _selectedExperienceYears);
+        }
+        else
+        {
+            _selectedExperienceYears = 0;
+        }
+
+        match = Regex.Match(val, @"(\d+)\s*Month", RegexOptions.IgnoreCase);
+        if (match.Success)
+        {
+            int.TryParse(match.Groups[1].Value, out _selectedExperienceMonths);
+        }
+        else
+        {
+            _selectedExperienceMonths = 0;
+        }
+    }
+
+    private class EduBlock
+    {
+        public QualificationLevel Level { get; set; }
+        public string Heading { get; set; } = string.Empty;
+        public string InstitutionLabel { get; set; } = string.Empty;
+        public string UploadLabel { get; set; } = string.Empty;
+        public EmployeeEducationDetail Entry { get; set; } = new();
+    }
+
+    private IEnumerable<EduBlock> EducationBlocks => new[]
+    {
+        new EduBlock { Level = QualificationLevel.Tenth,          Heading = "10th",            InstitutionLabel = "School Name",             UploadLabel = "Upload 10th Marksheet/Certificate",                 Entry = edu10 },
+        new EduBlock { Level = QualificationLevel.Twelfth,        Heading = "12th",            InstitutionLabel = "School Name",             UploadLabel = "Upload 12th Marksheet/Certificate",                 Entry = edu12 },
+        new EduBlock { Level = QualificationLevel.Graduation,     Heading = "Graduation",      InstitutionLabel = "College/University Name",  UploadLabel = "Upload Graduation Marksheet/Degree Certificate",     Entry = eduGrad },
+        new EduBlock { Level = QualificationLevel.PostGraduation, Heading = "Post Graduation", InstitutionLabel = "College/University Name",  UploadLabel = "Upload Post Graduation Marksheet/Degree Certificate", Entry = eduPG },
+    };
+
+    private void LoadEduCert(InputFileChangeEventArgs e, QualificationLevel level)
+    {
+        SizeLimitInfoEdu = string.Empty;
+        if (e.File.Size > FileSizeLimit) { SizeLimitInfoEdu = "File size is more then 2MB"; return; }
+        switch (level)
+        {
+            case QualificationLevel.Tenth: cert10File = e.File; break;
+            case QualificationLevel.Twelfth: cert12File = e.File; break;
+            case QualificationLevel.Graduation: certGradFile = e.File; break;
+            case QualificationLevel.PostGraduation: certPGFile = e.File; break;
+        }
+    }
+
+    private void LoadPayslip(InputFileChangeEventArgs e, int index)
+    {
+        SizeLimitInfoPayslip = string.Empty;
+        if (e.File.Size > FileSizeLimit) { SizeLimitInfoPayslip = "File size is more then 2MB"; return; }
+        switch (index)
+        {
+            case 1: payslip1File = e.File; break;
+            case 2: payslip2File = e.File; break;
+            case 3: payslip3File = e.File; break;
+        }
+    }
+
+    private void LoadEducationEntries()
+    {
+        var list = model.EmployeeEducationDetailsList ?? new List<EmployeeEducationDetail>();
+        edu10 = list.FirstOrDefault(x => x.Level == QualificationLevel.Tenth) ?? new EmployeeEducationDetail { Level = QualificationLevel.Tenth };
+        edu12 = list.FirstOrDefault(x => x.Level == QualificationLevel.Twelfth) ?? new EmployeeEducationDetail { Level = QualificationLevel.Twelfth };
+        eduGrad = list.FirstOrDefault(x => x.Level == QualificationLevel.Graduation) ?? new EmployeeEducationDetail { Level = QualificationLevel.Graduation };
+        eduPG = list.FirstOrDefault(x => x.Level == QualificationLevel.PostGraduation) ?? new EmployeeEducationDetail { Level = QualificationLevel.PostGraduation };
+    }
+
+    private List<EmployeeEducationDetail> AssembleEducationList()
+    {
+        var list = new List<EmployeeEducationDetail>();
+        foreach (var b in EducationBlocks)
+        {
+            b.Entry.Level = b.Level;
+            if (!string.IsNullOrWhiteSpace(b.Entry.InstitutionName)
+                || !string.IsNullOrWhiteSpace(b.Entry.PercentageOrCgpa)
+                || !string.IsNullOrWhiteSpace(b.Entry.PassingYear)
+                || !string.IsNullOrWhiteSpace(b.Entry.CertificateFile))
+            {
+                list.Add(b.Entry);
+            }
+        }
+        return list;
+    }
+
+
+    public List<EmployeeInsurance> EmployeeInsurance { get; set; } = new List<EmployeeInsurance>();
+    int SN = 0;
+    private void AddEmployeeInsurance()
+    {
+        EmployeeInsurance.Add(new EmployeeInsurance());
+    }
+    public List<PostOffice>  FirstAdd = new();
+
+    public async Task SeachPin()
+    {
+        var a = model.VendorPincode.ToString();
+
+        if (a.Length == 6){
+            var adrress = await client.GetAddrressbyPinCodeValue(model.VendorPincode??0);
+            FirstAdd = adrress.FirstOrDefault().PostOffices;
+        }
+        StateHasChanged();
+
+
+    }
+
+    // Visual flags shown under each PIN field
+    private bool permPinLookedUp;
+    private bool permPinLookingUp;
+    private string permDistrict = string.Empty;
+    private string _lastPermPin = string.Empty;
+
+    private bool currPinLookedUp;
+    private bool currPinLookingUp;
+    private string currDistrict = string.Empty;
+    private string _lastCurrPin = string.Empty;
+
+    /// <summary>
+    /// Fetch State + Country + District from https://api.postalpincode.in when a
+    /// valid 6-digit PIN is entered in the Permanent Address block. Fires on both
+    /// oninput (via @bind-Value:event) and onblur — we dedupe using _lastPermPin
+    /// so the API is called only once per distinct 6-digit value.
+    /// </summary>
+    private async Task LookupPermanentPin()
+    {
+        if (!TryParsePin(model.PPin, out var pin))
+        {
+            permPinLookedUp = false;
+            permDistrict = "";
+            return;
+        }
+        if (_lastPermPin == model.PPin) return; // already looked up this exact value
+        _lastPermPin = model.PPin;
+
+        permPinLookedUp = false;
+        permPinLookingUp = true;
+        StateHasChanged();
+
+        try
+        {
+            var resp = await client.GetAddrressbyPinCodeValue(pin);
+            var po = resp?.FirstOrDefault()?.PostOffices?.FirstOrDefault();
+            if (po != null && !string.IsNullOrWhiteSpace(po.State))
+            {
+                model.PState = po.State ?? "";
+                model.PCountry = string.IsNullOrWhiteSpace(po.Country) ? "India" : po.Country;
+                permDistrict = po.District ?? "";
+                permPinLookedUp = true;
+            }
+        }
+        catch { /* silent — user can fill manually */ }
+        finally
+        {
+            permPinLookingUp = false;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>Same as <see cref="LookupPermanentPin"/> but for Current Address.</summary>
+    private async Task LookupCurrentPin()
+    {
+        if (!TryParsePin(model.CPin, out var pin))
+        {
+            currPinLookedUp = false;
+            currDistrict = "";
+            return;
+        }
+        if (_lastCurrPin == model.CPin) return;
+        _lastCurrPin = model.CPin;
+
+        currPinLookedUp = false;
+        currPinLookingUp = true;
+        StateHasChanged();
+
+        try
+        {
+            var resp = await client.GetAddrressbyPinCodeValue(pin);
+            var po = resp?.FirstOrDefault()?.PostOffices?.FirstOrDefault();
+            if (po != null && !string.IsNullOrWhiteSpace(po.State))
+            {
+                model.CState = po.State ?? "";
+                model.CCountry = string.IsNullOrWhiteSpace(po.Country) ? "India" : po.Country;
+                currDistrict = po.District ?? "";
+                currPinLookedUp = true;
+            }
+        }
+        catch { }
+        finally
+        {
+            currPinLookingUp = false;
+            StateHasChanged();
+        }
+    }
+
+    private static bool TryParsePin(string? pinStr, out int pin)
+    {
+        pin = 0;
+        if (string.IsNullOrWhiteSpace(pinStr)) return false;
+        pinStr = pinStr.Trim();
+        return pinStr.Length == 6 && int.TryParse(pinStr, out pin);
+    }
+
+    private void RemoveEmployeeInsurance(EmployeeInsurance e)
+    {
+        EmployeeInsurance.Remove(e);
+    }
+
+    private int CalculateAge(DateTime dob)
+    {
+        var today = DateTime.Today;
+        var age = today.Year - dob.Year;
+        if (dob.Date > today.AddYears(-age)) age--;
+        return age;
+    }
+
+    private async Task LoadAadhaarFiles(InputFileChangeEventArgs e)
+    {
+        SizeLimitInfoAadhar = string.Empty;
+        //if(e.File.Size > 2097152)
+        if (e.File.Size > FileSizeLimit)
+        {
+            SizeLimitInfoAadhar = "File size is more then 2MB";
+            aadhaarFile = null;
+        }
+        else
+        {
+            aadhaarFile = e.File;
+        }
+    }
+    private async Task LoadPanFiles(InputFileChangeEventArgs e)
+    {
+        panCardFile = e.File;
+        SizeLimitInfoPan = string.Empty;
+        if (e.File.Size > FileSizeLimit)
+        {
+            SizeLimitInfoPan = "File size is more then 2MB";
+            panCardFile = null;
+        }
+        else
+        {
+            panCardFile = e.File;
+        }
+    }
+
+    private async Task LoadBankFiles(InputFileChangeEventArgs e)
+    {
+        SizeLimitInfoPassbook = string.Empty;
+        if (e.File.Size > FileSizeLimit)
+        {
+            SizeLimitInfoPassbook = "File size is more then 2MB";
+            bankPassbookFile = null;
+        }
+        else
+        {
+            bankPassbookFile = e.File;
+        }
+    }
+
+    private async Task LoadCertificateFiles(InputFileChangeEventArgs e)
+    {
+        SizeLimitInfoCertificate = string.Empty;
+        if (e.File.Size > FileSizeLimit)
+        {
+            SizeLimitInfoCertificate = "File size is more then 2MB";
+            certificateFiles = null;
+        }
+        else
+        {
+            certificateFiles = e.File;
+        }
+    }
+    private async Task LoademployeeProfilePhoto(InputFileChangeEventArgs e)
+    {
+        SizeLimitInfoProfilePic = string.Empty;
+        //if(e.File.Size > 2097152)
+        if (e.File.Size > FileSizeLimit)
+        {
+            SizeLimitInfoProfilePic = "File size is more then 2MB";
+            employeeProfilePhoto = null;
+        }
+        else
+        {
+            employeeProfilePhoto = e.File;
+        }
+    }
+    private void OnDeputationCompanyChanged(ChangeEventArgs e)
+    {
+        model.DeputationCompanyStatus = e.Value?.ToString();
+        StateHasChanged(); // Ensures the UI re-renders
+    }
+    private async Task LoadEmployeeResume(InputFileChangeEventArgs e)
+    {
+        SizeLimitInfoResume = string.Empty;
+        ResumeView = string.Empty;
+        //if(e.File.Size > 2097152)
+        if (e.File.Size > FileSizeLimit)
+        {
+            SizeLimitInfoResume = "File size is more then 2MB";
+            employeeResume = null;
+        }
+        else
+        {
+            employeeResume = e.File;
+        }
+    }
+
+    public void Init()
+    {
+        model = new Employee();
+        model.DateOfJoin = DateTime.Today;   // or DateTime.Now
+        ParseTotalYearsOfExperience(model.TotalYearsOfExperience);
+    }
+
+
+    private string BaseUri = string.Empty;
+    string AdharView = string.Empty;
+    string PanView = string.Empty;
+    string BankPassView = string.Empty;
+    string CertificateView = string.Empty;
+    string ProfilePicView = string.Empty;
+    string ResumeView = string.Empty;
+
+    // --- paste into your @code block ---
+
+    /// <summary>
+    /// What a bootstrap task produced, or nothing if it failed. Task.Result would rethrow the very
+    /// exception the caller has already decided not to fail on, and one refused list should not
+    /// empty the four beside it.
+    /// </summary>
+    private static IEnumerable<T> Settled<T>(Task<IEnumerable<T>> task) =>
+        task.IsCompletedSuccessfully ? task.Result ?? Enumerable.Empty<T>() : Enumerable.Empty<T>();
+
+    private static IEnumerable<T> Settled<T>(Task<List<T>> task) =>
+        task.IsCompletedSuccessfully ? (IEnumerable<T>)(task.Result ?? new List<T>()) : Enumerable.Empty<T>();
+
+    protected override async Task OnInitializedAsync()
+    {
+        Onload = true;
+        BaseUri = NavigationManager.BaseUri;
+
+        // Kick off independent bootstraps in parallel
+        var skillTask       = client.GetAllSkill();
+        var companyTask     = client.GetAllCompany();
+        var employeeTask    = client.GetAllEmployee();
+        var designationTask = client.GetAllDesignations();
+        var vendorTask      = client.getAllVendordetail();
+
+        // Each of these is behind its own permission and throws on a 403, so Task.WhenAll faults on
+        // the first refusal. Awaited bare that escapes OnInitializedAsync into blazor-error-ui and
+        // kills the app; the lists are independent, so each is materialized on its own and a
+        // refused one leaves an empty dropdown rather than a dead page.
+        try { await Task.WhenAll(skillTask, companyTask, employeeTask, designationTask, vendorTask); }
+        catch (Exception ex) { logger.LogWarning(ex, "Some employee form reference data could not be loaded."); }
+
+        // Materialize once
+        SkillOptions = Settled(skillTask).ToList();
+        company      = Settled(companyTask).ToList();
+        employee     = Settled(employeeTask).ToList();
+        designation  = Settled(designationTask).ToList();
+        vendordata   = Settled(vendorTask).ToList();
+
+        try
+        {
+            dbDepartments = await _httpClient.GetFromJsonAsync<List<Department>>("api/master/departments") ?? new();
+        }
+        catch
+        {
+            dbDepartments = new();
+        }
+
+        if (!dbDepartments.Any())
+        {
+            dbDepartments = Enum.GetNames(typeof(Departments))
+                .Select(name => new Department { Name = name })
+                .ToList();
+        }
+
+        // Fast lookups for later
+        var employeeById    = employee
+            .Where(e => !string.IsNullOrWhiteSpace(e.EmployeeId))
+            .GroupBy(e => e.EmployeeId)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+
+        var employeeByEmail = employee
+            .Where(e => !string.IsNullOrWhiteSpace(e.EmailId))
+            .GroupBy(e => e.EmailId)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        var designationByName = designation
+            .Where(d => !string.IsNullOrWhiteSpace(d.Designation))
+            .GroupBy(d => d.Designation)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        if (EmployeeInsurance.Count == 0)
+            EmployeeInsurance.Add(new EmployeeInsurance());
+
+        // ===== KEY-DRIVEN PATH =====
+        if (!string.IsNullOrWhiteSpace(Key))
+        {
+            var response = await client.GetOnboardingDataByKey(Key);
+            if (response?.IsSuccess == true && response.Result is { } data)
+            {
+                employeeOnboardingDto               = data;
+                model.CompanyCode                   = data.CompanyCode;
+                model.EmployeeName                  = data.Name;
+                model.fatherName                    = data.fatherName;
+                model.EmergencyContactNumber        = data.EmergencyContactNumber;
+                model.MobileNumber                  = data.MobileNumber;
+                model.DateOfBirth                   = data.DateOfBirth;
+                model.AadhaarNumber                 = data.AadhaarNumber;
+                model.PANNumber                     = data.PANNumber;
+                model.UANNo                         = data.UANNo;
+                model.EmployeeEducation             = data.EmployeeGraduation;
+                model.EmployeeEducationDetails      = data.EmployeeEducationDetails;
+                if (!string.IsNullOrWhiteSpace(data.EmployeeEducationDetails))
+                {
+                    try
+                    {
+                        var list = JsonConvert.DeserializeObject<List<EmployeeEducationDetail>>(data.EmployeeEducationDetails) ?? new List<EmployeeEducationDetail>();
+                        var e10 = list.FirstOrDefault(x => x.Level == QualificationLevel.Tenth);
+                        if (e10 != null) { edu10.InstitutionName = e10.InstitutionName; edu10.PercentageOrCgpa = e10.PercentageOrCgpa; edu10.PassingYear = e10.PassingYear; edu10.CertificateFile = e10.CertificateFile; }
+                        var e12 = list.FirstOrDefault(x => x.Level == QualificationLevel.Twelfth);
+                        if (e12 != null) { edu12.InstitutionName = e12.InstitutionName; edu12.PercentageOrCgpa = e12.PercentageOrCgpa; edu12.PassingYear = e12.PassingYear; edu12.CertificateFile = e12.CertificateFile; }
+                        var eGrad = list.FirstOrDefault(x => x.Level == QualificationLevel.Graduation);
+                        if (eGrad != null) { eduGrad.InstitutionName = eGrad.InstitutionName; eduGrad.PercentageOrCgpa = eGrad.PercentageOrCgpa; eduGrad.PassingYear = eGrad.PassingYear; eduGrad.CertificateFile = eGrad.CertificateFile; }
+                        var ePG = list.FirstOrDefault(x => x.Level == QualificationLevel.PostGraduation);
+                        if (ePG != null) { eduPG.InstitutionName = ePG.InstitutionName; eduPG.PercentageOrCgpa = ePG.PercentageOrCgpa; eduPG.PassingYear = ePG.PassingYear; eduPG.CertificateFile = ePG.CertificateFile; }
+                    }
+                    catch { }
+                }
+                model.PermanentAddress              = data.PermanentAddress;
+                model.PCountry                      = data.PCountry;
+                model.PState                        = data.PState;
+                model.PPin                          = data.PPin;
+                model.checkbox                      = data.checkbox;
+                model.CurrentAddress                = data.CurrentAddress;
+                model.CCountry                      = data.CCountry;
+                model.CState                        = data.CState;
+                model.CPin                          = data.CPin;
+                model.EmpBankName                   = data.EmpBankName;
+                model.EmpAccountName                = data.EmpAccountName;
+                model.EmpBankAccNumber              = data.EmpBankAccNumber;
+                model.EmpBankIfsc                   = data.EmpBankIfsc;
+                model.Designation                   = data.Designation;
+                model.ReportingTo                   = data.ReportingTo;   // string id (consistent with dropdown)
+                model.Reference                     = data.Reference;     // string id
+                model.EmailId                       = data.ExternalEmailId;
+                model.ExternalEmailId               = data.ExternalEmailId;
+                model.OtherSkills                   = data.OtherSkills;
+                model.DateOfJoin                    = (date != DateTime.MinValue ? date : DateTime.Now);
+                model.Title                         = data.Title;
+                model.Gender                        = data.Gender;
+                model.MaritalStatus                 = data.MaritalStatus;
+                model.EmploymentType                = data.EmploymentType;
+                model.PreviousCompanyName           = data.PreviousCompanyName;
+                model.PreviousDesignation           = data.PreviousDesignation;
+                model.TotalYearsOfExperience        = data.TotalYearsOfExperience;
+                model.PreviousDateOfJoining         = data.PreviousDateOfJoining;
+                model.LastWorkingDay                = data.LastWorkingDay;
+                ParseTotalYearsOfExperience(model.TotalYearsOfExperience);
+
+                // Selections with O(1) lookups
+                selectedManager     = TryGet(employeeById, data.ReportingTo);
+                selectedReference   = TryGet(employeeById, data.Reference);
+                selectedDesigantion = TryGet(designationByName, data.Designation);
+
+                // Skills + file previews
+                SelectedSkill = ParseSkillIds(data.SkillIDs);
+                SetViewUrlsFromFiles(BaseUri,
+                    aadhaar:  data.AadhaarFile,
+                    pan:      data.PanFile,
+                    bank:     data.BankPassbookFile,
+                    cert:     data.CertificateFile,
+                    photo:    data.ProfilePhotoFile,
+                    resume:   data.ResumeFile);
+
+                if (!string.IsNullOrWhiteSpace(data.CompanyCode))
+                    GetEmployeeId();
+            }
+        }
+        // ===== ID-DRIVEN PATH =====
+        else if (Id > 0)
+        {
+            // start all independent calls immediately
+            var modelTask      = client.GetEmployeeById(Id);
+            var insuranceTask  = client.GetEmployeeInsuranceById(Id);
+            var skillIdsTask   = client.GetEmployeeSkillsIDs(Id);
+            var filesTask      = GetEmployeeFiles(Id);
+
+            // fetch core model first (unlocks dependent calls)
+             model = await modelTask;
+             LoadEducationEntries();
+             ParseTotalYearsOfExperience(model.TotalYearsOfExperience);
+
+            // dependent calls
+            var searchPinTask   = SeachPin(); // uses model.VendorPincode
+
+            Task sharepointTask = Task.CompletedTask;
+            if (model.SharepointSync && !string.IsNullOrWhiteSpace(model.AadhaarNumber))
+            {
+                sharepointTask = Task.Run(async () =>
+                {
+                    var listData = await client.GetListItemByEmail(model.AadhaarNumber);
+                    if (listData is null)
+                    {
+                        model.SharepointPortal = false;
+                        model.LM  = false;
+                        model.EMS = false;
+                        model.CMS = false;
+                        selectedLM = null;
+                        selectedLMId = null;
+                        selectedEMS = null;
+                        selectedEmsId = null;
+                        return;
+                    }
+
+                    model.SharepointPortal = listData.Portal;
+                    model.LM  = listData.LM;
+                    model.EMS = listData.EMS;
+                    model.CMS = listData.CMS;
+
+                    selectedLM  = TryGet(employeeByEmail, listData.LMManagerEmail);
+                    selectedLMId = selectedLM?.EmployeeId;
+
+                    selectedEMS = TryGet(employeeByEmail, listData.EMSManagerEmail);
+                    selectedEmsId = selectedEMS?.EmployeeId;
+                });
+            }
+
+            await Task.WhenAll(insuranceTask, skillIdsTask, filesTask, searchPinTask, sharepointTask);
+
+            EmployeeInsurance = (await insuranceTask)!.ToList();
+
+            // optional filter: drop current user from pickers
+            if (!string.IsNullOrWhiteSpace(model.EmailId))
+                employee = employee.Where(x => !string.Equals(x.EmailId, model.EmailId, StringComparison.OrdinalIgnoreCase)).ToList();
+
+            // Selections via dictionaries
+            selectedManager     = TryGet(employeeById, model.ReportingTo);
+            selectedReference   = TryGet(employeeById, model.Reference);
+            selectedDesigantion = TryGet(designationByName, model.Designation);
+
+            // Skills
+            var skillIds = await skillIdsTask;
+            SelectedSkill = (skillIds ?? Enumerable.Empty<EmployeeSkillMapping>())
+                            .Select(s => s.EmployeeSkillId)
+                            .Distinct()
+                            .ToList();
+
+            // Files
+            employeeFiles = await filesTask;
+            if (employeeFiles is not null)
+            {
+                SetViewUrlsFromFiles(BaseUri,
+                    aadhaar: employeeFiles.AadhaarFile,
+                    pan:     employeeFiles.PanFile,
+                    bank:    employeeFiles.BankPassbookFile,
+                    cert:    employeeFiles.CertificateFile,
+                    photo:   employeeFiles.ProfilePhotoFile,
+                    resume:  employeeFiles.ResumeFile);
+            }
+        }
+        else
+        {
+            Init();
+        }
+
+        if (model.Status == EmployeeStatus.Resigned)
+        {
+            if (model.ResignedDate is null && model.DateOfLeaving != default)
+            {
+                model.ResignedDate = model.DateOfLeaving;
+            }
+
+            RelievingDate = model.DateOfLeaving != default ? model.DateOfLeaving : RelievingDate;
+        }
+        else
+        {
+            // ✅ Resigned nahi hai to old leaving/resigned clear karo
+            model.ResignedDate = null;
+            model.DateOfLeaving = default;   // (agar DateOfLeaving DateTime hai)
+            RelievingDate = null;
+        }
+
+
+        // Breadcrumbs (cheap) — set at the end
+        breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = Title, IsActive = true }
+    };
+
+        Onload = false;
+        StateHasChanged();
+    }
+
+    // ---------- helpers (paste below in the same @code block) ----------
+
+    private static List<int> ParseSkillIds(string? csv)
+    {
+        if (string.IsNullOrWhiteSpace(csv)) return new List<int>();
+        return csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                  .Select(s => int.TryParse(s, out var id) ? id : (int?)null)
+                  .Where(id => id.HasValue)
+                  .Select(id => id!.Value)
+                  .Distinct()
+                  .ToList();
+    }
+
+    private void SetViewUrlsFromFiles(
+        string baseUri,
+        string? aadhaar = null, string? pan = null, string? bank = null,
+        string? cert = null, string? photo = null, string? resume = null)
+    {
+        static string? UrlOrNull(string b, string? f) => string.IsNullOrWhiteSpace(f) ? null : $"{b}EmployeesZone/{f}";
+        AdharView      = UrlOrNull(baseUri, aadhaar)      ?? string.Empty;
+        PanView        = UrlOrNull(baseUri, pan)          ?? string.Empty;
+        BankPassView   = UrlOrNull(baseUri, bank)         ?? string.Empty;
+        CertificateView= UrlOrNull(baseUri, cert)         ?? string.Empty;
+        ProfilePicView = UrlOrNull(baseUri, photo)        ?? string.Empty;
+        ResumeView     = UrlOrNull(baseUri, resume)       ?? string.Empty;
+    }
+
+    private void OpenResignationDialog()
+    {
+        RelievingDate ??= model.DateOfLeaving != default ? model.DateOfLeaving : null;
+
+        if (model.ResignedDate is null && model.DateOfLeaving != default)
+        {
+            model.ResignedDate = model.DateOfLeaving;
+        }
+
+        ResignationValidationMessage = string.Empty;
+        ShowResignationDialog = true;
+    }
+
+    private void CloseResignationDialog()
+    {
+        ResignationValidationMessage = string.Empty;
+        ShowResignationDialog = false;
+    }
+
+    private void SaveResignationDetails()
+    {
+        ResignationValidationMessage = string.Empty;
+
+        if (!model.ResignedDate.HasValue)
+        {
+            ResignationValidationMessage = "Please select the resigned date.";
+        }
+
+        if (!RelievingDate.HasValue)
+        {
+            ResignationValidationMessage = string.IsNullOrEmpty(ResignationValidationMessage)
+                ? "Please select the relieving date."
+                : $"{ResignationValidationMessage} Please select the relieving date.";
+        }
+
+        if (model.ResignedDate.HasValue && RelievingDate.HasValue && RelievingDate.Value < model.DateOfJoin.AddDays(1))
+        {
+            ResignationValidationMessage = "Relieving date should be after the date of joining.";
+        }
+
+        if (!string.IsNullOrWhiteSpace(ResignationValidationMessage))
+        {
+            return;
+        }
+
+        model.DateOfLeaving = RelievingDate ?? model.DateOfLeaving;
+        ShowResignationDialog = false;
+    }
+
+    private void OnStatusChanged(ChangeEventArgs e)
+    {
+        if (Enum.TryParse<EmployeeStatus>(e.Value?.ToString(), out var status))
+        {
+            model.Status = status;
+
+            if (status == EmployeeStatus.Resigned)
+            {
+                if (RelievingDate is null && model.DateOfLeaving != default)
+                {
+                    RelievingDate = model.DateOfLeaving;
+                }
+
+                OpenResignationDialog();
+            }
+            else
+            {
+                // ✅ Status Resigned se hata to leaving fields clear
+                model.ResignedDate = null;
+                model.DateOfLeaving = default;
+                RelievingDate = null;
+
+                ShowResignationDialog = false;
+            }
+
+        }
+    }
+
+    // typed TryGets for different dictionaries
+    private static Employee? TryGet(IDictionary<string, Employee> map, string? key)
+        => (!string.IsNullOrWhiteSpace(key) && map.TryGetValue(key, out var v)) ? v : null;
+
+    private static DesignationDTO? TryGet(IDictionary<string, DesignationDTO> map, string? key)
+        => (!string.IsNullOrWhiteSpace(key) && map.TryGetValue(key, out var v)) ? v : null;
+
+
+    public async Task<EmployeeFilesMapping> GetEmployeeFiles(int id)
+    {
+        return await client.GetEmployeeFilesById(id);
+    }
+
+    protected async Task OnValidSubmit()
+    {
+        submit = true;
+        if (model.SharepointPortal == true && (selectedEMS == null || selectedLM == null))
+            return;
+
+        Message = string.Empty;
+        MessageBody = "Thank you!";
+        IsError = false;
+        IsSuccess = false;
+        show = true;
+        TaskCompleted = false;
+        try
+        {
+            // ✅ Resigned nahi hai to leaving dates ko zero/null rakho
+            if (model.Status != EmployeeStatus.Resigned)
+            {
+                model.ResignedDate = null;
+                model.DateOfLeaving = default;  // (agar DateTime hai)
+                RelievingDate = null;
+            }
+            if (model.Status == EmployeeStatus.Resigned)
+            {
+                if (RelievingDate.HasValue)
+                {
+                    model.DateOfLeaving = RelievingDate.Value;
+                }
+
+                if (!model.ResignedDate.HasValue || model.DateOfLeaving == default)
+                {
+                    Message = "Alert";
+                    MessageBody = "Please add both resigned and relieving dates.";
+                    TaskCompleted = true;
+                    return;
+                }
+            }
+
+            if (model.DateOfLeaving != DateTime.MinValue && model.DateOfLeaving < model.DateOfJoin)
+            {
+                Message = "Alert";
+                MessageBody = "Leaving Date is greater then Joining Date!";
+                TaskCompleted = true;
+                return;
+            }
+            Message = "Please wait";
+            int Id = model.Id;
+
+            model.CompanyId = company.Where(o => o.CompanyCode == model.CompanyCode).Select(o => o.Id).First();
+
+            //  // Assign EmployeeId to each item in EmployeeInsurance list
+            // foreach (var insurance in EmployeeInsurance)
+            // {
+            //     insurance.EmployeeId = model.Id;
+            // }
+
+            // Work Experience is mandatory when "Experienced" is selected on new onboarding.
+            // On existing records (model.Id > 0), only validate if user actively populated previous company info.
+            if (model.EmploymentType == EmploymentType.Experienced && model.Id == 0)
+            {
+                if (string.IsNullOrWhiteSpace(model.PreviousCompanyName)
+                    || string.IsNullOrWhiteSpace(model.PreviousDesignation)
+                    || string.IsNullOrWhiteSpace(model.TotalYearsOfExperience)
+                    || model.PreviousDateOfJoining == null
+                    || model.LastWorkingDay == null)
+                {
+                    ExperienceValidationMessage = "Please complete all experience details (Previous Company, Designation, Total Years, DOJ and LWD) before submitting.";
+                    Message = "Alert";
+                    MessageBody = ExperienceValidationMessage;
+                    TaskCompleted = true;
+                    return;
+                }
+            }
+            ExperienceValidationMessage = string.Empty;
+
+            model.EmployeeInsurance = EmployeeInsurance;
+
+            // Structured education (10th, 12th, Graduation, Post Graduation).
+            model.EmployeeEducationDetailsList = AssembleEducationList();
+
+            var response = await client.UpsertEmployeeAsync(model);
+            if (response.IsSuccess)
+            {
+                model = response.Result;
+                if (model.Id > 0)
+                {
+                    if (EmployeeSkillIds.ContainsKey(model.Id))
+                    {
+                        EmployeeSkillIds[model.Id] = SelectedSkill.Select(id => id).ToList();
+                    }
+                    else
+                    {
+                        EmployeeSkillIds.Add(model.Id, SelectedSkill.Select(id => id).ToList());
+                    }
+
+                    var result = await client.UpsertEmployeeSkillsIDsMap(EmployeeSkillIds);
+
+                    EmployeeFilesMapping employeeFilesMapping = new EmployeeFilesMapping();
+                    if (Key != null)
+                    {
+                        employeeFilesMapping.ProfilePhotoFile = employeeOnboardingDto.ProfilePhotoFile;
+                        employeeFilesMapping.AadhaarFile = employeeOnboardingDto.AadhaarFile;
+                        employeeFilesMapping.PanFile = employeeOnboardingDto.PanFile;
+                        employeeFilesMapping.CertificateFile = employeeOnboardingDto.CertificateFile;
+                        employeeFilesMapping.BankPassbookFile = employeeOnboardingDto.BankPassbookFile;
+                        employeeFilesMapping.ResumeFile = employeeOnboardingDto.ResumeFile;
+                        employeeFilesMapping.Payslip1File = employeeOnboardingDto.Payslip1File;
+                        employeeFilesMapping.Payslip2File = employeeOnboardingDto.Payslip2File;
+                        employeeFilesMapping.Payslip3File = employeeOnboardingDto.Payslip3File;
+                    }
+
+                    string[] propertyNames = { "Aadhaar", "Pan", "BankPassbook", "Certificate", "ProfilePhoto","Resume" };
+                    foreach (string propertyName in propertyNames)
+                    {
+                        IBrowserFile file = null;
+                        switch (propertyName)
+                        {
+                            case "Aadhaar":
+                                file = aadhaarFile;
+                                break;
+                            case "Pan":
+                                file = panCardFile;
+                                break;
+                            case "BankPassbook":
+                                file = bankPassbookFile;
+                                break;
+                            case "Certificate":
+                                file = certificateFiles;
+                                break;
+                            case "ProfilePhoto":
+                                file = employeeProfilePhoto;
+                                break; 
+                            case "Resume":
+                                file = employeeResume;
+                                break;
+                        }
+
+                        if (file != null)
+                        {
+                            var uploadedFile = await FileUpload(file, propertyName);
+                            // employeeFilesMapping.GetType().GetProperty(propertyName + "File")?.SetValue(employeeFilesMapping, uploadedFile);
+
+
+                            var propertyInfo = typeof(EmployeeFilesMapping).GetProperty(propertyName + "File");
+                            if (propertyInfo != null)
+                            {
+                                propertyInfo.SetValue(employeeFilesMapping, uploadedFile);
+                            }
+                        }
+                    }
+
+                    // Education certificates: distinct type tokens so the FilesaveController
+                    // (which dedupes on "Name - Id - type") never overwrites another certificate.
+                    if (cert10File != null) edu10.CertificateFile = await FileUpload(cert10File, "Cert10th");
+                    if (cert12File != null) edu12.CertificateFile = await FileUpload(cert12File, "Cert12th");
+                    if (certGradFile != null) eduGrad.CertificateFile = await FileUpload(certGradFile, "CertGrad");
+                    if (certPGFile != null) eduPG.CertificateFile = await FileUpload(certPGFile, "CertPG");
+
+                    // Last 3 months' payslips.
+                    if (payslip1File != null) employeeFilesMapping.Payslip1File = await FileUpload(payslip1File, "Payslip1");
+                    if (payslip2File != null) employeeFilesMapping.Payslip2File = await FileUpload(payslip2File, "Payslip2");
+                    if (payslip3File != null) employeeFilesMapping.Payslip3File = await FileUpload(payslip3File, "Payslip3");
+
+                    // Education rows were saved on the first upsert without file names; if any
+                    // certificate was just uploaded, re-sync the rows so the names persist.
+                    if (cert10File != null || cert12File != null || certGradFile != null || certPGFile != null)
+                    {
+                        model.EmployeeEducationDetailsList = AssembleEducationList();
+                        await client.UpsertEmployeeAsync(model);
+                    }
+
+                    employeeFilesMapping.EmployeeId = model.Id;
+
+                    var UploadResponse = await client.UpsertEmployeeFiles(employeeFilesMapping);
+
+
+                }
+                if (!string.IsNullOrWhiteSpace(Key) && employeeOnboardingDto != null && employeeOnboardingDto.Id > 0)
+                {
+                    var (deleted, errorMessage) = await client.DeleteOnboardeeById(employeeOnboardingDto.Id);
+                    if (!deleted && !string.Equals(errorMessage, "Employee not found.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        logger.LogWarning("Failed to delete onboarding record for {Email}: {Message}", employeeOnboardingDto.ExternalEmailId, errorMessage);
+                    }
+                }
+
+                if (EmailRequest)
+                {
+                    await SendRequestToCreateEmail();
+                }
+
+                var syncResult = await AddItem();
+
+                Message = Id > 0 ? "Successfully Updated" : "Successfully Added";
+                if (syncResult != null)
+                {
+                    MessageBody = syncResult.Success
+                        ? (string.IsNullOrWhiteSpace(syncResult.Message) ? "Portal access synced." : syncResult.Message)
+                        : $"Employee saved, but SharePoint sync failed. {syncResult.Message}";
+                }
+                FirstAdd = new();
+                TaskCompleted = true;
+            }
+            else
+            {
+                Message = "Error!";
+                MessageBody = response.Message;
+                TaskCompleted = true;
+            }
+
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, ex.Message);
+            IsError = true;
+            Message = "Error!";
+            MessageBody = ex.Message;
+            TaskCompleted = true;
+        }
+    }
+
+    private void CopyAddress(ChangeEventArgs args)
+    {
+        if (!model.checkbox)
+        {
+            model.CurrentAddress = model.PermanentAddress;
+            model.CState = model.PState;
+            model.CCountry = model.PCountry;
+            model.CPin = model.PPin;
+        }
+        else
+        {
+            model.CurrentAddress = string.Empty;
+            model.CState = string.Empty;
+            model.CCountry = string.Empty;
+            model.CPin = string.Empty;
+        }
+    }
+
+    private async void ResetForm()
+    {
+        show = false;
+        if (Message.Contains("Successfully Added"))
+        {
+            model = new();
+
+        }
+        if (model.Id > 0)
+        {
+            employeeFiles = await GetEmployeeFiles(Id);
+            if (employeeFiles != null)
+            {
+                if (employeeFiles.AadhaarFile != "")
+                    AdharView = $"{BaseUri}EmployeesZone/{employeeFiles.AadhaarFile}";
+                if (employeeFiles.PanFile != "")
+                    PanView = $"{BaseUri}EmployeesZone/{employeeFiles.PanFile}";
+                if (employeeFiles.BankPassbookFile != "")
+                    BankPassView = $"{BaseUri}EmployeesZone/{employeeFiles.BankPassbookFile}";
+                if (employeeFiles.CertificateFile != "")
+                    CertificateView = $"{BaseUri}EmployeesZone/{employeeFiles.CertificateFile}";
+                if (employeeFiles.ProfilePhotoFile != "")
+                    ProfilePicView = $"{BaseUri}EmployeesZone/{employeeFiles.ProfilePhotoFile}";
+            }
+        }
+        StateHasChanged();
+        OnClose();
+    }
+    public void OnClose()
+    {
+        NavigationManager.NavigateTo("/employees");
+    }
+    public async void ClosePopUp()
+    {
+        show = false;
+        AddSkill = false;
+        AddDesigntions = false;
+        ShowPreview = false;
+        SkillOptions = new List<EmployeeSkills>(await client.GetAllSkill());
+        StateHasChanged();
+    }
+    public async void ClosePreview()
+    {
+        show = false;
+        AddSkill = false;
+        ShowPreview = false;
+        StateHasChanged();
+    }
+
+    long FileSizeLimit = 1024 * 2048;
+    private List<File> files = new();
+    private List<UploadResult> uploadResults = new();
+    private int maxAllowedFiles = 3;
+
+    //protected override bool ShouldRender() => shouldRender;
+
+    private async Task<string> FileUpload(IBrowserFile file, string type)
+    {
+        //shouldRender = false;
+        long maxFileSize = 1024 * 2048; //2Mb
+        var upload = false;
+        files.Clear();
+        using var content = new MultipartFormDataContent();
+
+        string newFileName = $"{model.EmployeeName} - {model.EmployeeId} - {type} - {file.Name}";
+
+        if (uploadResults.SingleOrDefault(
+            f => f.FileName == file.Name) is null)
+        {
+            try
+            {
+                files.Add(new() { Name = file.Name });
+
+                var fileContent =
+                    new StreamContent(file.OpenReadStream(maxFileSize));
+
+                fileContent.Headers.ContentType =
+                    new System.Net.Http.Headers.MediaTypeHeaderValue(file.ContentType);
+
+                content.Add(
+                    content: fileContent,
+                    name: "\"files\"",
+                    fileName: newFileName);
+
+                upload = true;
+            }
+            catch (Exception ex)
+            {
+                logger.LogInformation(
+                    "{FileName} not uploaded (Err: 6): {Message}",
+                    file.Name, ex.Message);
+
+                uploadResults.Add(
+                    new()
+                        {
+                            FileName = file.Name,
+                            ErrorCode = 6,
+                            Uploaded = false
+                        });
+            }
+        }
+
+        string FilePath = string.Empty;
+        if (upload)
+        {
+            try
+            {
+
+                var response = await _httpClient.PostAsync("/Filesave", content);
+
+                var newUploadResults = await response.Content
+                    .ReadFromJsonAsync<IList<UploadResult>>();
+
+                if (newUploadResults is not null)
+                {
+                    uploadResults = uploadResults.Concat(newUploadResults).ToList();
+                    foreach (var r in uploadResults)
+                    {
+                        FilePath = r.FileName;
+                        if (FilePath.Contains("Aadhaar"))
+                            aadhaarFile = null;
+                        else if (FilePath.Contains("Pan"))
+                            panCardFile = null;
+                        else if (FilePath.Contains("BankPassbook"))
+                            bankPassbookFile = null;
+                        else if (FilePath.Contains("certificate"))
+                            certificateFiles = null;
+                        else if (FilePath.Contains("ProfilePhoto"))
+                            employeeProfilePhoto = null;
+                    }
+                }
+
+            }
+            catch (Exception ex)
+            {
+                //throw;
+            }
+        }
+
+        //shouldRender = true;
+        return FilePath;
+    }
+
+    private static bool FileUpload(IList<UploadResult> uploadResults,
+        string? fileName, ILogger<EmployeeDataConfig> logger, out UploadResult result)
+    {
+        result = uploadResults.SingleOrDefault(f => f.FileName == fileName) ?? new();
+
+        if (!result.Uploaded)
+        {
+            logger.LogInformation("{FileName} not uploaded (Err: 5)", fileName);
+            result.ErrorCode = 5;
+        }
+
+        return result.Uploaded;
+    }
+
+    private class File
+    {
+        public string? Name { get; set; }
+    }
+
+    public void GetEmployeeId()
+    {
+        if (model.CompanyCode != null)
+        {
+            string ECODE = company.Where(o=>o.CompanyCode == model.CompanyCode).Select(o=>o.EmployeeIdPrefix).FirstOrDefault();
+            // Fall back to the company code when no prefix is configured (avoids a NullReferenceException below).
+            if (string.IsNullOrWhiteSpace(ECODE))
+                ECODE = model.CompanyCode ?? string.Empty;
+            // Status ke hisaab se prefix banao
+            string prefix = model.Status == EmployeeStatus.Consultant
+                ? $"{ECODE}-CONS"
+                : ECODE;
+                
+            List<string> targetEmpIDs = new List<string>();
+            if (prefix.Contains("CONS"))
+            {
+                // Us prefix se shuru hone wale IDs nikaalo
+                 targetEmpIDs = employee
+                    .Where(o => o.EmployeeId.StartsWith($"{ECODE}-CONS"))
+                    .OrderByDescending(o => o.Id)
+                    .Select(o => o.EmployeeId)
+                    .ToList();
+            }
+            else
+            {
+                // Us prefix se shuru hone wale IDs nikaalo
+                 targetEmpIDs = employee
+                    .Where(o => o.EmployeeId.StartsWith(prefix) && !o.EmployeeId.Contains("CONS"))
+                    .OrderByDescending(o => o.Id)
+                    .Select(o => o.EmployeeId)
+                    .ToList();
+            }
+            
+
+            // Get last numeric part safely
+            int lastEmployeeId = targetEmpIDs
+                .Select(code =>
+                {
+                    var match = Regex.Match(code ?? string.Empty, @"(\d+)$");
+                    return match.Success ? int.Parse(match.Value) : 0;
+                })
+                .DefaultIfEmpty(0)
+                .Max();
+
+            // Generate next Employee ID
+            lastEmployeeId++;
+
+            model.EmployeeId = $"{prefix}{lastEmployeeId:D4}";
+        }
+    }  
+
+    // public void GetEmployeeId()
+    // {
+    //     if (model.CompanyCode != null)
+    //     {
+    //         var targetCompanyEmpIDs = employee.Where(o => o.CompanyCode == model.CompanyCode).OrderByDescending(o=>o.Id).Select(o => o.EmployeeId).ToList();
+    //         string lastEmployeeId = targetCompanyEmpIDs.FirstOrDefault();
+            
+    //         if (lastEmployeeId != null)
+    //         {
+    //             string pattern = @"\d+";
+    //             Match match = Regex.Match(lastEmployeeId, pattern);
+
+    //             if (match.Success)
+    //             {
+    //                 string numericPart = match.Value;
+    //                 if (int.TryParse(numericPart, out int lastNumericId))
+    //                 {
+    //                     lastNumericId++;
+    //                     string updatedEmployeeId = string.Empty;
+    //                     if (lastNumericId < 1000)
+    //                         updatedEmployeeId = lastEmployeeId.Replace(numericPart, lastNumericId.ToString("d3"));
+    //                     else
+    //                         updatedEmployeeId = lastEmployeeId.Replace(numericPart, lastNumericId.ToString());
+
+    //                     model.EmployeeId = updatedEmployeeId;
+    //                 }
+    //             }
+
+    //         }
+    //         else
+    //         {
+    //             model.EmployeeId = model.CompanyCode + 1.ToString("d3");
+    //         }
+    //     }
+    // }
+
+    private Company? selectedCompany { get; set; }
+    private async Task<IEnumerable<Company>> CompanySearch(string value)
+    {
+        model.CompanyCode = null;
+        await Task.Delay(5);
+        if (string.IsNullOrEmpty(value))
+            return company;
+        return company
+            .Where(x => x.Name.Contains(value, StringComparison.InvariantCultureIgnoreCase) ||
+            x.CompanyCode.Contains(value, StringComparison.InvariantCultureIgnoreCase));
+    }
+
+    private Employee? selectedEMS { get; set; }
+    private Employee? selectedLM { get; set; }
+    private async Task<IEnumerable<Employee>> EmsSearch(string value)
+    {
+        await Task.Delay(5);
+        if (string.IsNullOrEmpty(value))
+            return employee.Where(o => o.Status != EmployeeStatus.Resigned);
+
+        return employee.Where(o => o.Status != EmployeeStatus.Resigned)
+            .Where(x => x.EmployeeId.Contains(value, StringComparison.InvariantCultureIgnoreCase) || x.EmployeeName.Contains(value, StringComparison.InvariantCultureIgnoreCase));
+    }
+    // Create-Email-Request UI state
+    private bool emailRequestBusy;
+    private string emailRequestError = string.Empty;
+
+    /// <summary>
+    /// Validates required fields before firing the email-provisioning request.
+    /// Without this guard the button would POST empty strings to the server.
+    /// </summary>
+    private async Task OnEmailRequestClicked()
+    {
+        emailRequestError = string.Empty;
+
+        // Validate the specific fields needed to create an email
+        var missing = new List<string>();
+        if (string.IsNullOrWhiteSpace(model.EmployeeName)) missing.Add("Name");
+        if (string.IsNullOrWhiteSpace(model.MobileNumber)) missing.Add("Mobile");
+        if (string.IsNullOrWhiteSpace(model.ExternalEmailId)) missing.Add("External Email");
+        if (string.IsNullOrWhiteSpace(model.CompanyCode) || model.CompanyCode == "- Select -") missing.Add("Company Code");
+        if (string.IsNullOrWhiteSpace(model.EmployeeId)) missing.Add("Employee ID");
+
+        if (missing.Count > 0)
+        {
+            emailRequestError = "Please fill " + string.Join(", ", missing) + " before sending.";
+            return;
+        }
+
+        // Basic shape check on the external email
+        if (!System.Text.RegularExpressions.Regex.IsMatch(model.ExternalEmailId, @"^[^@\s]+@[^@\s]+\.[^@\s]+$"))
+        {
+            emailRequestError = "External Email doesn't look like a valid address.";
+            return;
+        }
+
+        emailRequestBusy = true;
+        try
+        {
+            await SendRequestToCreateEmail();
+            EmailRequest = true;
+        }
+        catch (Exception ex)
+        {
+            emailRequestError = "Failed to send request: " + ex.Message;
+        }
+        finally
+        {
+            emailRequestBusy = false;
+        }
+    }
+
+    public async Task SendRequestToCreateEmail()
+    {
+        CreateEmailRequest createEmailRequest = new();
+        createEmailRequest.Name = model.EmployeeName;
+        createEmailRequest.CompanyCode = model.CompanyCode;
+        createEmailRequest.Email = model.ExternalEmailId;
+        createEmailRequest.LandingUrl = model.ReturnUrl;
+        createEmailRequest.EmployeeID = model.EmployeeId;
+        var response = await client.CreateEmailRequest(createEmailRequest);
+    }
+    private async Task<SharepointSyncResult?> AddItem()
+    {
+        if (!model.SharepointSync)
+            return null;
+
+        var updateListItemRequest = new SharepointListUpdate
+        {
+            EmployeeName = model.EmployeeName,
+            Gender = string.Empty,
+            AadharNumber = model.AadhaarNumber,
+            Designation = model.Designation,
+            EmployeeID = model.EmployeeId,
+            DOB = model.DateOfBirth,
+            DateOfJoining = model.DateOfJoin,
+            Status = model.Status != EmployeeStatus.Resigned ? "Active" : "InActive",
+            Department = model.Department,
+            Email = model.EmailId,
+            Portal = model.SharepointPortal,
+            LM = model.LM,
+            EMS = model.EMS,
+            CMS = model.CMS
+        };
+
+        if (selectedLM != null)
+        {
+            updateListItemRequest.LMManagerName = selectedLM.EmployeeName;
+            updateListItemRequest.LMManagerID = selectedLM.EmployeeId;
+            updateListItemRequest.LMManagerEmail = selectedLM.EmailId;
+        }
+
+        if (selectedEMS != null)
+        {
+            updateListItemRequest.EMSManagerName = selectedEMS.EmployeeName;
+            updateListItemRequest.EMSManagerID = selectedEMS.EmployeeId;
+            updateListItemRequest.EMSManagerEmail = selectedEMS.EmailId;
+        }
+
+        try
+        {
+            return await client.InsertListItem(updateListItemRequest);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Failed to sync SharePoint data");
+            return new SharepointSyncResult { Success = false, Message = "SharePoint sync failed. Please check the server logs." };
+        }
+    }
+
+    private async Task<IEnumerable<DesignationDTO>> DesignationSearch(string value)
+    {
+        await Task.Delay(5);
+        if (string.IsNullOrEmpty(value))
+            return designation;
+        return designation
+        .Where(x => x.Designation.Contains(value, StringComparison.InvariantCultureIgnoreCase));
+    }
+
+    private async Task<IEnumerable<Employee>> ManagerSearch(string value)
+    {
+        await Task.Delay(5);
+        if (string.IsNullOrEmpty(value))
+            return employee;
+        return employee
+        .Where(x => x.EmployeeName.Contains(value, StringComparison.InvariantCultureIgnoreCase));
+    }
+
+    private Task OnEMSChanged(string val)
+    {
+        selectedEmsId = val;
+        selectedEMS = employee.FirstOrDefault(e => e.EmployeeId == val);
+        return Task.CompletedTask;
+    }
+
+    private Task OnLMChanged(string val)
+    {
+        selectedLMId = val;
+        selectedLM = employee.FirstOrDefault(e => e.EmployeeId == val);
+        return Task.CompletedTask;
+    }
+
+    private async Task<IEnumerable<Employee>> ReferenceSearch(string value)
+    {
+        await Task.Delay(5);
+        if (string.IsNullOrEmpty(value))
+            return employee;
+        return employee
+        .Where(x => x.EmployeeName.Contains(value, StringComparison.InvariantCultureIgnoreCase));
+    }
+
+    private Task OnSkillChanged(IEnumerable<int> values)
+    {
+        SelectedSkill = values.ToList();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// The people who can be picked as a manager, a reporting line or a reference.
+    ///
+    /// Resigned employees are left out: they manage nobody, and offering them is how a reporting
+    /// line ends up pointing at somebody who has left — which the leave and attendance approvals
+    /// then route to. EmsSearch beside this has always filtered them; the dropdowns did not, so the
+    /// same page answered the same question two different ways.
+    ///
+    /// <paramref name="keep"/> is whatever this field already holds. A record whose manager has
+    /// since resigned must still show that manager, or the value silently disappears from the form
+    /// and the next save clears a reporting line nobody chose to clear.
+    /// </summary>
+    private List<KeyValuePair<string, string>> EmployeeOptions(string? keep) =>
+        employee
+            .Where(e => e.Status != EmployeeStatus.Resigned
+                        || (!string.IsNullOrWhiteSpace(keep) && e.EmployeeId == keep))
+            .Select(e =>
+            {
+                var role = string.IsNullOrWhiteSpace(e.Designation) ? "" : $" — {e.Designation}";
+                var label = $"{e.EmployeeName} ({e.EmployeeId}){role}";
+                if (e.Status == EmployeeStatus.Resigned)
+                    label += " — resigned";
+                return new KeyValuePair<string, string>(e.EmployeeId, label);
+            })
+            .ToList();
+
+    private List<KeyValuePair<string, string>> DesignationDropdown =>
+        designation.Select(d => new KeyValuePair<string, string>(d.Designation, d.Designation)).ToList();
+
+    private List<KeyValuePair<string, string>> CompanyDropdown =>
+        company.Select(c => new KeyValuePair<string, string>(c.CompanyCode, c.CompanyCode)).ToList();
+
+    private Task OnCompanyChanged(string val)
+    {
+        model.CompanyCode = val;
+        GetEmployeeId();
+        return Task.CompletedTask;
+    }
+}
+

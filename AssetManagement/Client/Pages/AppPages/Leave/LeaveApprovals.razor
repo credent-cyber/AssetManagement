@@ -1,0 +1,1300 @@
+@page "/leave/approvals"
+@using AssetManagement.Client.Modules.Leave
+@using AssetManagement.Client.Modules.Attendance
+@using AssetManagement.Dto.Modules.Leave
+@using AssetManagement.Dto.Modules.Attendance
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize]
+@inject LeaveClient Client
+@inject AttendanceClient AttClient
+@inject ILogger<LeaveApprovals> Logger
+
+<PageTitle>Approvals</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="lva">
+    <div class="lva-head">
+        <div class="lva-title">
+            <span class="lva-ic"><i class="bi bi-inbox"></i></span>
+            <div>
+                <h3>Pending approvals</h3>
+                <span class="lva-sub">Team leave and attendance requests for your review and action.</span>
+            </div>
+        </div>
+        <a href="/leave" class="btn btn-sm btn-soft-primary"><i class="bi bi-calendar2-check"></i> My leave</a>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <div class="lva-nav-tabs mb-3">
+        <button class="lva-tab-btn @(activeTab == "all" ? "active" : "")" @onclick='() => SetTab("all")'>
+            <i class="bi bi-collection"></i> All pending
+            @if (combinedData != null && combinedData.Total > 0)
+            {
+                <span class="lva-tab-badge">@combinedData.Total</span>
+            }
+        </button>
+        <button class="lva-tab-btn @(activeTab == "leave" ? "active" : "")" @onclick='() => SetTab("leave")'>
+            <i class="bi bi-calendar2-event"></i> Leave approvals
+            @if (combinedData != null && combinedData.PendingLeaveCount > 0)
+            {
+                <span class="lva-tab-badge secondary">@combinedData.PendingLeaveCount</span>
+            }
+        </button>
+    </div>
+
+    @if (activeTab == "all")
+    {
+        <div class="lva-toolbar">
+            <div class="lva-search">
+                <input class="form-control form-control-sm" placeholder="Search employee name, code, or email (min 2 chars)…"
+                       @bind="allSearchTerm" @bind:event="oninput" @bind:after="OnAllSearchChanged" style="min-width:320px;" />
+            </div>
+            @if (!allLoading && !denied && combinedData != null)
+            {
+                <span class="lva-count ms-auto">@combinedData.Total pending request(s)</span>
+            }
+        </div>
+
+        @if (error is not null)
+        {
+            <div class="lva-note err"><i class="bi bi-exclamation-triangle"></i><span>@error</span><button @onclick="() => error = null"><i class="bi bi-x"></i></button></div>
+        }
+
+        @if (unifiedBulkSummary != null)
+        {
+            <div class="lva-note @(unifiedBulkSummary.FailedCount > 0 ? "warn" : "ok")">
+                <i class="bi @(unifiedBulkSummary.FailedCount > 0 ? "bi-exclamation-triangle" : "bi-check-circle")"></i>
+                <div class="flex-grow-1">
+                    <div>Processed @unifiedBulkSummary.TotalProcessed request(s): <strong>@unifiedBulkSummary.SucceededCount</strong> succeeded, <strong>@unifiedBulkSummary.FailedCount</strong> failed.</div>
+                    @if (unifiedBulkSummary.Errors.Count > 0)
+                    {
+                        <ul class="mb-0 mt-1 ps-3" style="font-size:12px;">
+                            @foreach (var errItem in unifiedBulkSummary.Errors)
+                            {
+                                <li>@errItem</li>
+                            }
+                        </ul>
+                    }
+                </div>
+                <button @onclick="() => unifiedBulkSummary = null"><i class="bi bi-x"></i></button>
+            </div>
+        }
+
+        @if (allSelectedKeys.Count > 0)
+        {
+            <div class="lva-bulk">
+                <span><strong>@allSelectedKeys.Count</strong> selected</span>
+                <button class="btn btn-sm btn-success" disabled="@busy" @onclick="() => showAllBulkConfirm = true">
+                    <i class="bi bi-check2"></i> Approve selected
+                </button>
+                <button class="btn btn-sm btn-outline-danger" disabled="@busy" @onclick="OpenAllBulkRejectModal">
+                    <i class="bi bi-x-lg"></i> Reject selected
+                </button>
+                <button class="btn btn-sm btn-soft-primary" disabled="@busy" @onclick="ClearAllSelection">
+                    Clear
+                </button>
+            </div>
+        }
+
+        @if (denied)
+        {
+            <div class="lva-note warn"><i class="bi bi-shield-lock"></i> You don't have permission to view approvals.</div>
+        }
+        else if (allLoading)
+        {
+            <div class="loader-container mt-4"><div class="loader-progress"></div></div>
+        }
+        else if (combinedData == null || combinedData.Items.Count == 0)
+        {
+            <div class="in-card">
+                <div class="lva-empty">No pending requests found.</div>
+            </div>
+        }
+        else
+        {
+            <div class="in-card">
+                <div class="table-responsive">
+                    <table class="table align-middle lva-table mb-0">
+                        <thead>
+                            <tr>
+                                <th style="width:38px;">
+                                    <input type="checkbox"
+                                           class="form-check-input"
+                                           checked="@AllCombinedSelectableChecked"
+                                           disabled="@(!HasSelectableInCombinedPage)"
+                                           title="Select all selectable requests on this page"
+                                           @onchange="ToggleSelectAllCombined" />
+                                </th>
+                                <th>Type</th>
+                                <th>Employee</th>
+                                <th>Reporting Manager</th>
+                                <th>Date / Details</th>
+                                <th>Reason</th>
+                                <th>Requested</th>
+                                <th style="width:130px; text-align:right;">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in combinedData.Items)
+                            {
+                                var key = $"{item.Type}:{item.Id}";
+                                var isSelected = allSelectedKeys.Contains(key);
+                                <tr>
+                                    <td>
+                                        <input type="checkbox"
+                                               class="form-check-input"
+                                               checked="@isSelected"
+                                               disabled="@(!item.CanDecide)"
+                                               title="@(item.CanDecide ? "Select request" : "You cannot decide this request")"
+                                               @onchange="e => ToggleCombinedRow(key, (bool)(e.Value ?? false))" />
+                                    </td>
+                                    <td>
+                                        <span class="badge @(item.Type == "Leave" ? "bg-info text-dark" : "bg-primary")">
+                                            @item.Type
+                                        </span>
+                                        @if (!string.IsNullOrEmpty(item.ReasonCode) && item.ReasonCode != "Leave")
+                                        {
+                                            <div style="font-size:11px; color:var(--color-text-subtle);">@item.ReasonCode</div>
+                                        }
+                                    </td>
+                                    <td>
+                                        <div class="lva-emp">@item.EmployeeName</div>
+                                        <div style="font-size:11px; color:var(--color-text-muted);">
+                                            @if (!string.IsNullOrEmpty(item.EmployeeCode)) { <span>@item.EmployeeCode</span> }
+                                            @if (!string.IsNullOrEmpty(item.Department)) { <span> · @item.Department</span> }
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <div class="lva-mgr" title="@(item.ReportingManagerEmail ?? "")">
+                                            @(item.ReportingManagerName ?? "—")
+                                        </div>
+                                        @if (item.IsEscalated)
+                                        {
+                                            <span class="badge bg-warning text-dark" title="Escalated to you">Escalated</span>
+                                        }
+                                    </td>
+                                    <td>
+                                        <div class="lva-dates font-weight-bold">@item.DateDisplay</div>
+                                        @if (!string.IsNullOrEmpty(item.TimeDisplay))
+                                        {
+                                            <div style="font-size:11px; color:var(--color-text-subtle);">@item.TimeDisplay</div>
+                                        }
+                                    </td>
+                                    <td>
+                                        <div class="lva-reason" title="@item.Reason">@item.Reason</div>
+                                    </td>
+                                    <td class="lva-dates">
+                                        @(item.RequestedAt?.ToString("dd MMM yyyy, hh:mm tt") ?? "—")
+                                    </td>
+                                    <td style="text-align:right;">
+                                        @if (item.CanDecide)
+                                        {
+                                            <div class="btn-group btn-group-sm">
+                                                <button class="btn btn-outline-success" title="Approve" disabled="@busy" @onclick="() => DecideCombined(item, true)">
+                                                    <i class="bi bi-check-lg"></i>
+                                                </button>
+                                                <button class="btn btn-outline-danger" title="Reject" disabled="@busy" @onclick="() => DecideCombined(item, false)">
+                                                    <i class="bi bi-x-lg"></i>
+                                                </button>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted" style="font-size:12px;">View only</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                @if (combinedData.TotalPages > 1)
+                {
+                    <div class="lva-pagination">
+                        <span class="lva-page-info">
+                            Showing @(((combinedPage - 1) * combinedPageSize) + 1) to @(Math.Min(combinedPage * combinedPageSize, combinedData.Total)) of @combinedData.Total
+                        </span>
+                        <div class="btn-group btn-group-sm">
+                            <button class="btn btn-outline-secondary" disabled="@(combinedPage <= 1 || allLoading)" @onclick="() => ChangeCombinedPage(combinedPage - 1)">
+                                Previous
+                            </button>
+                            <span class="btn btn-outline-secondary disabled">@combinedPage / @combinedData.TotalPages</span>
+                            <button class="btn btn-outline-secondary" disabled="@(combinedPage >= combinedData.TotalPages || allLoading)" @onclick="() => ChangeCombinedPage(combinedPage + 1)">
+                                Next
+                            </button>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    }
+    else
+    {
+        <!-- Leave approvals tab -->
+        <div class="lva-toolbar">
+            <div class="lms-seg">
+                <button class="@(filter == LeaveStatus.Pending ? "on" : "")" @onclick="() => SetFilter(LeaveStatus.Pending)">Pending</button>
+                <button class="@(filter == null ? "on" : "")" @onclick="() => SetFilter(null)">All</button>
+            </div>
+            <div class="lva-search ms-auto">
+                <input class="form-control form-control-sm" placeholder="Search employee, manager, type or reason…"
+                       @bind="searchTerm" @bind:event="oninput" @bind:after="OnLeaveSearchChanged" style="min-width:260px;" />
+            </div>
+            @if (!loading && !denied)
+            {
+                <span class="lva-count">@FilteredRows.Count request(s)</span>
+            }
+        </div>
+
+        @if (error is not null)
+        {
+            <div class="lva-note err"><i class="bi bi-exclamation-triangle"></i><span>@error</span><button @onclick="() => error = null"><i class="bi bi-x"></i></button></div>
+        }
+
+        @if (bulkSummary is not null)
+        {
+            <div class="lva-note @(bulkSummary.FailedCount > 0 ? "warn" : "ok")">
+                <i class="bi @(bulkSummary.FailedCount > 0 ? "bi-exclamation-triangle" : "bi-check-circle")"></i>
+                <div class="flex-grow-1">
+                    <div>Processed @bulkSummary.TotalRequested request(s): <strong>@bulkSummary.SucceededCount</strong> succeeded, <strong>@bulkSummary.FailedCount</strong> failed.</div>
+                    @if (bulkSummary.FailedCount > 0)
+                    {
+                        <ul class="mb-0 mt-1 ps-3" style="font-size:12px;">
+                            @foreach (var f in bulkSummary.Results.Where(r => !r.Success))
+                            {
+                                <li>Request #@f.Id: @f.Error</li>
+                            }
+                        </ul>
+                    }
+                </div>
+                <button @onclick="() => bulkSummary = null"><i class="bi bi-x"></i></button>
+            </div>
+        }
+
+        @if (selectedIds.Count > 0)
+        {
+            <div class="lva-bulk">
+                <span><strong>@selectedIds.Count</strong> selected</span>
+                <button class="btn btn-sm btn-success" disabled="@busy" @onclick="() => showBulkConfirm = true">
+                    <i class="bi bi-check2"></i> Approve selected
+                </button>
+                <button class="btn btn-sm btn-outline-danger" disabled="@busy" @onclick="OpenBulkRejectModal">
+                    <i class="bi bi-x-lg"></i> Reject selected
+                </button>
+                <button class="btn btn-sm btn-soft-primary" disabled="@busy" @onclick="ClearSelection">
+                    Clear
+                </button>
+            </div>
+        }
+
+        @if (denied)
+        {
+            <div class="lva-note warn"><i class="bi bi-shield-lock"></i> You don't have permission to view others' leave.</div>
+        }
+        else if (loading)
+        {
+            <div class="loader-container mt-4"><div class="loader-progress"></div></div>
+        }
+        else if (FilteredRows.Count == 0)
+        {
+            <div class="in-card">
+                <div class="lva-empty">Nothing here.</div>
+            </div>
+        }
+        else
+        {
+            <div class="in-card">
+                <div class="table-responsive">
+                    <table class="table align-middle lva-table mb-0">
+                        <thead>
+                            <tr>
+                                <th style="width:38px;">
+                                    <input type="checkbox"
+                                           class="form-check-input"
+                                           checked="@AllCurrentSelectableChecked"
+                                           disabled="@(!HasSelectableInCurrentPage)"
+                                           title="Select all selectable requests on this page"
+                                           @onchange="ToggleSelectAll" />
+                                </th>
+                                <th class="cursor-pointer" @onclick='() => Sort("Employee")'>
+                                    Employee <i class="@SortIcon("Employee")"></i>
+                                </th>
+                                <th class="cursor-pointer" @onclick='() => Sort("Manager")'>
+                                    Reporting Manager <i class="@SortIcon("Manager")"></i>
+                                </th>
+                                <th class="cursor-pointer" @onclick='() => Sort("Type")'>
+                                    Type <i class="@SortIcon("Type")"></i>
+                                </th>
+                                <th class="cursor-pointer" @onclick='() => Sort("Dates")'>
+                                    Dates <i class="@SortIcon("Dates")"></i>
+                                </th>
+                                <th class="cursor-pointer" @onclick='() => Sort("Days")'>
+                                    Days <i class="@SortIcon("Days")"></i>
+                                </th>
+                                <th>Reason</th>
+                                <th>Attachment</th>
+                                <th class="cursor-pointer" @onclick='() => Sort("Status")'>
+                                    Status <i class="@SortIcon("Status")"></i>
+                                </th>
+                                <th style="width:130px; text-align:right;">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in PagedRows)
+                            {
+                                var isSelected = selectedIds.Contains(r.Id);
+                                <tr>
+                                    <td>
+                                        <input type="checkbox"
+                                               class="form-check-input"
+                                               checked="@isSelected"
+                                               disabled="@(!r.CanDecide)"
+                                               title="@(r.CanDecide ? "Select request" : "You cannot decide this request")"
+                                               @onchange="e => ToggleRow(r.Id, (bool)(e.Value ?? false))" />
+                                    </td>
+                                    <td>
+                                        <div class="lva-emp">@r.EmployeeName</div>
+                                    </td>
+                                    <td>
+                                        <div class="lva-mgr" title="@(r.ReportingManagerEmail ?? "")">
+                                            @(r.ReportingManagerName ?? "—")
+                                        </div>
+                                        @if (r.IsEscalated)
+                                        {
+                                            <span class="badge bg-warning text-dark" title="Escalated to you">Escalated</span>
+                                        }
+                                    </td>
+                                    <td>
+                                        <span class="lva-swatch" style="background:@r.LeaveTypeColor"></span>
+                                        @r.LeaveTypeName
+                                    </td>
+                                    <td class="lva-dates">@Span(r)</td>
+                                    <td class="lva-daysnum">@r.TotalDays</td>
+                                    <td>
+                                        <div class="lva-reason" title="@r.Reason">@r.Reason</div>
+                                    </td>
+                                    <td>
+                                        @if (!string.IsNullOrEmpty(r.AttachmentPath))
+                                        {
+                                            <a href="@r.AttachmentPath" target="_blank" class="btn btn-sm btn-link p-0" title="@r.AttachmentFileName">
+                                                <i class="bi bi-paperclip"></i>
+                                            </a>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">—</span>
+                                        }
+                                    </td>
+                                    <td>
+                                        <span class="badge @StatusClass(r.Status)">@r.Status</span>
+                                        @if (r.Status != LeaveStatus.Pending && !string.IsNullOrEmpty(r.DecidedByName))
+                                        {
+                                            <div class="lva-decided">
+                                                <span class="lva-dec-name">@r.DecidedByName</span>
+                                                @if (r.DecidedAt.HasValue)
+                                                {
+                                                    <span class="lva-dec-date">@r.DecidedAt.Value.ToString("dd MMM")</span>
+                                                }
+                                            </div>
+                                        }
+                                    </td>
+                                    <td style="text-align:right;">
+                                        @if (r.CanDecide)
+                                        {
+                                            <div class="btn-group btn-group-sm">
+                                                <button class="btn btn-outline-success" title="Approve" disabled="@busy" @onclick="() => Decide(r, true)">
+                                                    <i class="bi bi-check-lg"></i>
+                                                </button>
+                                                <button class="btn btn-outline-danger" title="Reject" disabled="@busy" @onclick="() => Decide(r, false)">
+                                                    <i class="bi bi-x-lg"></i>
+                                                </button>
+                                            </div>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                @if (TotalPages > 1)
+                {
+                    <div class="lva-pagination">
+                        <span class="lva-page-info">
+                            Showing @(((page - 1) * pageSize) + 1) to @(Math.Min(page * pageSize, FilteredRows.Count)) of @FilteredRows.Count
+                        </span>
+                        <div class="btn-group btn-group-sm">
+                            <button class="btn btn-outline-secondary" disabled="@(page <= 1)" @onclick="() => ChangePage(page - 1)">
+                                Previous
+                            </button>
+                            <span class="btn btn-outline-secondary disabled">@(page) / @(TotalPages)</span>
+                            <button class="btn btn-outline-secondary" disabled="@(page >= TotalPages)" @onclick="() => ChangePage(page + 1)">
+                                Next
+                            </button>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    }
+</div>
+
+@* Combined Single Decision Dialog *@
+@if (combinedDeciding is not null)
+{
+    <div class="lva-backdrop" @onclick="() => combinedDeciding = null">
+        <div class="lva-modal" @onclick:stopPropagation="true">
+            <div class="lva-modal-head @(combinedApproveIntent ? "ok" : "no")">
+                <i class="bi @(combinedApproveIntent ? "bi-check2-circle" : "bi-x-circle")"></i>
+                @(combinedApproveIntent ? $"Approve {combinedDeciding.Type} request" : $"Reject {combinedDeciding.Type} request")
+            </div>
+            <div class="lva-modal-body">
+                <p class="lva-modal-who">
+                    <strong>@combinedDeciding.EmployeeName</strong> — @combinedDeciding.DateDisplay
+                </p>
+                <div class="mb-3">
+                    <label class="form-label text-muted" style="font-size:12px;">@(combinedApproveIntent ? "Note (optional)" : "Reason (required)")</label>
+                    <textarea class="form-control form-control-sm" rows="3" placeholder="Add remarks…" @bind="combinedNote"></textarea>
+                    @if (!combinedApproveIntent && combinedRejectError is not null)
+                    {
+                        <div class="text-danger mt-1" style="font-size:11.5px;">@combinedRejectError</div>
+                    }
+                </div>
+                <div class="lva-modal-actions">
+                    <button class="btn btn-sm btn-light" @onclick="() => combinedDeciding = null" disabled="@busy">Cancel</button>
+                    <button class="btn btn-sm @(combinedApproveIntent ? "btn-success" : "btn-danger")" @onclick="ConfirmCombinedDecision" disabled="@busy">
+                        <i class="bi @(combinedApproveIntent ? "bi-check2" : "bi-x-lg")"></i>
+                        @(combinedApproveIntent ? "Approve" : "Reject")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* Single Decision Dialog (Leave) *@
+@if (deciding is not null)
+{
+    <div class="lva-backdrop" @onclick="() => deciding = null">
+        <div class="lva-modal" @onclick:stopPropagation="true">
+            <div class="lva-modal-head @(approveIntent ? "ok" : "no")">
+                <i class="bi @(approveIntent ? "bi-check2-circle" : "bi-x-circle")"></i>
+                @(approveIntent ? "Approve leave request" : "Reject leave request")
+            </div>
+            <div class="lva-modal-body">
+                <p class="lva-modal-who">
+                    <strong>@deciding.EmployeeName</strong> — @deciding.LeaveTypeName, @deciding.TotalDays days (@Span(deciding))
+                </p>
+                <div class="mb-3">
+                    <label class="form-label text-muted" style="font-size:12px;">Note (optional)</label>
+                    <textarea class="form-control form-control-sm" rows="3" placeholder="Add remarks…" @bind="note"></textarea>
+                </div>
+                <div class="lva-modal-actions">
+                    <button class="btn btn-sm btn-light" @onclick="() => deciding = null" disabled="@busy">Cancel</button>
+                    <button class="btn btn-sm @(approveIntent ? "btn-success" : "btn-danger")" @onclick="Confirm" disabled="@busy">
+                        <i class="bi @(approveIntent ? "bi-check2" : "bi-x-lg")"></i>
+                        @(approveIntent ? "Approve" : "Reject")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* Bulk Confirm Dialog (Leave) *@
+@if (showBulkConfirm)
+{
+    <div class="lva-backdrop" @onclick="() => showBulkConfirm = false">
+        <div class="lva-modal" @onclick:stopPropagation="true">
+            <div class="lva-modal-head ok">
+                <i class="bi bi-check2-circle"></i> Approve selected requests
+            </div>
+            <div class="lva-modal-body">
+                <p class="lva-modal-who">
+                    Are you sure you want to approve <strong>@selectedIds.Count</strong> selected leave request(s)?
+                </p>
+                <div class="mb-3">
+                    <label class="form-label text-muted" style="font-size:12px;">Approval note (optional)</label>
+                    <textarea class="form-control form-control-sm" rows="2" placeholder="Optional remark applied to all approved requests…" @bind="bulkNote"></textarea>
+                </div>
+                <div class="lva-modal-actions">
+                    <button class="btn btn-sm btn-light" @onclick="() => showBulkConfirm = false" disabled="@busy">Cancel</button>
+                    <button class="btn btn-sm btn-success" @onclick="ExecuteBulkApprove" disabled="@busy">
+                        <i class="bi bi-check2"></i> Confirm Approval
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* Bulk Reject Dialog (Leave) *@
+@if (showBulkReject)
+{
+    <div class="lva-backdrop" @onclick="() => showBulkReject = false">
+        <div class="lva-modal" @onclick:stopPropagation="true">
+            <div class="lva-modal-head no">
+                <i class="bi bi-x-circle"></i> Reject selected requests
+            </div>
+            <div class="lva-modal-body">
+                <p class="lva-modal-who">
+                    You are rejecting <strong>@selectedIds.Count</strong> selected leave request(s).
+                </p>
+                <div class="mb-3">
+                    <label class="form-label text-muted" style="font-size:12px;">Rejection reason (required)</label>
+                    <textarea class="form-control form-control-sm" rows="3" placeholder="Provide a reason for rejection…" @bind="bulkNote"></textarea>
+                    @if (bulkRejectError is not null)
+                    {
+                        <div class="text-danger mt-1" style="font-size:11.5px;">@bulkRejectError</div>
+                    }
+                </div>
+                <div class="lva-modal-actions">
+                    <button class="btn btn-sm btn-light" @onclick="() => showBulkReject = false" disabled="@busy">Cancel</button>
+                    <button class="btn btn-sm btn-danger" @onclick="ExecuteBulkReject" disabled="@busy">
+                        <i class="bi bi-x-lg"></i> Confirm Rejection
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* Combined Bulk Confirm Dialog *@
+@if (showAllBulkConfirm)
+{
+    <div class="lva-backdrop" @onclick="() => showAllBulkConfirm = false">
+        <div class="lva-modal" @onclick:stopPropagation="true">
+            <div class="lva-modal-head ok">
+                <i class="bi bi-check2-circle"></i> Approve selected requests
+            </div>
+            <div class="lva-modal-body">
+                <p class="lva-modal-who">
+                    Are you sure you want to approve <strong>@allSelectedKeys.Count</strong> selected request(s)?
+                </p>
+                <div class="mb-3">
+                    <label class="form-label text-muted" style="font-size:12px;">Approval note (optional)</label>
+                    <textarea class="form-control form-control-sm" rows="2" placeholder="Optional remark applied to all approved requests…" @bind="allBulkNote"></textarea>
+                </div>
+                <div class="lva-modal-actions">
+                    <button class="btn btn-sm btn-light" @onclick="() => showAllBulkConfirm = false" disabled="@busy">Cancel</button>
+                    <button class="btn btn-sm btn-success" @onclick="ExecuteAllBulkApprove" disabled="@busy">
+                        <i class="bi bi-check2"></i> Confirm Approval
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* Combined Bulk Reject Dialog *@
+@if (showAllBulkReject)
+{
+    <div class="lva-backdrop" @onclick="() => showAllBulkReject = false">
+        <div class="lva-modal" @onclick:stopPropagation="true">
+            <div class="lva-modal-head no">
+                <i class="bi bi-x-circle"></i> Reject selected requests
+            </div>
+            <div class="lva-modal-body">
+                <p class="lva-modal-who">
+                    You are rejecting <strong>@allSelectedKeys.Count</strong> selected request(s).
+                </p>
+                <div class="mb-3">
+                    <label class="form-label text-muted" style="font-size:12px;">Rejection reason (required)</label>
+                    <textarea class="form-control form-control-sm" rows="3" placeholder="Provide a reason for rejection…" @bind="allBulkNote"></textarea>
+                    @if (allBulkRejectError is not null)
+                    {
+                        <div class="text-danger mt-1" style="font-size:11.5px;">@allBulkRejectError</div>
+                    }
+                </div>
+                <div class="lva-modal-actions">
+                    <button class="btn btn-sm btn-light" @onclick="() => showAllBulkReject = false" disabled="@busy">Cancel</button>
+                    <button class="btn btn-sm btn-danger" @onclick="ExecuteAllBulkReject" disabled="@busy">
+                        <i class="bi bi-x-lg"></i> Confirm Rejection
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .lva { padding: 4px 2px 20px; }
+    .lva-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }
+    .lva-title { display:flex; align-items:center; gap:12px; }
+    .lva-ic { width:40px; height:40px; border-radius:11px; background:var(--color-primary-soft); color:var(--color-primary);
+        display:flex; align-items:center; justify-content:center; font-size:18px; }
+    .lva-title h3 { margin:0; font-size:1.2rem; font-weight:800; letter-spacing:-.3px; color:var(--color-text); }
+    .lva-sub { font-size:12.5px; color:var(--color-text-subtle); }
+
+    .lva-nav-tabs { display:flex; gap:8px; border-bottom:1px solid var(--color-border); padding-bottom:8px; }
+    .lva-tab-btn { display:inline-flex; align-items:center; gap:8px; padding:7px 16px; border-radius:9px; border:1px solid transparent; background:transparent; font-size:13.5px; font-weight:600; color:var(--color-text-muted); cursor:pointer; transition:all .15s; }
+    .lva-tab-btn:hover { background:var(--color-surface-alt); color:var(--color-text); }
+    .lva-tab-btn.active { background:var(--color-surface); border-color:var(--color-border); color:var(--color-primary); box-shadow:var(--shadow-xs); }
+    .lva-tab-badge { background:var(--color-primary); color:#fff; border-radius:99px; font-size:11px; font-weight:700; padding:1px 7px; margin-left:4px; }
+    .lva-tab-badge.secondary { background:var(--color-surface-alt); color:var(--color-text-muted); border:1px solid var(--color-border); }
+
+    .lva-toolbar { display:flex; align-items:center; gap:10px; margin-bottom:14px; flex-wrap:wrap; }
+    .lva-search { display:flex; align-items:center; }
+    .lva-count { font-size:12.5px; color:var(--color-text-subtle); font-weight:600; }
+    .lms-seg { display:inline-flex; border:1px solid var(--color-border); border-radius:10px; padding:2px; background:var(--color-surface); }
+    .lms-seg button { border:none; background:transparent; font-size:12.5px; font-weight:600; padding:5px 13px;
+        border-radius:8px; color:var(--color-text-muted); cursor:pointer; }
+    .lms-seg button.on { background:var(--color-surface-alt); color:var(--color-text); box-shadow:var(--shadow-xs); }
+
+    .lva-bulk { display:flex; align-items:center; gap:10px; background:var(--color-primary-soft); border:1px solid var(--color-border);
+        padding:8px 14px; border-radius:10px; margin-bottom:14px; font-size:13px; }
+
+    .lva-note { display:flex; align-items:center; gap:9px; border-radius:var(--radius-lg); padding:10px 14px;
+        margin-bottom:12px; font-size:13px; border:1px solid transparent; }
+    .lva-note.err { background:var(--color-danger-soft); color:var(--color-danger); border-color:var(--color-danger-subtle); }
+    .lva-note.warn { background:var(--color-warning-soft); color:var(--color-warning); border-color:var(--color-warning-subtle); }
+    .lva-note.ok { background:var(--color-success-soft); color:var(--color-success); border-color:var(--color-success-subtle); }
+    .lva-note button { margin-left:auto; border:none; background:transparent; color:inherit; cursor:pointer; }
+
+    .in-card { background:var(--color-surface); border:1px solid var(--color-border); border-radius:14px;
+        box-shadow:var(--shadow-xs); overflow:hidden; }
+    .lva-empty { padding:30px; text-align:center; color:var(--color-text-subtle); font-size:13.5px; }
+
+    .lva-table { font-size:13px; }
+    .lva-table th { font-weight:700; color:var(--color-text-subtle); font-size:11.5px; text-transform:uppercase;
+        letter-spacing:.4px; border-bottom:1px solid var(--color-border); padding:10px 12px; background:var(--color-surface); }
+    .lva-table td { padding:9px 12px; border-bottom:1px solid var(--color-border); }
+    .lva-table tr:last-child td { border-bottom:none; }
+    .cursor-pointer { cursor:pointer; user-select:none; }
+
+    .lva-pagination { display:flex; align-items:center; justify-content:space-between; padding:10px 16px; border-top:1px solid var(--color-border); }
+    .lva-page-info { font-size:12px; color:var(--color-text-subtle); }
+
+    .lva-emp { font-weight:600; color:var(--color-text); }
+    .lva-mgr { font-weight:500; color:var(--color-text); }
+    .lva-daysnum { font-variant-numeric:tabular-nums; font-weight:600; }
+    .lva-dates { color:var(--color-text-muted); white-space:nowrap; }
+    .lva-reason { color:var(--color-text-muted); max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .lva-decided { display:flex; flex-direction:column; gap:2px; }
+    .lva-dec-name { font-weight:600; color:var(--color-text); font-size:12px; white-space:nowrap; }
+    .lva-dec-date { font-size:11px; color:var(--color-text-muted); white-space:nowrap; }
+    .lva-swatch { display:inline-block; width:9px; height:9px; border-radius:3px; margin-right:6px; }
+
+    .lva-backdrop { position:fixed; inset:0; background:rgba(15,23,42,.55); backdrop-filter:blur(3px);
+        display:flex; align-items:center; justify-content:center; z-index:1200; }
+    .lva-modal { width:420px; max-width:92vw; background:var(--color-surface); border-radius:16px; overflow:hidden;
+        box-shadow:var(--shadow-lg); border:1px solid var(--color-border); }
+    .lva-modal-head { display:flex; align-items:center; gap:8px; padding:13px 18px; color:#fff; font-weight:700; font-size:14px; }
+    .lva-modal-head.ok { background:var(--color-success); }
+    .lva-modal-head.no { background:var(--color-danger); }
+    .lva-modal-body { padding:16px 18px; }
+    .lva-modal-who { font-size:13px; color:var(--color-text-muted); margin:0 0 10px; }
+    .lva-modal-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:12px; }
+</style>
+
+@code {
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Approvals", IsActive = true }
+    };
+
+    private string activeTab = "all";
+
+    // --- All Pending View State ---
+    private CombinedApprovalsPageDto? combinedData;
+    private bool allLoading = true;
+    private string allSearchTerm = string.Empty;
+    private int combinedPage = 1;
+    private const int combinedPageSize = 20;
+    private HashSet<string> allSelectedKeys = new();
+    private CancellationTokenSource? _allSearchCts;
+
+    // Combined single decision
+    private CombinedApprovalItemView? combinedDeciding;
+    private bool combinedApproveIntent;
+    private string? combinedNote;
+    private string? combinedRejectError;
+
+    // Combined bulk decision
+    private bool showAllBulkConfirm;
+    private bool showAllBulkReject;
+    private string? allBulkNote;
+    private string? allBulkRejectError;
+
+    public class UnifiedBulkSummary
+    {
+        public int TotalProcessed { get; set; }
+        public int SucceededCount { get; set; }
+        public int FailedCount { get; set; }
+        public List<string> Errors { get; set; } = new();
+    }
+    private UnifiedBulkSummary? unifiedBulkSummary;
+
+    // --- Leave Approvals Tab State ---
+    private List<LeaveRequestView> rows = new();
+    private LeaveStatus? filter = LeaveStatus.Pending;
+    private string searchTerm = string.Empty;
+    private string sortColumn = "Dates";
+    private bool sortAsc = false;
+    private int page = 1;
+    private const int pageSize = 25;
+    private CancellationTokenSource? _leaveSearchCts;
+
+    private bool loading = true;
+    private bool denied;
+    private string? error;
+    private bool busy;
+
+    // Leave Selection
+    private HashSet<int> selectedIds = new();
+
+    // Leave Single decision
+    private LeaveRequestView? deciding;
+    private bool approveIntent;
+    private string? note;
+
+    // Leave Bulk decision
+    private bool showBulkConfirm;
+    private bool showBulkReject;
+    private string? bulkNote;
+    private string? bulkRejectError;
+    private BulkLeaveResultDto? bulkSummary;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadCombined();
+        await LoadLeave();
+    }
+
+    private async Task SetTab(string tab)
+    {
+        activeTab = tab;
+        error = null;
+        if (tab == "all") await LoadCombined();
+        else await LoadLeave();
+    }
+
+    // --- All Pending Logic ---
+    private async Task OnAllSearchChanged()
+    {
+        allSelectedKeys.Clear();
+        combinedPage = 1;
+        _allSearchCts?.Cancel();
+        _allSearchCts = new CancellationTokenSource();
+        var token = _allSearchCts.Token;
+        try
+        {
+            await Task.Delay(300, token);
+            await LoadCombined();
+        }
+        catch (TaskCanceledException) { }
+    }
+
+    private async Task ChangeCombinedPage(int newPage)
+    {
+        combinedPage = newPage;
+        allSelectedKeys.Clear();
+        await LoadCombined();
+    }
+
+    private async Task LoadCombined()
+    {
+        allLoading = true;
+        try
+        {
+            var search = (!string.IsNullOrWhiteSpace(allSearchTerm) && allSearchTerm.Trim().Length >= 2)
+                ? allSearchTerm.Trim() : null;
+            combinedData = await Client.GetCombinedPendingApprovalsAsync(search, combinedPage, combinedPageSize);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not load combined pending approvals.");
+            denied = true;
+        }
+        finally
+        {
+            allLoading = false;
+        }
+    }
+
+    private IEnumerable<CombinedApprovalItemView> CurrentSelectableCombinedRows =>
+        combinedData?.Items.Where(i => i.CanDecide) ?? Enumerable.Empty<CombinedApprovalItemView>();
+
+    private bool HasSelectableInCombinedPage => CurrentSelectableCombinedRows.Any();
+
+    private bool AllCombinedSelectableChecked
+    {
+        get
+        {
+            var sel = CurrentSelectableCombinedRows.ToList();
+            return sel.Count > 0 && sel.All(i => allSelectedKeys.Contains($"{i.Type}:{i.Id}"));
+        }
+    }
+
+    private void ToggleSelectAllCombined(ChangeEventArgs e)
+    {
+        var isChecked = (bool)(e.Value ?? false);
+        var selectable = CurrentSelectableCombinedRows.Select(i => $"{i.Type}:{i.Id}").ToList();
+        if (isChecked)
+        {
+            foreach (var k in selectable) allSelectedKeys.Add(k);
+        }
+        else
+        {
+            foreach (var k in selectable) allSelectedKeys.Remove(k);
+        }
+    }
+
+    private void ToggleCombinedRow(string key, bool isChecked)
+    {
+        if (isChecked) allSelectedKeys.Add(key);
+        else allSelectedKeys.Remove(key);
+    }
+
+    private void ClearAllSelection() => allSelectedKeys.Clear();
+
+    private void DecideCombined(CombinedApprovalItemView item, bool approve)
+    {
+        combinedDeciding = item;
+        combinedApproveIntent = approve;
+        combinedNote = null;
+        combinedRejectError = null;
+    }
+
+    private async Task ConfirmCombinedDecision()
+    {
+        if (combinedDeciding is null) return;
+        if (!combinedApproveIntent && string.IsNullOrWhiteSpace(combinedNote))
+        {
+            combinedRejectError = "A reason is required to reject.";
+            return;
+        }
+
+        busy = true;
+        error = null;
+        combinedRejectError = null;
+
+        string? failure = null;
+        if (combinedDeciding.Type == "Leave")
+        {
+            failure = await Client.DecideAsync(combinedDeciding.Id, combinedApproveIntent, combinedNote);
+        }
+        else
+        {
+            failure = await AttClient.DecideAsync(combinedDeciding.Id, combinedApproveIntent, combinedNote);
+        }
+        busy = false;
+
+        if (failure is not null)
+        {
+            error = failure;
+            combinedDeciding = null;
+            return;
+        }
+
+        combinedDeciding = null;
+        await LoadCombined();
+        await LoadLeave();
+    }
+
+    private void OpenAllBulkRejectModal()
+    {
+        allBulkNote = string.Empty;
+        allBulkRejectError = null;
+        showAllBulkReject = true;
+    }
+
+    private async Task ExecuteAllBulkApprove()
+    {
+        if (allSelectedKeys.Count == 0) return;
+        busy = true;
+        error = null;
+        showAllBulkConfirm = false;
+
+        var leaveIds = new List<int>();
+        var attIds = new List<int>();
+        foreach (var key in allSelectedKeys)
+        {
+            var parts = key.Split(':');
+            if (parts.Length == 2 && int.TryParse(parts[1], out var id))
+            {
+                if (parts[0] == "Leave") leaveIds.Add(id);
+                else if (parts[0] == "Attendance") attIds.Add(id);
+            }
+        }
+
+        var summary = new UnifiedBulkSummary { TotalProcessed = leaveIds.Count + attIds.Count };
+        var failedKeys = new HashSet<string>();
+
+        if (leaveIds.Count > 0)
+        {
+            var (res, err) = await Client.BulkDecideAsync(leaveIds, true, allBulkNote);
+            if (err != null)
+            {
+                summary.FailedCount += leaveIds.Count;
+                summary.Errors.Add($"Leave approvals: {err}");
+                foreach (var id in leaveIds) failedKeys.Add($"Leave:{id}");
+            }
+            else if (res != null)
+            {
+                summary.SucceededCount += res.SucceededCount;
+                summary.FailedCount += res.FailedCount;
+                foreach (var item in res.Results.Where(r => !r.Success))
+                {
+                    summary.Errors.Add($"Leave #{item.Id}: {item.Error}");
+                    failedKeys.Add($"Leave:{item.Id}");
+                }
+            }
+        }
+
+        if (attIds.Count > 0)
+        {
+            var (res, err) = await AttClient.BulkDecideRegularizationsAsync(attIds, true, allBulkNote);
+            if (err != null)
+            {
+                summary.FailedCount += attIds.Count;
+                summary.Errors.Add($"Attendance regularizations: {err}");
+                foreach (var id in attIds) failedKeys.Add($"Attendance:{id}");
+            }
+            else if (res != null)
+            {
+                summary.SucceededCount += res.SucceededCount;
+                summary.FailedCount += res.FailedCount;
+                foreach (var item in res.Results.Where(r => !r.Success))
+                {
+                    summary.Errors.Add($"Attendance #{item.Id}: {item.Error}");
+                    failedKeys.Add($"Attendance:{item.Id}");
+                }
+            }
+        }
+
+        busy = false;
+        unifiedBulkSummary = summary;
+        allSelectedKeys = allSelectedKeys.Where(k => failedKeys.Contains(k)).ToHashSet();
+
+        await LoadCombined();
+        await LoadLeave();
+    }
+
+    private async Task ExecuteAllBulkReject()
+    {
+        if (allSelectedKeys.Count == 0) return;
+        if (string.IsNullOrWhiteSpace(allBulkNote))
+        {
+            allBulkRejectError = "A reason is required to reject in bulk.";
+            return;
+        }
+
+        busy = true;
+        error = null;
+        allBulkRejectError = null;
+        showAllBulkReject = false;
+
+        var leaveIds = new List<int>();
+        var attIds = new List<int>();
+        foreach (var key in allSelectedKeys)
+        {
+            var parts = key.Split(':');
+            if (parts.Length == 2 && int.TryParse(parts[1], out var id))
+            {
+                if (parts[0] == "Leave") leaveIds.Add(id);
+                else if (parts[0] == "Attendance") attIds.Add(id);
+            }
+        }
+
+        var summary = new UnifiedBulkSummary { TotalProcessed = leaveIds.Count + attIds.Count };
+        var failedKeys = new HashSet<string>();
+
+        if (leaveIds.Count > 0)
+        {
+            var (res, err) = await Client.BulkDecideAsync(leaveIds, false, allBulkNote);
+            if (err != null)
+            {
+                summary.FailedCount += leaveIds.Count;
+                summary.Errors.Add($"Leave rejections: {err}");
+                foreach (var id in leaveIds) failedKeys.Add($"Leave:{id}");
+            }
+            else if (res != null)
+            {
+                summary.SucceededCount += res.SucceededCount;
+                summary.FailedCount += res.FailedCount;
+                foreach (var item in res.Results.Where(r => !r.Success))
+                {
+                    summary.Errors.Add($"Leave #{item.Id}: {item.Error}");
+                    failedKeys.Add($"Leave:{item.Id}");
+                }
+            }
+        }
+
+        if (attIds.Count > 0)
+        {
+            var (res, err) = await AttClient.BulkDecideRegularizationsAsync(attIds, false, allBulkNote);
+            if (err != null)
+            {
+                summary.FailedCount += attIds.Count;
+                summary.Errors.Add($"Attendance rejections: {err}");
+                foreach (var id in attIds) failedKeys.Add($"Attendance:{id}");
+            }
+            else if (res != null)
+            {
+                summary.SucceededCount += res.SucceededCount;
+                summary.FailedCount += res.FailedCount;
+                foreach (var item in res.Results.Where(r => !r.Success))
+                {
+                    summary.Errors.Add($"Attendance #{item.Id}: {item.Error}");
+                    failedKeys.Add($"Attendance:{item.Id}");
+                }
+            }
+        }
+
+        busy = false;
+        unifiedBulkSummary = summary;
+        allSelectedKeys = allSelectedKeys.Where(k => failedKeys.Contains(k)).ToHashSet();
+
+        await LoadCombined();
+        await LoadLeave();
+    }
+
+    // --- Leave Tab Logic ---
+    private async Task SetFilter(LeaveStatus? f)
+    {
+        filter = f;
+        selectedIds.Clear();
+        page = 1;
+        await LoadLeave();
+    }
+
+    private async Task OnLeaveSearchChanged()
+    {
+        selectedIds.Clear();
+        page = 1;
+        _leaveSearchCts?.Cancel();
+        _leaveSearchCts = new CancellationTokenSource();
+        var token = _leaveSearchCts.Token;
+        try
+        {
+            await Task.Delay(300, token);
+            await LoadLeave();
+        }
+        catch (TaskCanceledException) { }
+    }
+
+    private void ChangePage(int newPage)
+    {
+        page = newPage;
+        selectedIds.Clear();
+    }
+
+    private async Task LoadLeave()
+    {
+        loading = true;
+        denied = false;
+        try
+        {
+            var search = (!string.IsNullOrWhiteSpace(searchTerm) && searchTerm.Trim().Length >= 2) ? searchTerm.Trim() : null;
+            rows = await Client.RequestsAsync(filter, search);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not load approvals.");
+            denied = true;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private List<LeaveRequestView> FilteredRows
+    {
+        get
+        {
+            var q = rows.AsEnumerable();
+            if (!string.IsNullOrWhiteSpace(searchTerm))
+            {
+                var term = searchTerm.Trim().ToLowerInvariant();
+                q = q.Where(r =>
+                    (r.EmployeeName != null && r.EmployeeName.ToLowerInvariant().Contains(term)) ||
+                    (r.ReportingManagerName != null && r.ReportingManagerName.ToLowerInvariant().Contains(term)) ||
+                    (r.LeaveTypeName != null && r.LeaveTypeName.ToLowerInvariant().Contains(term)) ||
+                    (r.Reason != null && r.Reason.ToLowerInvariant().Contains(term)));
+            }
+
+            q = sortColumn switch
+            {
+                "Employee" => sortAsc ? q.OrderBy(r => r.EmployeeName) : q.OrderByDescending(r => r.EmployeeName),
+                "Manager" => sortAsc ? q.OrderBy(r => r.ReportingManagerName ?? "") : q.OrderByDescending(r => r.ReportingManagerName ?? ""),
+                "Type" => sortAsc ? q.OrderBy(r => r.LeaveTypeName) : q.OrderByDescending(r => r.LeaveTypeName),
+                "Dates" => sortAsc ? q.OrderBy(r => r.StartDate) : q.OrderByDescending(r => r.StartDate),
+                "Days" => sortAsc ? q.OrderBy(r => r.TotalDays) : q.OrderByDescending(r => r.TotalDays),
+                "Status" => sortAsc ? q.OrderBy(r => r.Status) : q.OrderByDescending(r => r.Status),
+                _ => q.OrderByDescending(r => r.RequestedAt)
+            };
+
+            return q.ToList();
+        }
+    }
+
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling(FilteredRows.Count / (double)pageSize));
+
+    private List<LeaveRequestView> PagedRows =>
+        FilteredRows.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+
+    private IEnumerable<LeaveRequestView> CurrentSelectableRows =>
+        PagedRows.Where(r => r.CanDecide);
+
+    private bool HasSelectableInCurrentPage => CurrentSelectableRows.Any();
+
+    private bool AllCurrentSelectableChecked
+    {
+        get
+        {
+            var selectable = CurrentSelectableRows.ToList();
+            return selectable.Count > 0 && selectable.All(r => selectedIds.Contains(r.Id));
+        }
+    }
+
+    private void ToggleSelectAll(ChangeEventArgs e)
+    {
+        var isChecked = (bool)(e.Value ?? false);
+        var selectable = CurrentSelectableRows.Select(r => r.Id).ToList();
+
+        if (isChecked)
+        {
+            foreach (var id in selectable) selectedIds.Add(id);
+        }
+        else
+        {
+            foreach (var id in selectable) selectedIds.Remove(id);
+        }
+    }
+
+    private void ToggleRow(int id, bool isChecked)
+    {
+        if (isChecked) selectedIds.Add(id);
+        else selectedIds.Remove(id);
+    }
+
+    private void ClearSelection() => selectedIds.Clear();
+
+    private void Sort(string col)
+    {
+        if (sortColumn == col) sortAsc = !sortAsc;
+        else { sortColumn = col; sortAsc = true; }
+    }
+
+    private string SortIcon(string col)
+    {
+        if (sortColumn != col) return "bi bi-arrow-down-up text-muted";
+        return sortAsc ? "bi bi-arrow-up" : "bi bi-arrow-down";
+    }
+
+    private void Decide(LeaveRequestView r, bool approve)
+    {
+        deciding = r;
+        approveIntent = approve;
+        note = null;
+    }
+
+    private async Task Confirm()
+    {
+        if (deciding is null) return;
+        busy = true;
+        error = null;
+
+        var failure = await Client.DecideAsync(deciding.Id, approveIntent, note);
+        busy = false;
+
+        if (failure is not null) { error = failure; deciding = null; return; }
+
+        deciding = null;
+        await LoadLeave();
+        await LoadCombined();
+    }
+
+    private void OpenBulkRejectModal()
+    {
+        bulkNote = string.Empty;
+        bulkRejectError = null;
+        showBulkReject = true;
+    }
+
+    private async Task ExecuteBulkApprove()
+    {
+        if (selectedIds.Count == 0) return;
+        busy = true;
+        error = null;
+
+        var idsToProcess = selectedIds.ToList();
+        var (result, err) = await Client.BulkDecideAsync(idsToProcess, true, bulkNote);
+        busy = false;
+        showBulkConfirm = false;
+
+        if (err is not null)
+        {
+            error = err;
+            return;
+        }
+
+        bulkSummary = result;
+        if (result != null)
+        {
+            var failedIds = result.Results.Where(r => !r.Success).Select(r => r.Id).ToHashSet();
+            selectedIds = selectedIds.Where(id => failedIds.Contains(id)).ToHashSet();
+        }
+        else
+        {
+            selectedIds.Clear();
+        }
+
+        await LoadLeave();
+        await LoadCombined();
+    }
+
+    private async Task ExecuteBulkReject()
+    {
+        if (selectedIds.Count == 0) return;
+        if (string.IsNullOrWhiteSpace(bulkNote))
+        {
+            bulkRejectError = "A reason is required to reject in bulk.";
+            return;
+        }
+
+        busy = true;
+        error = null;
+        bulkRejectError = null;
+
+        var idsToProcess = selectedIds.ToList();
+        var (result, err) = await Client.BulkDecideAsync(idsToProcess, false, bulkNote);
+        busy = false;
+        showBulkReject = false;
+
+        if (err is not null)
+        {
+            error = err;
+            return;
+        }
+
+        bulkSummary = result;
+        if (result != null)
+        {
+            var failedIds = result.Results.Where(r => !r.Success).Select(r => r.Id).ToHashSet();
+            selectedIds = selectedIds.Where(id => failedIds.Contains(id)).ToHashSet();
+        }
+        else
+        {
+            selectedIds.Clear();
+        }
+
+        await LoadLeave();
+        await LoadCombined();
+    }
+
+    private static string Span(LeaveRequestView r) =>
+        r.StartDate == r.EndDate ? r.StartDate.ToDayMonth() : $"{r.StartDate.ToDayMonth()} – {r.EndDate.ToDayMonth()}";
+
+    private static string StatusClass(LeaveStatus s) => s switch
+    {
+        LeaveStatus.Approved => "bg-success",
+        LeaveStatus.Pending => "bg-warning text-dark",
+        LeaveStatus.Rejected => "bg-danger",
+        _ => "bg-secondary"
+    };
+}

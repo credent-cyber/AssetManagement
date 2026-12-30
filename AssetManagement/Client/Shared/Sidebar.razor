@@ -1,0 +1,381 @@
+@inject IJSRuntime JSRuntime
+@using AssetManagement.Client.Services
+@using Microsoft.AspNetCore.Components.Routing
+@implements IDisposable
+@inject IdentityAuthenticationStateProvider authStateProvider
+@inject NavigationManager Navigation
+@inject AssetManagement.Client.Modules.Security.RoleGrantClient Grants
+@using AssetManagement.Client.Modules.Security
+
+<style>
+    /* ============ Minimal monochrome sidebar ============ */
+    .sidebar .side-brand { display:flex; align-items:center; justify-content:center; padding:0 12px; height:56px; min-height:56px; border-bottom:1px solid rgba(255,255,255,.06); transition: padding 0.2s ease; }
+    /* The brand is drawn inline by CredentLogo rather than loaded as an image, so the
+       wordmark can take its colour from here — white, because this sidebar is dark. */
+    .sidebar .brand-logo { display:flex; align-items:center; height:54px; width:100%; max-width:216px; color:#FFFFFF; overflow:hidden; }
+    .sidebar .brand-mark { display:none; align-items:center; height:34px; color:#FFFFFF; }
+    .sidebar .brand-logo .credent-logo-title { font-size:1.05rem; }
+    .sidebar.collapsed .side-brand { justify-content:center; padding:0; }
+    .sidebar.collapsed .brand-logo { display:none; }
+    .sidebar.collapsed .brand-mark { display:block; }
+
+    /* The logo row stays put and only the menu under it scrolls. The whole of .sidebar-content used
+       to be the scroller, so the logo went up with the menu. */
+    .sidebar .sidebar-content { display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+    .sidebar .side-brand { flex-shrink:0; }
+    .sidebar .side-nav { padding:4px 8px 6px; flex:1 1 auto; min-height:0; overflow-y:auto; overflow-x:hidden; scrollbar-width:thin; }
+    /* The icon rail's flyouts have to escape it, so it cannot clip — and so cannot scroll. */
+    .sidebar.collapsed .side-nav { overflow:visible; }
+
+    .sidebar .side-close { margin-left:auto; border:0; background:transparent; color:#8592a6; font-size:15px; padding:6px; line-height:1; border-radius:6px; }
+    .sidebar .side-close:hover { color:#fff; background:rgba(255,255,255,.08); }
+
+    /* Section label */
+    .sidebar .side-sec { display:flex; align-items:center; gap:7px; font-size:10px; font-weight:700; letter-spacing:.11em; text-transform:uppercase; color:#586579; padding:8px 12px 3px; }
+    .sidebar .side-sec:first-child { padding-top:4px; }
+    .sidebar .sec-ico { width:15px; height:15px; object-fit:contain; flex-shrink:0; filter:drop-shadow(0 1px 1px rgba(0,0,0,.35)); }
+
+    /* Top-level item (module header button OR single link) */
+    .sidebar .side-item {
+        display:flex !important; align-items:center; gap:12px; width:100%;
+        border:none; background:transparent; color:#c7d0dd !important; text-decoration:none !important;
+        border-radius:8px !important; padding:6px 10px !important; margin:1px 0;
+        cursor:pointer; text-align:left; position:relative;
+        font-size:13px !important; font-weight:600; letter-spacing:.1px;
+        transition:background-color .14s ease, color .14s ease;
+    }
+    .sidebar .side-item:hover { background:rgba(255,255,255,.05); color:#fff !important; }
+    .sidebar .side-item.open,
+    .sidebar .side-item.active { background:rgba(255,255,255,.08); color:#fff !important; }
+
+    .sidebar .side-item > i.ico { color:inherit !important; opacity:.72; font-size:14px !important; width:18px !important; text-align:center; flex-shrink:0; font-weight:400; }
+    .sidebar .side-item:hover > i.ico,
+    .sidebar .side-item.open > i.ico,
+    .sidebar .side-item.active > i.ico { opacity:1; }
+
+    /* Generated 3D SVG icons */
+    .sidebar .side-item > .ico3d { width:22px; height:22px; flex-shrink:0; object-fit:contain; filter:drop-shadow(0 2px 2px rgba(0,0,0,.28)); }
+
+    .sidebar .side-item .lbl { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .sidebar .side-item .chev { font-size:10px !important; opacity:.45; width:auto !important; transition:transform .22s ease; flex-shrink:0; color:inherit !important; }
+    .sidebar .side-item.open .chev { transform:rotate(90deg); opacity:.75; }
+
+    /* Accordion submenu */
+    .sidebar .sub { max-height:0; overflow:hidden; transition:max-height .28s ease; }
+    .sidebar .sub.open { max-height:420px; }
+    .sidebar .sub-inner { padding:1px 0 4px; margin-left:20px; border-left:1px solid rgba(255,255,255,.1); }
+
+    .sidebar .sub-item {
+        display:flex !important; align-items:center; gap:11px; text-decoration:none !important;
+        color:#8592a6 !important; font-size:12.5px !important; font-weight:500;
+        padding:5px 12px 5px 12px !important; border-radius:0 8px 8px 0 !important; margin:0;
+        transition:background-color .12s ease, color .12s ease;
+    }
+    .sidebar .sub-item:hover { color:#fff !important; background:rgba(255,255,255,.045); }
+    .sidebar .sub-item.active { color:#fff !important; }
+    .sidebar .sub-item .dot { width:7px; height:7px; border-radius:50%; background:transparent; flex-shrink:0; margin-left:2px; transition:background-color .15s ease; }
+    .sidebar .sub-item.active .dot { background:#22c55e; box-shadow:0 0 7px rgba(34,197,94,.55); }
+    .sidebar .sub-item > i.ico-s { color:inherit !important; opacity:.75; font-size:14px !important; width:16px !important; text-align:center; flex-shrink:0; font-weight:400; }
+    .sidebar .sub-item.active > i.ico-s { opacity:1; }
+
+    /* Flyout scaffolding (submenu title hidden while expanded) */
+    .sidebar .nav-group { position:relative; }
+    .sidebar .fly-title { display:none; }
+
+    /* Footer / Help */
+    .sidebar .sidebar-footer { border-top:1px solid rgba(255,255,255,.06); padding:4px 8px 2px; }
+    .sidebar .sidebar-footer .side-item { margin:1px 0; }
+    .sidebar .sidebar-footer .logout { border:none !important; }
+    .sidebar .sidebar-footer .logout a { display:flex; align-items:center; gap:12px; padding:6px 10px; border-radius:8px; color:#c7d0dd !important; text-decoration:none; font-size:13px; font-weight:600; cursor:pointer; }
+    .sidebar .sidebar-footer .logout a:hover { background:rgba(255,255,255,.05); }
+    .sidebar .sidebar-footer .logout a .ico3d { width:22px; height:22px; flex-shrink:0; object-fit:contain; filter:drop-shadow(0 2px 2px rgba(0,0,0,.28)); }
+    .sidebar .sidebar-version { display:block; text-align:center; padding:4px 6px 6px; font-size:10.5px; color:#66717f !important; text-decoration:none; }
+    .sidebar .sidebar-version:hover { color:#9aa6b8 !important; }
+
+    /* Collapsed (icon-only) */
+    .sidebar.collapsed .lbl,
+    .sidebar.collapsed .chev,
+    .sidebar.collapsed .brand-text,
+    .sidebar.collapsed .sidebar-version,
+    .sidebar.collapsed .side-sec { display:none !important; }
+    .sidebar.collapsed .side-item,
+    .sidebar.collapsed .sidebar-footer .logout a { justify-content:center; padding:10px 0 !important; }
+    .sidebar.collapsed .side-brand { justify-content:center; }
+
+    /* Collapsed: let flyouts escape the rail (overflow would otherwise clip them) */
+    .sidebar.collapsed,
+    .sidebar.collapsed .sidebar-content { overflow:visible; }
+
+    /* Collapsed: every submenu becomes a hover flyout so all menus + sub-items stay reachable */
+    .sidebar.collapsed .nav-group { position:relative; }
+    .sidebar.collapsed .sub {
+        position:absolute; left:calc(100% + 10px); top:0; display:none;
+        max-height:none; overflow:visible; min-width:200px;
+        background:#161d2b; border:1px solid rgba(255,255,255,.09); border-radius:10px;
+        box-shadow:0 14px 36px rgba(0,0,0,.5); padding:7px; z-index:1300;
+    }
+    .sidebar.collapsed .nav-group:hover > .sub { display:block; }
+    .sidebar.collapsed .nav-group:hover > .sub::before { content:""; position:absolute; left:-12px; top:0; width:12px; height:100%; }
+    .sidebar.collapsed .sub .sub-inner { margin-left:0; border-left:none; padding:0; }
+    .sidebar.collapsed .sub-item { padding:7px 12px !important; border-radius:8px !important; }
+    .sidebar.collapsed .sub-item .dot { margin-left:0; }
+    .sidebar.collapsed .fly-title { display:block; font-size:10.5px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:#8592a6; padding:3px 10px 7px; margin-bottom:4px; border-bottom:1px solid rgba(255,255,255,.08); }
+</style>
+
+@if (IsOpenOnMobile)
+{
+    @* The page behind the open sidebar. Tapping it closes the sidebar, as a phone user expects;
+       before, only the header's menu button did. *@
+    <div class="sidebar-backdrop" @onclick="CloseAsync" aria-hidden="true"></div>
+}
+
+<div class="sidebar @GetContentClass()" id="sidebar">
+    <div class="sidebar-content">
+        <div class="side-brand">
+            <span class="brand-logo"><CredentLogo Size="32" ShowSubtitle="false" /></span>
+            <span class="brand-mark"><CredentLogo Size="30" ShowText="false" /></span>
+            @if (IsMobile)
+            {
+                <button type="button" class="side-close mobile-only" @onclick="CloseAsync" title="Close menu" aria-label="Close menu">
+                    <i class="bi bi-x-lg" aria-hidden="true"></i>
+                </button>
+            }
+        </div>
+
+        @if (isLoading)
+        {
+            <div style="display:flex; align-items:center; justify-content:center; width:100%; min-height:160px;">
+                <div class="loader-menu"></div>
+            </div>
+        }
+        else
+        {
+            @* Every item, its group, its icon and its order come from NavRegistry — the sidebar no
+               longer decides what exists, only how it looks. A section divider is drawn only when
+               something under it survived the permission check, so nobody gets a heading over an
+               empty space. *@
+            <div class="side-nav">
+                @foreach (var row in rows)
+                {
+                    var group = row.Group;
+                    if (group is null)
+                    {
+                        <div class="side-sec"><span>@row.Section</span></div>
+                    }
+                    else if (group.Menu)
+                    {
+                        var key = group.Key;
+                        <div class="nav-group">
+                            <button class="side-item @(IsOpen(key) ? "open" : "")" @onclick="() => Toggle(key)" title="@group.Label">
+                                <img class="ico3d" src="@group.Icon" alt="" />
+                                <span class="lbl">@group.Label</span>
+                                <i class="bi bi-chevron-right chev"></i>
+                            </button>
+                            <div class="sub @(IsOpen(key) ? "open" : "")"><div class="sub-inner">
+                                <div class="fly-title">@group.Label</div>
+                                @foreach (var item in row.Items)
+                                {
+                                    <NavLink class="sub-item" href="@item.Route" Match="@MatchFor(item)"><span class="dot"></span>@item.ResolveLabel(Grants)</NavLink>
+                                }
+                            </div></div>
+                        </div>
+                    }
+                    else
+                    {
+                        var only = row.Items[0];
+                        <div class="nav-group">
+                            <NavLink class="side-item" href="@only.Route" Match="@MatchFor(only)" title="@group.Label">
+                                <img class="ico3d" src="@group.Icon" alt="" />
+                                <span class="lbl">@group.Label</span>
+                            </NavLink>
+                            <div class="sub fly-only"><div class="sub-inner"><div class="fly-title">@group.Label</div></div></div>
+                        </div>
+                    }
+                }
+            </div>
+        }
+    </div>
+
+    <div class="sidebar-footer">
+        <NavLink class="side-item" href="help" title="Support &amp; Policies">
+            <img class="ico3d" src="/assets/img/nav3d/help.svg" alt="" />
+            <span class="lbl">Support &amp; Policies</span>
+        </NavLink>
+        <div class="logout" title="Logout">
+            <a @onclick="BeginSignOut"><img class="ico3d" src="/assets/img/nav3d/logout.svg" alt="" /> <span class="lbl">Logout</span></a>
+        </div>
+        <a href="/version-history" class="sidebar-version">Version @AppVersion</a>
+    </div>
+</div>
+
+@code {
+    /// <summary>
+    /// The layout's one sidebar flag. On a desktop, true is the icon rail; on a phone (768px or
+    /// narrower, as in app.css), true is the sidebar slid OPEN.
+    /// </summary>
+    [Parameter]
+    public bool IsSidebarCollapsed { get; set; }
+
+    /// <summary>
+    /// Asks the layout to close the phone sidebar. The layout owns the flag: the close button used
+    /// to flip this component's own copy, which the layout never heard about, so the two disagreed
+    /// and the next menu-button press did the opposite of what it showed.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    private bool IsMobile => dimensions?.Width <= 768;
+
+    private bool IsOpenOnMobile => IsMobile && IsSidebarCollapsed;
+
+    private Task CloseAsync() => OnClose.InvokeAsync();
+
+    private string openModule = string.Empty;
+
+    private const string AppVersion = "v1.3.4";
+
+    public BrowserDimension dimensions;
+    private BrowserService BS;
+
+    private bool isLoading = true;
+
+    /// <summary>
+    /// One drawn row: a section divider (<see cref="Group"/> null) or a group with the entries this
+    /// user may actually open. Flattened here rather than nested in the markup so the razor stays
+    /// one loop deep.
+    /// </summary>
+    private sealed record NavRow(string Section, NavGroup? Group, IReadOnlyList<NavEntry> Items);
+
+    private List<NavRow> rows = new();
+
+    private bool IsOpen(string key) => openModule == key;
+    private void Toggle(string key) => openModule = openModule == key ? string.Empty : key;
+
+    private static NavLinkMatch MatchFor(NavEntry entry) =>
+        entry.Exact ? NavLinkMatch.All : NavLinkMatch.Prefix;
+
+    protected override async Task OnInitializedAsync()
+    {
+        BS = new BrowserService(JSRuntime);
+        dimensions = await BS.GetDimensions();
+        await BS.RegisterResizeListener();
+        BS.DimensionsChanged += UpdateDimensions;
+        Navigation.LocationChanged += OnLocationChanged;
+        Grants.PermissionsLoaded += OnPermissionsLoaded;
+
+        try
+        {
+            // Gates are permission grants, checked at the scope the entry asks for. This used to
+            // test only that the key was present, so a grant at Self scope opened a menu meant for
+            // someone who can see a whole team.
+            await Grants.EnsureContextAsync();
+            BuildMenu();
+
+            openModule = ModuleForPath(Navigation.Uri);
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    /// <summary>
+    /// Projects the registry through the current user's grants. A group with nothing left in it
+    /// disappears, and so does a section with no groups left — which is what makes the menu shrink
+    /// instead of leading somewhere that answers "not allowed".
+    /// </summary>
+    private void BuildMenu()
+    {
+        var built = new List<NavRow>();
+
+        foreach (var section in NavRegistry.Sections)
+        {
+            var groups = new List<NavRow>();
+
+            foreach (var group in NavRegistry.GroupsIn(section))
+            {
+                var items = NavRegistry.InGroup(group.Key).Where(e => e.IsAllowedBy(Grants)).ToList();
+                if (items.Count > 0)
+                    groups.Add(new NavRow(section, group, items));
+            }
+
+            if (groups.Count == 0) continue;
+
+            built.Add(new NavRow(section, null, Array.Empty<NavEntry>()));
+            built.AddRange(groups);
+        }
+
+        rows = built;
+    }
+
+    private void OnPermissionsLoaded()
+    {
+        BuildMenu();
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        // On a phone the open sidebar covers the page just navigated to, so picking a page closes
+        // it — the same as tapping outside it.
+        if (IsOpenOnMobile)
+        {
+            InvokeAsync(CloseAsync);
+        }
+
+        var mod = ModuleForPath(e.Location);
+        if (!string.IsNullOrEmpty(mod) && mod != openModule)
+        {
+            openModule = mod;
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private string ModuleForPath(string url)
+    {
+        var path = url.ToLowerInvariant();
+        if (path.Contains("attendance")) return "attendance";
+        if (path.Contains("leave")) return "leave";
+        if (path.Contains("employee") || path.Contains("newonboarding") || path.Contains("onboard")) return "emp";
+        if (path.Contains("certificate-generation") || path.Contains("letter-generation")) return "docs";
+        if (path.Contains("exit")) return "exit";
+        if (path.Contains("asset")) return "asset";
+        if (path.Contains("allocation")) return "alloc";
+        if (path.Contains("compan")) return "org";
+        if (path.Contains("user-management") || path.Contains("role-grants")) return "access";
+        if (path.Contains("audit-log")) return "audit";
+        if (path.Contains("settings") || path.Contains("master-config")) return "config";
+        return string.Empty;
+    }
+
+    private string GetContentClass()
+    {
+        if (IsMobile)
+            return IsSidebarCollapsed ? "active" : "";
+        return IsSidebarCollapsed ? "collapsed" : "";
+    }
+
+    private void UpdateDimensions(BrowserDimension newDimensions)
+    {
+        dimensions = newDimensions;
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        if (BS != null)
+            BS.DimensionsChanged -= UpdateDimensions;
+        Navigation.LocationChanged -= OnLocationChanged;
+        Grants.PermissionsLoaded -= OnPermissionsLoaded;
+    }
+
+    private async Task BeginSignOut()
+    {
+        // In WebAssembly a scoped service lives as long as the tab and logout does not reload the
+        // app, so whatever is left here is what the next person to sign in on this machine starts
+        // from.
+        Grants.Invalidate();
+        await authStateProvider.Logout();
+        Navigation.NavigateTo("/");
+    }
+}

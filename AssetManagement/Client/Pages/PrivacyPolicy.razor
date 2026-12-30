@@ -1,0 +1,508 @@
+@page "/privacy-policy"
+@attribute [AllowAnonymous]
+@layout EmptyLayout
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+
+<PageTitle>Privacy Policy - CredentHR</PageTitle>
+
+<div class="pp-shell">
+    <header class="pp-topbar">
+        <div class="pp-container pp-topbar-inner">
+            <a href="login" class="pp-brand-link" aria-label="CredentHR">
+                <CredentLogo Size="38" ShowSubtitle="true" />
+            </a>
+
+            <div class="pp-topbar-actions">
+                <button type="button"
+                        class="pp-btn pp-btn-ghost"
+                        @onclick="ToggleThemeAsync"
+                        title="@(_isDark ? "Switch to light mode" : "Switch to dark mode")"
+                        aria-label="@(_isDark ? "Switch to light mode" : "Switch to dark mode")">
+                    <i class="bi @(_isDark ? "bi-sun" : "bi-moon-stars")" aria-hidden="true"></i>
+                    <span class="d-none d-sm-inline">@(_isDark ? "Light Mode" : "Dark Mode")</span>
+                </button>
+
+                <a href="login" class="pp-btn pp-btn-primary">
+                    <i class="bi bi-arrow-left" aria-hidden="true"></i>
+                    <span>Back to Login</span>
+                </a>
+            </div>
+        </div>
+    </header>
+
+    <div class="pp-hero">
+        <div class="pp-container">
+            <div class="pp-badge">
+                <i class="bi bi-shield-check" aria-hidden="true"></i>
+                <span>CredentHR Web Portal &amp; Mobile Application</span>
+            </div>
+            <h1 class="pp-hero-title">Privacy Policy</h1>
+            <p class="pp-hero-subtitle">
+                How Credent Infotech collects, uses, stores, and safeguards workforce and application data across the CredentHR mobile app and web portal.
+            </p>
+            <div class="pp-meta-row">
+                <span class="pp-meta-chip">
+                    <i class="bi bi-building" aria-hidden="true"></i>
+                    <span>Developer: Credent Infotech (Credent Infotech Solutions)</span>
+                </span>
+                <span class="pp-meta-chip">
+                    <i class="bi bi-calendar-event" aria-hidden="true"></i>
+                    <span>Effective Date: December 10, 2026</span>
+                </span>
+                <span class="pp-meta-chip">
+                    <i class="bi bi-clock-history" aria-hidden="true"></i>
+                    <span>Last Updated: December 10, 2026</span>
+                </span>
+            </div>
+        </div>
+    </div>
+
+    <main class="pp-container pp-main">
+        <div class="pp-layout">
+            <aside class="pp-toc-column" aria-label="Table of Contents">
+                <nav class="pp-toc-card">
+                    <div class="pp-toc-header">
+                        <i class="bi bi-list-ul" aria-hidden="true"></i>
+                        <span>Contents</span>
+                    </div>
+                    <ol class="pp-toc-list">
+                        @foreach (var item in Sections)
+                        {
+                            <li>
+                                <a href="/privacy-policy#@item.Id"
+                                   class="pp-toc-link"
+                                   @onclick="@(() => ScrollToAsync(item.Id))"
+                                   @onclick:preventDefault="true">
+                                    @item.Title
+                                </a>
+                            </li>
+                        }
+                    </ol>
+                </nav>
+            </aside>
+
+            <article class="pp-content-card">
+                <section id="introduction" class="pp-section">
+                    <div class="pp-section-head">
+                        <span class="pp-icon-badge" aria-hidden="true"><i class="bi bi-info-circle"></i></span>
+                        <h2>1. Introduction</h2>
+                    </div>
+                    <p>
+                        This Privacy Policy applies to the <strong>CredentHR</strong> mobile application (Android and iOS) and the
+                        <strong>CredentHR</strong> web portal, developed and maintained by <strong>Credent Infotech</strong>
+                        (also branded as Credent Infotech Solutions) for enterprise human resource management, employee attendance,
+                        leave administration, asset allocation, and related workplace workflows.
+                    </p>
+                    <p>
+                        CredentHR is an organizational workforce platform used by employees, managers, HR personnel, and authorized
+                        administrators of participating companies. By accessing or using the CredentHR mobile application or web
+                        portal, you acknowledge the data practices described in this policy.
+                    </p>
+                </section>
+
+                <section id="information-we-collect" class="pp-section">
+                    <div class="pp-section-head">
+                        <span class="pp-icon-badge" aria-hidden="true"><i class="bi bi-database"></i></span>
+                        <h2>2. Information We Collect</h2>
+                    </div>
+                    <p>
+                        Depending on your role and the features you use in the CredentHR web portal or mobile application, the
+                        platform collects and processes the following categories of information:
+                    </p>
+                    <ul class="pp-list">
+                        <li><strong>Account and authentication data:</strong> Work email address, password credentials (or Microsoft SSO / Entra ID authentication tokens), role grants, and session refresh tokens.</li>
+                        <li><strong>Employee profile and HR records:</strong> Employment identifiers, contact information, addresses, government/tax identifiers, banking details for payroll, reporting hierarchy, asset allocations, documents, and exit/clearance records.</li>
+                        <li><strong>Location data:</strong> GPS coordinates, location accuracy, reverse-geocoded address labels, and geofence validation records during attendance punches, client visits, and optional geofence reminders.</li>
+                        <li><strong>Camera images and uploaded files:</strong> Live verification selfies during attendance check-in/check-out or client visits, as well as supporting leave, policy, support ticket, or HR documents voluntarily uploaded by you or HR.</li>
+                        <li><strong>Attendance, leave, and workplace activity:</strong> Punch timestamps, break intervals, attendance corrections, leave applications, mood check-ins, support tickets, polls, announcements, and internal chat messages.</li>
+                        <li><strong>Device and technical metadata:</strong> Push notification tokens, platform type, app bundle/version metadata, connectivity status, security integrity flags, and server request logs.</li>
+                    </ul>
+                </section>
+
+                <section id="employee-personal-information" class="pp-section">
+                    <div class="pp-section-head">
+                        <span class="pp-icon-badge" aria-hidden="true"><i class="bi bi-person-vcard"></i></span>
+                        <h2>3. Employee Personal Information</h2>
+                    </div>
+                    <p>
+                        CredentHR maintains employee records submitted during onboarding or updated by authorized HR staff and employees.
+                        Based on the CredentHR data model, this may include:
+                    </p>
+                    <div class="pp-grid-2">
+                        <div class="pp-info-box">
+                            <h3>Identity &amp; Contact</h3>
+                            <p>Full name, employee ID, company code, work email, personal/external email, mobile number, emergency contact number, date of birth, father's name, gender, marital status, and profile photograph.</p>
+                        </div>
+                        <div class="pp-info-box">
+                            <h3>Employment &amp; Statutory</h3>
+                            <p>Department, designation, reporting manager, joining/leaving/resignation dates, employment history, education details, Aadhaar number, PAN number, UAN number, and bank account/IFSC details for payroll and HR compliance.</p>
+                        </div>
+                    </div>
+                    <p class="pp-note">
+                        Employees can view their own profile and uploaded HR documents (such as Aadhaar, PAN, resume, passbook, or certificates) through authenticated endpoints scoped strictly to their account and authorized HR/management roles.
+                    </p>
+                </section>
+
+                <section id="gps-location-data" class="pp-section">
+                    <div class="pp-section-head">
+                        <span class="pp-icon-badge" aria-hidden="true"><i class="bi bi-geo-alt"></i></span>
+                        <h2>4. GPS and Location Data Collection</h2>
+                    </div>
+                    <p>
+                        The CredentHR mobile app uses device location services (GPS / network-assisted coordinates) specifically for workplace attendance and field-visit verification:
+                    </p>
+                    <ul class="pp-list">
+                        <li><strong>Check-In, Check-Out, Breaks, and Client Visits:</strong> When you initiate an attendance punch or submit a client visit request, the app captures your live latitude, longitude, horizontal accuracy, GPS timestamp, and a reverse-geocoded place label to verify whether you are within your assigned office geofence radius (or to record a field/client-visit punch when authorized).</li>
+                        <li><strong>Geofence Diagnostic &amp; Blocked Attempt Records:</strong> If an attendance attempt falls outside the permitted office radius, coordinates, distance from the matched office, and timestamps may be logged for attendance troubleshooting and audit visibility by authorized administrators.</li>
+                        <li><strong>Optional Background Geofence Reminders:</strong> If you explicitly enable the <em>Geofence Attendance Reminder</em> setting in the mobile app and grant background location permission, a scheduled background task periodically checks your location only within short windows around your shift start and shift end times (excluding weekends, holidays, and approved leave) to remind you if you are near an assigned office and have not yet checked in or out, and reports the geofence check status (<code>inside_geofence</code> / <code>outside_geofence</code>) to the server.</li>
+                    </ul>
+                    <p>
+                        You can disable the optional geofence reminder inside the app or revoke background/foreground location permissions at any time in your device settings. Disabling foreground location prevents GPS-verified mobile attendance punches.
+                    </p>
+                </section>
+
+                <section id="camera-selfie-verification" class="pp-section">
+                    <div class="pp-section-head">
+                        <span class="pp-icon-badge" aria-hidden="true"><i class="bi bi-camera"></i></span>
+                        <h2>5. Camera and Selfie-Based Attendance Verification</h2>
+                    </div>
+                    <p>
+                        When checking in, checking out, or submitting a client-visit verification in the CredentHR mobile app (or supported web camera view), the app requests camera access to capture a live selfie photograph:
+                    </p>
+                    <ul class="pp-list">
+                        <li><strong>On-Device Face Presence Detection:</strong> During mobile selfie verification, the app uses on-device face detection to confirm a face is present in the camera frame before capturing the verification photo. The application does not create or store standalone biometric facial recognition templates or sell facial data.</li>
+                        <li><strong>Private Server Storage:</strong> Captured verification photos are compressed, validated on the server, and stored outside the public web root under randomized filenames. They are accessible only to you and authorized managers or HR reviewers with attendance-view permission via authenticated API endpoints.</li>
+                        <li><strong>Gallery / Document Selection:</strong> Separately, if you choose to attach supporting files (such as medical certificates for leave, chat attachments, or support ticket attachments), the app accesses only the photos or documents you explicitly select.</li>
+                    </ul>
+                </section>
+
+                <section id="attendance-working-hours" class="pp-section">
+                    <div class="pp-section-head">
+                        <span class="pp-icon-badge" aria-hidden="true"><i class="bi bi-clock"></i></span>
+                        <h2>6. Attendance and Working Hours Information</h2>
+                    </div>
+                    <p>
+                        CredentHR records daily attendance events and computed working-hour summaries, including check-in and check-out times, break durations, worked minutes, late/overtime indicators, shift assignments, work mode (such as Office, Remote/WFH, or Field), attendance regularization requests and approval decisions, and optional daily mood check-ins.
+                    </p>
+                    <p>
+                        For attendance integrity, the mobile app performs device integrity and clock checks (detecting mock GPS providers, rooted/tampered environments, Developer Mode on Android, or disabled automatic network time) before permitting a punch. Attendance consent grant/withdrawal status is also recorded on the server.
+                    </p>
+                </section>
+
+                <section id="leave-management" class="pp-section">
+                    <div class="pp-section-head">
+                        <span class="pp-icon-badge" aria-hidden="true"><i class="bi bi-calendar2-check"></i></span>
+                        <h2>7. Leave Management Information</h2>
+                    </div>
+                    <p>
+                        When you submit or manage leave, compensatory-off (Comp-Off), or holiday schedules, CredentHR collects leave type, requested dates and half-day selections, reason text, optional supporting attachments (for example, medical documentation), approval/rejection history, approver comments, and leave balance accruals.
+                    </p>
+                </section>
+
+                <section id="device-information-permissions" class="pp-section">
+                    <div class="pp-section-head">
+                        <span class="pp-icon-badge" aria-hidden="true"><i class="bi bi-phone"></i></span>
+                        <h2>8. Device Information and Permissions</h2>
+                    </div>
+                    <p>
+                        Depending on your device platform and features used, the CredentHR mobile app may request the following permissions and collect related device metadata:
+                    </p>
+                    <div class="pp-table-wrap">
+                        <table class="pp-table">
+                            <thead>
+                                <tr>
+                                    <th>Permission / Data</th>
+                                    <th>Purpose in CredentHR</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td><strong>Camera</strong> (<code>CAMERA</code>)</td>
+                                    <td>Capture live verification selfies for attendance check-in/out and client-visit requests.</td>
+                                </tr>
+                                <tr>
+                                    <td><strong>Precise &amp; Approximate Location</strong> (<code>ACCESS_FINE_LOCATION</code>, <code>ACCESS_COARSE_LOCATION</code>)</td>
+                                    <td>Verify office geofence proximity and record location during check-in, check-out, breaks, and client visits.</td>
+                                </tr>
+                                <tr>
+                                    <td><strong>Background Location</strong> (<code>ACCESS_BACKGROUND_LOCATION</code>)</td>
+                                    <td>Optional: only used if you turn on Geofence Attendance Reminders to check office proximity around shift start/end times and trigger reminder notifications.</td>
+                                </tr>
+                                <tr>
+                                    <td><strong>Foreground Service &amp; Wake Lock</strong> (<code>FOREGROUND_SERVICE</code>, <code>WAKE_LOCK</code>)</td>
+                                    <td>Support background reminder task execution and reliable delivery on Android.</td>
+                                </tr>
+                                <tr>
+                                    <td><strong>Notifications &amp; Vibration</strong> (<code>POST_NOTIFICATIONS</code>, <code>VIBRATE</code>)</td>
+                                    <td>Deliver attendance reminders, leave/approval alerts, announcements, and chat notifications using registered push tokens and OS platform metadata.</td>
+                                </tr>
+                                <tr>
+                                    <td><strong>Network &amp; Internet</strong> (<code>INTERNET</code>)</td>
+                                    <td>Communicate securely with CredentHR servers over HTTPS and verify connectivity status before punches.</td>
+                                </tr>
+                                <tr>
+                                    <td><strong>Media / Storage Access</strong> (legacy Android API &le; 32)</td>
+                                    <td>Select files/images when uploading leave attachments, support ticket files, or chat attachments, and clean up temporary document caches on sign-out.</td>
+                                </tr>
+                                <tr>
+                                    <td><strong>App Telemetry &amp; Integrity Checks</strong></td>
+                                    <td>Record app version/OTA bundle identifier, connectivity/sync error diagnostics (without document contents or secrets), mock-location detection, root/hook detection, Developer Mode check, and automatic time verification.</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <section id="how-we-use-information" class="pp-section">
+                    <div class="pp-section-head">
+                        <span class="pp-icon-badge" aria-hidden="true"><i class="bi bi-gear"></i></span>
+                        <h2>9. How We Use Your Information</h2>
+                    </div>
+                    <p>Information processed by CredentHR is used strictly to operate workplace and HR services for your employing organization:</p>
+                    <ul class="pp-list">
+                        <li>Authenticate users, enforce role-based access control, and maintain secure sessions.</li>
+                        <li>Record, verify, and report employee attendance, working hours, overtime, breaks, and client visits.</li>
+                        <li>Administer leave requests, approvals, balances, holidays, payroll calculations, and statutory filings.</li>
+                        <li>Track company asset assignments, support tickets, exit/clearance workflows, performance reviews, and policy acknowledgments.</li>
+                        <li>Send transactional emails, in-app alerts, chat updates, and push notifications related to work workflows.</li>
+                        <li>Maintain audit logs, prevent attendance fraud, and diagnose synchronization or service errors.</li>
+                    </ul>
+                </section>
+
+                <section id="data-sharing-disclosure" class="pp-section">
+                    <div class="pp-section-head">
+                        <span class="pp-icon-badge" aria-hidden="true"><i class="bi bi-share"></i></span>
+                        <h2>10. Data Sharing and Disclosure</h2>
+                    </div>
+                    <p>
+                        CredentHR does <strong>not</strong> sell, rent, or trade employee personal data or use it for third-party advertising.
+                        Information is shared only in the following circumstances:
+                    </p>
+                    <ul class="pp-list">
+                        <li><strong>Within your organization:</strong> Authorized managers, HR staff, asset managers, and system administrators can access employee data strictly according to assigned role permissions and reporting hierarchy scope.</li>
+                        <li><strong>Service infrastructure providers:</strong> Only the specific data needed to deliver authentication, email, push notifications, or app updates is transmitted to integrated technical providers (listed in Section 11).</li>
+                        <li><strong>Legal and compliance obligations:</strong> Information may be disclosed if required by applicable law, valid legal process, or statutory workplace compliance obligations of the employing organization.</li>
+                    </ul>
+                    <p class="pp-note">
+                        Any broader corporate data-sharing arrangements outside these operational integrations are governed by your employing organization's internal policies.
+                    </p>
+                </section>
+
+                <section id="third-party-services" class="pp-section">
+                    <div class="pp-section-head">
+                        <span class="pp-icon-badge" aria-hidden="true"><i class="bi bi-diagram-3"></i></span>
+                        <h2>11. Third-Party Services</h2>
+                    </div>
+                    <p>
+                        Based on the current CredentHR codebase, the application integrates with the following third-party technical services:
+                    </p>
+                    <ul class="pp-list">
+                        <li><strong>Microsoft Identity / Entra ID &amp; Microsoft Graph (MSAL):</strong> Used when Microsoft single sign-on (SSO), SharePoint sync, corporate SMTP/Graph email notifications, or Microsoft Teams chat features are configured by your organization.</li>
+                        <li><strong>Expo Push Notification Service &amp; Google Firebase Cloud Messaging (FCM):</strong> Used to deliver push notifications to mobile devices via device push tokens (notification title, message, and navigation route; sensitive HR documents are not sent inside push payloads).</li>
+                        <li><strong>Expo Updates (EAS Update):</strong> Used to deliver over-the-air JavaScript application updates and check update manifests without transmitting personal HR records.</li>
+                        <li><strong>Web Portal Assets (CDNs):</strong> The web interface loads typography and UI icon/chart libraries (such as Google Fonts Inter, Bootstrap Icons, and Chart.js) in the browser when pages are rendered.</li>
+                    </ul>
+                    <p>No third-party advertising networks or behavioral ad-tracking SDKs are integrated into CredentHR.</p>
+                </section>
+
+                <section id="data-storage-security" class="pp-section">
+                    <div class="pp-section-head">
+                        <span class="pp-icon-badge" aria-hidden="true"><i class="bi bi-lock"></i></span>
+                        <h2>12. Data Storage and Security</h2>
+                    </div>
+                    <p>
+                        CredentHR implements technical safeguards aligned with its application architecture:
+                    </p>
+                    <ul class="pp-list">
+                        <li><strong>Encrypted Transport:</strong> Production web and mobile communications run over HTTPS/TLS, and cleartext HTTP traffic is disabled in the production Android build configuration.</li>
+                        <li><strong>Authentication &amp; Access Control:</strong> Passwords are stored using ASP.NET Core Identity password hashing; API requests require authenticated JWT bearer tokens or protected auth cookies and server-side permission and reporting-scope checks.</li>
+                        <li><strong>Protected File Storage:</strong> Attendance selfies and private employee HR documents are stored outside public web directories or guarded against unauthenticated static download, and mobile PDF viewing uses short-lived single-use authenticated tickets.</li>
+                        <li><strong>Local Device Storage Cleanup:</strong> Cached profile, attendance, notification, and temporary document files stored locally on the mobile device are cleared when you sign out.</li>
+                    </ul>
+                    <p class="pp-note">
+                        Database-level encryption at rest, server disk encryption, and backup storage encryption depend on the hosting infrastructure configuration maintained by Credent Infotech and the deploying organization; please contact the administrator listed below for infrastructure-specific security documentation.
+                    </p>
+                </section>
+
+                <section id="data-retention-deletion" class="pp-section">
+                    <div class="pp-section-head">
+                        <span class="pp-icon-badge" aria-hidden="true"><i class="bi bi-trash3"></i></span>
+                        <h2>13. Data Retention and Deletion</h2>
+                    </div>
+                    <p>
+                        Retention and deletion behavior in CredentHR depends on the category of data:
+                    </p>
+                    <ul class="pp-list">
+                        <li><strong>Attendance Verification Photos &amp; Event Coordinates:</strong> An automated daily retention job permanently deletes stored attendance selfie photos and clears stored GPS coordinates on attendance events older than the configured retention period (which defaults to <strong>180 days</strong> in the application unless adjusted by your organization's administrator).</li>
+                        <li><strong>Attendance Consent Withdrawal:</strong> When attendance consent is withdrawn through the attendance consent workflow, stored attendance verification photos and event GPS coordinates for that employee are purged immediately.</li>
+                        <li><strong>Core HR, Attendance Summary, Leave, Payroll &amp; Account Records:</strong> Core employment profiles, attendance day summaries, leave history, asset allocations, exit records, payroll records, and user accounts are retained for as long as needed for employment administration, legal/statutory compliance, and organizational record-keeping. The application does not currently provide an automated self-service "Delete Account" button; account deactivation or deletion requests must be submitted to your organization's HR department or via the contact details below.</li>
+                    </ul>
+                </section>
+
+                <section id="user-privacy-rights" class="pp-section">
+                    <div class="pp-section-head">
+                        <span class="pp-icon-badge" aria-hidden="true"><i class="bi bi-person-check"></i></span>
+                        <h2>14. User Privacy Rights</h2>
+                    </div>
+                    <p>
+                        Subject to applicable laws and your employment relationship, you may have the right to:
+                    </p>
+                    <ul class="pp-list">
+                        <li>Access and review your personal profile, uploaded documents, attendance history, and leave records directly within CredentHR or through HR.</li>
+                        <li>Request correction of inaccurate or outdated personal or contact information.</li>
+                        <li>Withdraw optional device permissions (such as Camera, Location, Background Location, or Notifications) through your device settings or disable optional geofence reminders inside the app.</li>
+                        <li>Request account deactivation, data export, or deletion of personal data where retention is no longer required by employment or statutory obligations, by contacting your HR administrator or using the contact channel below.</li>
+                    </ul>
+                </section>
+
+                <section id="childrens-privacy" class="pp-section">
+                    <div class="pp-section-head">
+                        <span class="pp-icon-badge" aria-hidden="true"><i class="bi bi-people"></i></span>
+                        <h2>15. Children's Privacy</h2>
+                    </div>
+                    <p>
+                        CredentHR is a workplace and enterprise HR management platform intended exclusively for employees and authorized corporate personnel. It is not directed at children under 13 years of age (or the applicable age of digital consent in your jurisdiction), and Credent Infotech does not knowingly collect personal information from children.
+                    </p>
+                </section>
+
+                <section id="changes-to-policy" class="pp-section">
+                    <div class="pp-section-head">
+                        <span class="pp-icon-badge" aria-hidden="true"><i class="bi bi-arrow-repeat"></i></span>
+                        <h2>16. Changes to This Privacy Policy</h2>
+                    </div>
+                    <p>
+                        Credent Infotech may update this Privacy Policy from time to time to reflect changes in application features, legal requirements, or data handling practices. Any updated version will be published on this page with an updated "Last Updated" date. Continued use of CredentHR after an update indicates acknowledgment of the revised policy.
+                    </p>
+                </section>
+
+                <section id="contact-information" class="pp-section">
+                    <div class="pp-section-head">
+                        <span class="pp-icon-badge" aria-hidden="true"><i class="bi bi-envelope"></i></span>
+                        <h2>17. Contact Information</h2>
+                    </div>
+                    <p>
+                        If you have questions about this Privacy Policy, wish to exercise privacy rights, or need assistance regarding data stored in CredentHR, please contact:
+                    </p>
+                    <div class="pp-contact-card">
+                        <div><strong>Organization:</strong> Credent Infotech (Credent Infotech Solutions)</div>
+                        <div><strong>Application:</strong> CredentHR (Mobile App &amp; Web Portal)</div>
+                        <div>
+                            <strong>HR / Privacy Contact Email:</strong>
+                            <a href="mailto:hr@credentinfotech.com" class="pp-inline-link">hr@credentinfotech.com</a>
+                        </div>
+                        <div><strong>Portal URL:</strong> <a href="/login" class="pp-inline-link">https://credenthr.credentinfotech.com</a></div>
+                    </div>
+                </section>
+
+                <section id="effective-date" class="pp-section">
+                    <div class="pp-section-head">
+                        <span class="pp-icon-badge" aria-hidden="true"><i class="bi bi-calendar-check"></i></span>
+                        <h2>18. Effective Date and Last Updated Date</h2>
+                    </div>
+                    <ul class="pp-list">
+                        <li><strong>Effective Date:</strong> December 10, 2026</li>
+                        <li><strong>Last Updated Date:</strong> December 10, 2026</li>
+                    </ul>
+                </section>
+
+                <footer class="pp-article-footer">
+                    <span>&copy; 2026 Credent Infotech. All rights reserved.</span>
+                    <a href="login" class="pp-inline-link">
+                        <i class="bi bi-box-arrow-in-left me-1" aria-hidden="true"></i>Return to Sign In
+                    </a>
+                </footer>
+            </article>
+        </div>
+    </main>
+</div>
+
+@code {
+    private sealed record PolicySection(string Id, string Title);
+
+    private static readonly PolicySection[] Sections =
+    [
+        new("introduction", "1. Introduction"),
+        new("information-we-collect", "2. Information We Collect"),
+        new("employee-personal-information", "3. Employee Personal Information"),
+        new("gps-location-data", "4. GPS and Location Data Collection"),
+        new("camera-selfie-verification", "5. Camera and Selfie Verification"),
+        new("attendance-working-hours", "6. Attendance & Working Hours"),
+        new("leave-management", "7. Leave Management Information"),
+        new("device-information-permissions", "8. Device Info & Permissions"),
+        new("how-we-use-information", "9. How We Use Information"),
+        new("data-sharing-disclosure", "10. Data Sharing & Disclosure"),
+        new("third-party-services", "11. Third-Party Services"),
+        new("data-storage-security", "12. Data Storage & Security"),
+        new("data-retention-deletion", "13. Data Retention & Deletion"),
+        new("user-privacy-rights", "14. User Privacy Rights"),
+        new("childrens-privacy", "15. Children's Privacy"),
+        new("changes-to-policy", "16. Changes to This Policy"),
+        new("contact-information", "17. Contact Information"),
+        new("effective-date", "18. Effective & Updated Date"),
+    ];
+
+    private bool _isDark;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        try
+        {
+            var theme = await JS.InvokeAsync<string?>("localStorage.getItem", "theme");
+            _isDark = string.Equals(theme, "dark", StringComparison.OrdinalIgnoreCase);
+            if (_isDark)
+                await JS.InvokeVoidAsync("document.body.classList.add", "dark-mode");
+            else
+                await JS.InvokeVoidAsync("document.body.classList.remove", "dark-mode");
+
+            var hashIndex = Nav.Uri.IndexOf('#');
+            if (hashIndex >= 0 && hashIndex < Nav.Uri.Length - 1)
+            {
+                var fragment = Nav.Uri[(hashIndex + 1)..];
+                await JS.InvokeVoidAsync("appShell.scrollToSection", fragment);
+            }
+
+            StateHasChanged();
+        }
+        catch
+        {
+            // Keep page usable even if localStorage is restricted in private browsing.
+        }
+    }
+
+    private async Task ToggleThemeAsync()
+    {
+        _isDark = !_isDark;
+        try
+        {
+            if (_isDark)
+            {
+                await JS.InvokeVoidAsync("document.body.classList.add", "dark-mode");
+                await JS.InvokeVoidAsync("localStorage.setItem", "theme", "dark");
+            }
+            else
+            {
+                await JS.InvokeVoidAsync("document.body.classList.remove", "dark-mode");
+                await JS.InvokeVoidAsync("localStorage.setItem", "theme", "light");
+            }
+        }
+        catch
+        {
+            // Ignore storage failures in restricted contexts.
+        }
+    }
+
+    private async Task ScrollToAsync(string sectionId)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("appShell.scrollToSection", sectionId);
+        }
+        catch
+        {
+            // Fallback to no-op; anchor href remains valid.
+        }
+    }
+}

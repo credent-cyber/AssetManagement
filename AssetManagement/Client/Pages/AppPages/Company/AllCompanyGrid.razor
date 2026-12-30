@@ -1,0 +1,97 @@
+﻿@page "/companies"
+@using AssetManagement.Client.Pages.GridComponent
+@using AssetManagement.Client.Shared.Popup
+@using AssetManagement.Client.Shared
+@using AssetManagement.Client.Modules.Security
+@using AssetManagement.Dto.RBAC
+@inject RoleGrantClient Grants
+@attribute [Authorize]
+
+<!-- Breadcrumb Section -->
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="pg-head">
+    <div class="pg-head-l">
+        <span class="pg-head-ic"><i class="bi bi-buildings-fill"></i></span>
+        <div class="pg-head-t">
+            <h3>Companies</h3>
+            <span class="pg-head-sub">Company master, sub-offices and zones.</span>
+        </div>
+    </div>
+    @if (canManage)
+    {
+        <div class="pg-head-actions">
+            <a href="company-config" class="btn btn-primary btn-sm">
+                <i class="fa fa-plus" aria-hidden="true"></i> Company
+            </a>
+        </div>
+    }
+</div>
+
+@if (canView)
+{
+    <AllCompaniesGrid />
+}
+else if (checkFailed)
+{
+    @* The spinner below means "still checking". If the check itself failed there is nothing left
+       to wait for, so say so instead of spinning forever. *@
+    <div class="alert alert-danger m-3" role="alert">
+        <i class="bi bi-exclamation-triangle"></i>
+        We couldn't confirm your access to this page. Refresh to try again, and tell an
+        administrator if it keeps happening.
+    </div>
+}
+else
+{
+    <div class="col-sm-12" style="margin-top:40vh">
+        <div class="loader-progress"></div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    // Instance, not static: in WebAssembly a static outlives the page and the signed-in user, so
+    // the next account in the same browser session would start from whatever the last one was
+    // allowed. Starting false because "not checked yet" must not look like "allowed" — these
+    // defaulted to true, which rendered the grid for a moment before the check could refuse it.
+    private bool canView = false;
+    private bool canManage = false;
+
+    // Set when the permission call itself failed, as opposed to answering "no". Without it the
+    // catch below left canView false with no redirect and no message, and the page waited on a
+    // check that had already finished.
+    private bool checkFailed = false;
+    private List<ClientBreadcrumbItem> breadcrumbItems = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        breadcrumbItems = new()
+        {
+            new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+            new ClientBreadcrumbItem { Text = "Companies", IsActive = true }
+        };
+        try
+        {
+            // The same grants the sidebar offers this page on (NavRegistry "companies"). This used
+            // to ask the retired PagePermissions table, which nothing has written since the move to
+            // role grants — so a role granted company.view saw the link and was refused the page.
+            canView = await Grants.CanOpenAsync(Permissions.Companies.View);
+            canManage = Grants.Has(Permissions.Companies.Manage);
+
+            if (!canView)
+            {
+                // Redirect or handle unauthorized access
+                NavigationManager.NavigateTo("/unauthorized");
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Error: {ex.Message}");
+            checkFailed = true;
+        }
+    }
+}

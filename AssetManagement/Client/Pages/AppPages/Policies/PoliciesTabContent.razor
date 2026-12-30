@@ -1,0 +1,978 @@
+@using AssetManagement.Client.Client
+@using AssetManagement.Client.Modules.Policies
+@using AssetManagement.Client.Modules.Security
+@using AssetManagement.Dto.Models
+@using AssetManagement.Dto.Modules.Policies
+@using AssetManagement.Dto.RBAC
+@using Microsoft.AspNetCore.Components.Forms
+@inject PolicyClient Client
+@inject AppClient AppClient
+@inject RoleGrantClient Grants
+
+@if (!string.IsNullOrWhiteSpace(successMessage))
+{
+    <div class="alert alert-success alert-dismissible fade show py-2 small" role="alert">
+        <i class="bi bi-check-circle-fill me-1"></i> @successMessage
+        <button type="button" class="btn-close btn-sm" @onclick="() => successMessage = null"></button>
+    </div>
+}
+@if (!string.IsNullOrWhiteSpace(errorMessage))
+{
+    <div class="alert alert-danger alert-dismissible fade show py-2 small" role="alert">
+        <i class="bi bi-exclamation-triangle-fill me-1"></i> @errorMessage
+        <button type="button" class="btn-close btn-sm" @onclick="() => errorMessage = null"></button>
+    </div>
+}
+
+@if (!ManagementOnly)
+{
+    <div class="pol-hero">
+        <div class="pol-hero-l">
+            <span class="pol-hero-ic"><i class="bi bi-file-earmark-pdf-fill"></i></span>
+            <div>
+                <h5 class="mb-1 fw-bold">Company Policies &amp; Handbooks</h5>
+                <p class="mb-0 text-muted small">Active company policies applicable to your organization. Open any policy to read in your browser or download a copy.</p>
+            </div>
+        </div>
+        <div class="pol-hero-actions">
+            @if (canManage)
+            {
+                <button class="btn btn-sm btn-primary" @onclick="OpenUploadModal">
+                    <i class="bi bi-cloud-upload me-1"></i> Upload New Policy
+                </button>
+            }
+            <button class="btn btn-sm btn-outline-secondary" @onclick="ReloadAllAsync" disabled="@(loading || manageLoading)" title="Refresh">
+                <i class="bi bi-arrow-clockwise me-1"></i> Refresh
+            </button>
+        </div>
+    </div>
+
+    <div class="pol-toolbar mb-3">
+        <div class="pol-search-wrap">
+            <i class="bi bi-search pol-search-ic"></i>
+            <input type="text"
+                   class="form-control form-control-sm pol-search"
+                   placeholder="Search by policy title, description or version..."
+                   @bind="searchTerm"
+                   @bind:event="oninput"
+                   @onkeyup="LoadEmployeePoliciesAsync" />
+        </div>
+        <div class="pol-cats">
+            <select class="form-select form-select-sm" style="min-width: 210px;" value="@selectedCategory" @onchange="OnCategoryChanged">
+                <option value="All">All Categories</option>
+                @foreach (var cat in PolicyCategories.All)
+                {
+                    <option value="@cat">@cat</option>
+                }
+            </select>
+        </div>
+    </div>
+
+    @if (loading)
+    {
+        <div class="loader-container" style="min-height: 180px;"><div class="loader-progress"></div></div>
+    }
+    else if (policies.Count == 0)
+    {
+        <div class="pol-empty-card mb-4">
+            <i class="bi bi-folder2-open pol-empty-ic"></i>
+            <h6 class="fw-bold text-dark mt-2 mb-1">No policies available yet</h6>
+            <p class="text-muted small mb-0">There are currently no active company policies matching your filters.</p>
+        </div>
+    }
+    else
+    {
+        <div class="pol-grid mb-4">
+            @foreach (var policy in policies)
+            {
+                <div class="pol-card">
+                    <div class="pol-card-top">
+                        <div class="pol-pdf-ic"><i class="bi bi-file-earmark-pdf-fill"></i></div>
+                        <div class="pol-card-head">
+                            <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
+                                <span class="badge pol-cat-badge">@policy.Category</span>
+                                <span class="badge pol-ver-badge">v@policy.Version</span>
+                                <span class="badge pol-scope-badge">@(policy.CompanyName ?? "All Companies")</span>
+                            </div>
+                            <h5 class="pol-card-title">@policy.Title</h5>
+                        </div>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(policy.Description))
+                    {
+                        <p class="pol-card-desc">@policy.Description</p>
+                    }
+
+                    <div class="pol-meta-row">
+                        <span><i class="bi bi-calendar-check me-1"></i> Effective: <strong>@policy.EffectiveDate.ToString("dd MMM yyyy")</strong></span>
+                        <span><i class="bi bi-clock-history me-1"></i> Updated: <strong>@policy.UpdatedAt.ToString("dd MMM yyyy")</strong></span>
+                        <span><i class="bi bi-hdd me-1"></i> Size: <strong>@PolicyLimits.FormatSize(policy.FileSizeBytes)</strong></span>
+                    </div>
+
+                    <div class="pol-card-foot">
+                        <span class="pol-filename text-muted small" title="@policy.OriginalFileName">
+                            <i class="bi bi-paperclip me-1"></i>@policy.OriginalFileName
+                        </span>
+                        <div class="d-flex gap-2">
+                            <a href="@PolicyClient.ViewUrl(policy.Id)"
+                               target="_blank"
+                               rel="noopener noreferrer"
+                               class="btn btn-sm btn-primary">
+                                <i class="bi bi-box-arrow-up-right me-1"></i> Open PDF
+                            </a>
+                            <a href="@PolicyClient.DownloadUrl(policy.Id)"
+                               download="@policy.OriginalFileName"
+                               class="btn btn-sm btn-outline-secondary"
+                               title="Download PDF">
+                                <i class="bi bi-download me-1"></i> Download
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+}
+
+<RequirePermission Permission="@Permissions.Policies.Manage">
+    <div class="pol-mgmt-card">
+        <div class="pol-mgmt-head">
+            <div>
+                <h6 class="fw-bold mb-0"><i class="bi bi-shield-check me-2 text-primary"></i>Policy Management (HR &amp; Admin)</h6>
+                <span class="text-muted extra-small">Upload policy PDFs, manage versions, target specific companies, or deactivate/remove outdated policies.</span>
+            </div>
+            <button class="btn btn-sm btn-primary" @onclick="OpenUploadModal">
+                <i class="bi bi-cloud-upload me-1"></i> Upload New Policy
+            </button>
+        </div>
+
+        <div class="pol-mgmt-toolbar">
+            <div class="d-flex flex-wrap gap-2 align-items-center">
+                <div class="pol-search-wrap">
+                    <i class="bi bi-search pol-search-ic"></i>
+                    <input type="text"
+                           class="form-control form-control-sm pol-search"
+                           placeholder="Search all policies..."
+                           @bind="manageSearchTerm"
+                           @bind:event="oninput"
+                           @onkeyup="LoadManagePoliciesAsync" />
+                </div>
+                <select class="form-select form-select-sm" style="width:auto; min-width:190px;" value="@manageCategory" @onchange="OnManageCategoryChanged">
+                    <option value="All">All Categories</option>
+                    @foreach (var cat in PolicyCategories.All)
+                    {
+                        <option value="@cat">@cat</option>
+                    }
+                </select>
+                <div class="form-check form-switch ms-2 mb-0">
+                    <input class="form-check-input" type="checkbox" id="chkShowInactive" checked="@includeInactive" @onchange="OnIncludeInactiveChanged" />
+                    <label class="form-check-label small fw-semibold" for="chkShowInactive">Show Inactive</label>
+                </div>
+            </div>
+            <button class="btn btn-sm btn-outline-secondary" @onclick="LoadManagePoliciesAsync" disabled="@manageLoading">
+                <i class="bi bi-arrow-clockwise me-1"></i> Refresh
+            </button>
+        </div>
+
+        @if (manageLoading)
+        {
+            <div class="loader-container" style="min-height: 160px;"><div class="loader-progress"></div></div>
+        }
+        else if (managePolicies.Count == 0)
+        {
+            <div class="text-center py-4">
+                <i class="bi bi-file-earmark-plus text-muted" style="font-size:2rem;"></i>
+                <h6 class="fw-bold mt-2 mb-1">No policies uploaded yet</h6>
+                <p class="text-muted small mb-0">Click <strong>Upload New Policy</strong> above to publish the first PDF.</p>
+            </div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table pol-table align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Policy</th>
+                            <th>Category</th>
+                            <th>Version</th>
+                            <th>Company</th>
+                            <th>Effective / Updated</th>
+                            <th>File</th>
+                            <th>Status</th>
+                            <th class="text-end">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var p in managePolicies)
+                        {
+                            <tr class="@(p.IsActive ? "" : "table-light")">
+                                <td>
+                                    <div class="fw-semibold text-dark">@p.Title</div>
+                                    @if (!string.IsNullOrWhiteSpace(p.Description))
+                                    {
+                                        <div class="text-muted small text-truncate" style="max-width:250px;" title="@p.Description">@p.Description</div>
+                                    }
+                                </td>
+                                <td><span class="badge bg-info-subtle text-info-emphasis border">@p.Category</span></td>
+                                <td><span class="badge bg-light text-dark border">v@p.Version</span></td>
+                                <td><span class="small fw-semibold">@(p.CompanyName ?? "All Companies")</span></td>
+                                <td>
+                                    <div class="small">Eff: <strong>@p.EffectiveDate.ToString("dd MMM yyyy")</strong></div>
+                                    <div class="text-muted extra-small">Upd: @p.UpdatedAt.ToString("dd MMM yyyy") (@(p.UpdatedBy ?? p.UploadedBy))</div>
+                                </td>
+                                <td>
+                                    <div class="small text-truncate" style="max-width:170px;" title="@p.OriginalFileName">@p.OriginalFileName</div>
+                                    <div class="text-muted extra-small">@PolicyLimits.FormatSize(p.FileSizeBytes)</div>
+                                </td>
+                                <td>
+                                    @if (p.IsActive)
+                                    {
+                                        <span class="badge bg-success-subtle text-success-emphasis">Active</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-secondary-subtle text-secondary-emphasis">Inactive</span>
+                                    }
+                                </td>
+                                <td class="text-end text-nowrap">
+                                    <a href="@PolicyClient.ViewUrl(p.Id)" target="_blank" rel="noopener noreferrer"
+                                       class="btn btn-sm btn-outline-secondary me-1" title="Open PDF in new tab">
+                                        <i class="bi bi-eye"></i>
+                                    </a>
+                                    <button class="btn btn-sm btn-outline-primary me-1" @onclick="() => OpenEditModal(p)" title="Edit Details">
+                                        <i class="bi bi-pencil"></i>
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-info me-1" @onclick="() => OpenReplaceModal(p)" title="Replace PDF File">
+                                        <i class="bi bi-file-earmark-arrow-up"></i>
+                                    </button>
+                                    <button class="btn btn-sm @(p.IsActive ? "btn-outline-warning" : "btn-outline-success") me-1"
+                                            @onclick="() => OpenToggleConfirm(p)"
+                                            title="@(p.IsActive ? "Deactivate" : "Activate")">
+                                        <i class="bi @(p.IsActive ? "bi-pause-circle" : "bi-play-circle")"></i>
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-danger" @onclick="() => OpenDeleteConfirm(p)" title="Delete Policy">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+
+    <!-- Upload New Policy Modal -->
+    @if (showUploadModal)
+    {
+        <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+            <div class="modal-dialog modal-lg modal-dialog-centered">
+                <div class="modal-content border-0 shadow-lg">
+                    <div class="modal-header border-bottom">
+                        <h5 class="modal-title fw-bold"><i class="bi bi-cloud-upload me-2 text-primary"></i>Upload New Company Policy</h5>
+                        <button type="button" class="btn-close" @onclick="() => showUploadModal = false" disabled="@submitting"></button>
+                    </div>
+                    <div class="modal-body p-4">
+                        @if (!string.IsNullOrWhiteSpace(modalError))
+                        {
+                            <div class="alert alert-danger py-2 small">@modalError</div>
+                        }
+                        <div class="row g-3">
+                            <div class="col-md-8">
+                                <label class="form-label fw-semibold">Policy Title <span class="text-danger">*</span></label>
+                                <input type="text" class="form-control" maxlength="200" placeholder="e.g. Anti-Bribery and Anti-Corruption Policy" @bind="uploadTitle" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Version Label</label>
+                                <input type="text" class="form-control" maxlength="32" @bind="uploadVersion" />
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label fw-semibold">Description</label>
+                                <textarea class="form-control" rows="2" maxlength="2000" placeholder="Brief summary of this policy..." @bind="uploadDescription"></textarea>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Category</label>
+                                <select class="form-select" @bind="uploadCategory">
+                                    @foreach (var cat in PolicyCategories.All)
+                                    {
+                                        <option value="@cat">@cat</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Effective Date</label>
+                                <input type="date" class="form-control" @bind="uploadEffectiveDate" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Applicable Company</label>
+                                <select class="form-select" @bind="uploadCompanyCode">
+                                    <option value="">All Companies</option>
+                                    @foreach (var c in companies)
+                                    {
+                                        <option value="@c.CompanyCode">@c.Name (@c.CompanyCode)</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label fw-semibold">Policy PDF File <span class="text-danger">*</span></label>
+                                <InputFile @key="uploadPickerKey" class="form-control" accept=".pdf,application/pdf" OnChange="OnUploadFileSelected" />
+                                <div class="form-text">PDF only (maximum @(PolicyLimits.DefaultMaxFileBytes / (1024 * 1024)) MB).</div>
+                                @if (uploadFile is not null)
+                                {
+                                    <div class="small text-success mt-1">
+                                        <i class="bi bi-file-earmark-pdf me-1"></i> Selected: <strong>@uploadFile.Name</strong> (@PolicyLimits.FormatSize(uploadFile.Size))
+                                    </div>
+                                }
+                            </div>
+                            <div class="col-12">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="chkUploadActive" @bind="uploadIsActive" />
+                                    <label class="form-check-label fw-semibold" for="chkUploadActive">Active (immediately visible to employees)</label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer border-top bg-light">
+                        <button type="button" class="btn btn-secondary btn-sm" @onclick="() => showUploadModal = false" disabled="@submitting">Cancel</button>
+                        <button type="button" class="btn btn-primary btn-sm" @onclick="SubmitUploadAsync" disabled="@submitting">
+                            @(submitting ? "Uploading..." : "Upload Policy")
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    <!-- Edit Metadata Modal -->
+    @if (showEditModal && activePolicy != null)
+    {
+        <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+            <div class="modal-dialog modal-lg modal-dialog-centered">
+                <div class="modal-content border-0 shadow-lg">
+                    <div class="modal-header border-bottom">
+                        <h5 class="modal-title fw-bold"><i class="bi bi-pencil-square me-2 text-primary"></i>Edit Policy Details</h5>
+                        <button type="button" class="btn-close" @onclick="() => showEditModal = false" disabled="@submitting"></button>
+                    </div>
+                    <div class="modal-body p-4">
+                        @if (!string.IsNullOrWhiteSpace(modalError))
+                        {
+                            <div class="alert alert-danger py-2 small">@modalError</div>
+                        }
+                        <div class="row g-3">
+                            <div class="col-md-8">
+                                <label class="form-label fw-semibold">Policy Title <span class="text-danger">*</span></label>
+                                <input type="text" class="form-control" maxlength="200" @bind="editDto.Title" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Version Label</label>
+                                <input type="text" class="form-control" maxlength="32" @bind="editDto.Version" />
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label fw-semibold">Description</label>
+                                <textarea class="form-control" rows="2" maxlength="2000" @bind="editDto.Description"></textarea>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Category</label>
+                                <select class="form-select" @bind="editDto.Category">
+                                    @foreach (var cat in PolicyCategories.All)
+                                    {
+                                        <option value="@cat">@cat</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Effective Date</label>
+                                <input type="date" class="form-control" @bind="editDto.EffectiveDate" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Applicable Company</label>
+                                <select class="form-select" @bind="editCompanyCode">
+                                    <option value="">All Companies</option>
+                                    @foreach (var c in companies)
+                                    {
+                                        <option value="@c.CompanyCode">@c.Name (@c.CompanyCode)</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-12">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="chkEditActive" @bind="editDto.IsActive" />
+                                    <label class="form-check-label fw-semibold" for="chkEditActive">Active (visible to employees)</label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer border-top bg-light">
+                        <button type="button" class="btn btn-secondary btn-sm" @onclick="() => showEditModal = false" disabled="@submitting">Cancel</button>
+                        <button type="button" class="btn btn-primary btn-sm" @onclick="SubmitEditAsync" disabled="@submitting">
+                            @(submitting ? "Saving..." : "Save Changes")
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    <!-- Replace PDF Modal -->
+    @if (showReplaceModal && activePolicy != null)
+    {
+        <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content border-0 shadow-lg">
+                    <div class="modal-header border-bottom">
+                        <h5 class="modal-title fw-bold"><i class="bi bi-file-earmark-arrow-up me-2 text-info"></i>Replace Policy PDF</h5>
+                        <button type="button" class="btn-close" @onclick="() => showReplaceModal = false" disabled="@submitting"></button>
+                    </div>
+                    <div class="modal-body p-4">
+                        @if (!string.IsNullOrWhiteSpace(modalError))
+                        {
+                            <div class="alert alert-danger py-2 small">@modalError</div>
+                        }
+                        <p class="small text-muted mb-3">
+                            Replacing PDF for <strong>@activePolicy.Title</strong> (current: v@activePolicy.Version · @activePolicy.OriginalFileName).
+                        </p>
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">New Version Label <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control" maxlength="32" @bind="replaceVersion" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">Effective Date</label>
+                            <input type="date" class="form-control" @bind="replaceEffectiveDate" />
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label fw-semibold">New PDF File <span class="text-danger">*</span></label>
+                            <InputFile @key="replacePickerKey" class="form-control" accept=".pdf,application/pdf" OnChange="OnReplaceFileSelected" />
+                            <div class="form-text">PDF only (maximum @(PolicyLimits.DefaultMaxFileBytes / (1024 * 1024)) MB).</div>
+                        </div>
+                    </div>
+                    <div class="modal-footer border-top bg-light">
+                        <button type="button" class="btn btn-secondary btn-sm" @onclick="() => showReplaceModal = false" disabled="@submitting">Cancel</button>
+                        <button type="button" class="btn btn-primary btn-sm" @onclick="SubmitReplaceAsync" disabled="@submitting">
+                            @(submitting ? "Replacing..." : "Replace PDF")
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    <!-- Toggle Active / Soft Delete Confirmation Modal -->
+    @if (showConfirmModal && activePolicy != null)
+    {
+        <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content border-0 shadow-lg">
+                    <div class="modal-header border-bottom">
+                        <h5 class="modal-title fw-bold">
+                            @if (confirmAction == "delete")
+                            {
+                                <i class="bi bi-trash me-2 text-danger"></i><text>Delete Policy</text>
+                            }
+                            else
+                            {
+                                <i class="bi bi-power me-2 text-warning"></i><text>@(activePolicy.IsActive ? "Deactivate Policy" : "Activate Policy")</text>
+                            }
+                        </h5>
+                        <button type="button" class="btn-close" @onclick="() => showConfirmModal = false" disabled="@submitting"></button>
+                    </div>
+                    <div class="modal-body p-4">
+                        @if (!string.IsNullOrWhiteSpace(modalError))
+                        {
+                            <div class="alert alert-danger py-2 small">@modalError</div>
+                        }
+                        @if (confirmAction == "delete")
+                        {
+                            <p class="mb-0">
+                                Are you sure you want to remove <strong>@activePolicy.Title</strong>? It will be hidden from all employees (soft delete).
+                            </p>
+                        }
+                        else
+                        {
+                            <p class="mb-0">
+                                Are you sure you want to @(activePolicy.IsActive ? "deactivate" : "activate") <strong>@activePolicy.Title</strong>?
+                            </p>
+                        }
+                    </div>
+                    <div class="modal-footer border-top bg-light">
+                        <button type="button" class="btn btn-secondary btn-sm" @onclick="() => showConfirmModal = false" disabled="@submitting">Cancel</button>
+                        <button type="button"
+                                class="btn btn-sm @(confirmAction == "delete" ? "btn-danger" : "btn-primary")"
+                                @onclick="SubmitConfirmAsync"
+                                disabled="@submitting">
+                            @(submitting ? "Processing..." : confirmAction == "delete" ? "Confirm Delete" : "Confirm")
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+</RequirePermission>
+
+<style>
+    .pol-hero { background:#fff; border:1px solid #eef1f6; border-radius:12px; padding:16px 20px; margin-bottom:14px;
+        display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; box-shadow:0 1px 2px rgba(0,0,0,.04); }
+    .pol-hero-l { display:flex; align-items:center; gap:14px; }
+    .pol-hero-ic { width:42px; height:42px; border-radius:10px; background:#fee2e2; color:#dc2626;
+        display:flex; align-items:center; justify-content:center; font-size:1.25rem; flex-shrink:0; }
+    .pol-hero-actions { display:flex; gap:8px; align-items:center; }
+
+    .pol-toolbar { display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between; align-items:center;
+        background:#fff; border:1px solid #eef1f6; border-radius:12px; padding:12px 16px; box-shadow:0 1px 2px rgba(0,0,0,.04); }
+    .pol-search-wrap { position:relative; flex:1; min-width:220px; max-width:420px; }
+    .pol-search-ic { position:absolute; left:10px; top:50%; transform:translateY(-50%); color:#94a3b8; font-size:.85rem; }
+    .pol-search { padding-left:32px; border-radius:8px; }
+
+    .pol-empty-card { background:#fff; border:1px solid #eef1f6; border-radius:12px; padding:42px 20px; text-align:center; }
+    .pol-empty-ic { font-size:2.4rem; color:#cbd5e1; }
+
+    .pol-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(340px, 1fr)); gap:16px; }
+    .pol-card { background:#fff; border:1px solid #eef1f6; border-radius:12px; padding:18px;
+        box-shadow:0 1px 3px rgba(0,0,0,.05); display:flex; flex-direction:column; gap:12px; }
+    .pol-card-top { display:flex; gap:12px; align-items:flex-start; }
+    .pol-pdf-ic { width:40px; height:40px; border-radius:10px; background:#fee2e2; color:#dc2626;
+        display:flex; align-items:center; justify-content:center; font-size:1.25rem; flex-shrink:0; }
+    .pol-card-head { flex:1; min-width:0; }
+    .pol-card-title { margin:0; font-size:1rem; font-weight:700; color:#1e293b; }
+    .pol-card-desc { margin:0; font-size:0.86rem; color:#475569; line-height:1.45; }
+
+    .pol-cat-badge { background:#e0f2fe; color:#0369a1; font-weight:600; font-size:0.72rem; }
+    .pol-ver-badge { background:#f1f5f9; color:#334155; font-weight:600; font-size:0.72rem; }
+    .pol-scope-badge { background:#ede9fe; color:#5b21b6; font-weight:600; font-size:0.72rem; }
+
+    .pol-meta-row { display:flex; flex-wrap:wrap; gap:12px; font-size:0.78rem; color:#64748b;
+        padding-top:8px; border-top:1px solid #f1f5f9; }
+    .pol-card-foot { display:flex; justify-content:space-between; align-items:center; gap:10px;
+        margin-top:auto; padding-top:8px; border-top:1px solid #f1f5f9; flex-wrap:wrap; }
+    .pol-filename { max-width:190px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+    .pol-mgmt-card { background:#fff; border:1px solid #eef1f6; border-radius:12px; box-shadow:0 1px 3px rgba(0,0,0,.05); overflow:hidden; margin-top:8px; }
+    .pol-mgmt-head { padding:14px 16px; border-bottom:1px solid #eef1f6; background:#f8fafc;
+        display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; }
+    .pol-mgmt-toolbar { padding:12px 16px; background:#fafbfc; border-bottom:1px solid #f1f5f9;
+        display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; }
+    .pol-table thead th { background:#f8fafc; font-size:.75rem; text-transform:uppercase; color:#64748b;
+        font-weight:700; border-bottom:1px solid #e2e8f0; padding:10px 14px; }
+    .pol-table tbody td { padding:11px 14px; border-bottom:1px solid #f1f5f9; font-size:.86rem; }
+    .extra-small { font-size:0.74rem; }
+</style>
+
+@code {
+    [Parameter] public bool ManagementOnly { get; set; }
+
+    private List<PolicySummaryDto> policies = new();
+    private List<PolicySummaryDto> managePolicies = new();
+    private List<Company> companies = new();
+
+    private string searchTerm = string.Empty;
+    private string selectedCategory = "All";
+    private string manageSearchTerm = string.Empty;
+    private string manageCategory = "All";
+    private bool includeInactive = true;
+
+    private bool canManage;
+    private bool loading = true;
+    private bool manageLoading;
+    private bool submitting;
+    private string? successMessage;
+    private string? errorMessage;
+    private string? modalError;
+
+    // Upload state
+    private bool showUploadModal;
+    private string uploadTitle = string.Empty;
+    private string? uploadDescription;
+    private string uploadCategory = PolicyCategories.ComplianceAndEthics;
+    private string uploadVersion = "1.0";
+    private DateTime uploadEffectiveDate = DateTime.Today;
+    private string uploadCompanyCode = string.Empty;
+    private bool uploadIsActive = true;
+    private IBrowserFile? uploadFile;
+    private int uploadPickerKey;
+
+    // Edit state
+    private bool showEditModal;
+    private PolicySummaryDto? activePolicy;
+    private PolicyMetadataUpdateDto editDto = new();
+    private string editCompanyCode = string.Empty;
+
+    // Replace PDF state
+    private bool showReplaceModal;
+    private string replaceVersion = string.Empty;
+    private DateTime replaceEffectiveDate = DateTime.Today;
+    private IBrowserFile? replaceFile;
+    private int replacePickerKey;
+
+    // Confirm state
+    private bool showConfirmModal;
+    private string confirmAction = "delete"; // "delete" | "toggle"
+
+    protected override async Task OnInitializedAsync()
+    {
+        canManage = await Grants.CanOpenAsync(Permissions.Policies.Manage);
+
+        var tasks = new List<Task>();
+        if (!ManagementOnly)
+            tasks.Add(LoadEmployeePoliciesAsync());
+
+        if (canManage)
+        {
+            tasks.Add(LoadCompaniesAsync());
+            tasks.Add(LoadManagePoliciesAsync());
+        }
+
+        await Task.WhenAll(tasks);
+    }
+
+    private async Task LoadCompaniesAsync()
+    {
+        try
+        {
+            companies = (await AppClient.GetAllCompany() ?? new List<Company>())
+                .OrderBy(c => c.Name)
+                .ToList();
+        }
+        catch { }
+    }
+
+    private async Task ReloadAllAsync()
+    {
+        var tasks = new List<Task>();
+        if (!ManagementOnly)
+            tasks.Add(LoadEmployeePoliciesAsync());
+        if (canManage)
+            tasks.Add(LoadManagePoliciesAsync());
+        await Task.WhenAll(tasks);
+    }
+
+    private async Task LoadEmployeePoliciesAsync()
+    {
+        loading = true;
+        errorMessage = null;
+        try
+        {
+            policies = await Client.GetPoliciesAsync(searchTerm, selectedCategory);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Unable to load policies: {ex.Message}";
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task LoadManagePoliciesAsync()
+    {
+        if (!canManage) return;
+        manageLoading = true;
+        errorMessage = null;
+        try
+        {
+            managePolicies = await Client.GetManagePoliciesAsync(manageSearchTerm, manageCategory, includeInactive);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Unable to load policy management list: {ex.Message}";
+        }
+        finally
+        {
+            manageLoading = false;
+        }
+    }
+
+    private async Task OnCategoryChanged(ChangeEventArgs e)
+    {
+        selectedCategory = e.Value?.ToString() ?? "All";
+        await LoadEmployeePoliciesAsync();
+    }
+
+    private async Task OnManageCategoryChanged(ChangeEventArgs e)
+    {
+        manageCategory = e.Value?.ToString() ?? "All";
+        await LoadManagePoliciesAsync();
+    }
+
+    private async Task OnIncludeInactiveChanged(ChangeEventArgs e)
+    {
+        includeInactive = e.Value is bool b ? b : string.Equals(e.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
+        await LoadManagePoliciesAsync();
+    }
+
+    private void OpenUploadModal()
+    {
+        modalError = null;
+        uploadTitle = string.Empty;
+        uploadDescription = null;
+        uploadCategory = PolicyCategories.ComplianceAndEthics;
+        uploadVersion = "1.0";
+        uploadEffectiveDate = DateTime.Today;
+        uploadCompanyCode = string.Empty;
+        uploadIsActive = true;
+        uploadFile = null;
+        uploadPickerKey++;
+        showUploadModal = true;
+    }
+
+    private void OnUploadFileSelected(InputFileChangeEventArgs e)
+    {
+        modalError = null;
+        uploadFile = e.File;
+    }
+
+    private static bool IsInvalidClientPdf(IBrowserFile file, out string error)
+    {
+        if (!file.Name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+        {
+            error = "Only PDF (.pdf) files are allowed.";
+            return true;
+        }
+        if (file.Size > PolicyLimits.DefaultMaxFileBytes)
+        {
+            error = $"File size exceeds the {PolicyLimits.FormatSize(PolicyLimits.DefaultMaxFileBytes)} maximum limit.";
+            return true;
+        }
+        error = string.Empty;
+        return false;
+    }
+
+    private async Task SubmitUploadAsync()
+    {
+        if (string.IsNullOrWhiteSpace(uploadTitle))
+        {
+            modalError = "Policy title is required.";
+            return;
+        }
+        if (uploadFile is null)
+        {
+            modalError = "Please select a PDF file to upload.";
+            return;
+        }
+        if (IsInvalidClientPdf(uploadFile, out var pdfErr))
+        {
+            modalError = pdfErr;
+            return;
+        }
+
+        submitting = true;
+        modalError = null;
+        successMessage = null;
+        errorMessage = null;
+
+        try
+        {
+            await using var stream = uploadFile.OpenReadStream(PolicyLimits.DefaultMaxFileBytes);
+            await Client.UploadPolicyAsync(
+                uploadTitle,
+                uploadDescription,
+                uploadCategory,
+                uploadVersion,
+                uploadEffectiveDate,
+                uploadCompanyCode,
+                uploadIsActive,
+                uploadFile.Name,
+                string.IsNullOrWhiteSpace(uploadFile.ContentType) ? "application/pdf" : uploadFile.ContentType,
+                stream);
+
+            showUploadModal = false;
+            successMessage = $"Uploaded policy '{uploadTitle.Trim()}' (v{uploadVersion}).";
+            await ReloadAllAsync();
+        }
+        catch (Exception ex)
+        {
+            modalError = ex.Message;
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+
+    private void OpenEditModal(PolicySummaryDto p)
+    {
+        activePolicy = p;
+        modalError = null;
+        editDto = new PolicyMetadataUpdateDto
+        {
+            Title = p.Title,
+            Description = p.Description,
+            Category = p.Category,
+            Version = p.Version,
+            EffectiveDate = p.EffectiveDate,
+            CompanyCode = p.CompanyCode,
+            IsActive = p.IsActive,
+            ConcurrencyToken = p.ConcurrencyToken
+        };
+        editCompanyCode = p.CompanyCode ?? string.Empty;
+        showEditModal = true;
+    }
+
+    private async Task SubmitEditAsync()
+    {
+        if (activePolicy is null) return;
+        if (string.IsNullOrWhiteSpace(editDto.Title))
+        {
+            modalError = "Policy title is required.";
+            return;
+        }
+
+        submitting = true;
+        modalError = null;
+        successMessage = null;
+        errorMessage = null;
+
+        try
+        {
+            editDto.CompanyCode = string.IsNullOrWhiteSpace(editCompanyCode) ? null : editCompanyCode;
+            await Client.UpdateMetadataAsync(activePolicy.Id, editDto);
+            showEditModal = false;
+            successMessage = $"Updated details for '{editDto.Title.Trim()}'.";
+            await ReloadAllAsync();
+        }
+        catch (Exception ex)
+        {
+            modalError = ex.Message;
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+
+    private void OpenReplaceModal(PolicySummaryDto p)
+    {
+        activePolicy = p;
+        modalError = null;
+        replaceVersion = SuggestNextVersion(p.Version);
+        replaceEffectiveDate = DateTime.Today;
+        replaceFile = null;
+        replacePickerKey++;
+        showReplaceModal = true;
+    }
+
+    private void OnReplaceFileSelected(InputFileChangeEventArgs e)
+    {
+        modalError = null;
+        replaceFile = e.File;
+    }
+
+    private async Task SubmitReplaceAsync()
+    {
+        if (activePolicy is null) return;
+        if (string.IsNullOrWhiteSpace(replaceVersion))
+        {
+            modalError = "Please enter a new version label.";
+            return;
+        }
+        if (replaceFile is null)
+        {
+            modalError = "Please choose a replacement PDF file.";
+            return;
+        }
+        if (IsInvalidClientPdf(replaceFile, out var pdfErr))
+        {
+            modalError = pdfErr;
+            return;
+        }
+
+        submitting = true;
+        modalError = null;
+        successMessage = null;
+        errorMessage = null;
+
+        try
+        {
+            await using var stream = replaceFile.OpenReadStream(PolicyLimits.DefaultMaxFileBytes);
+            await Client.ReplaceFileAsync(
+                activePolicy.Id,
+                replaceVersion.Trim(),
+                replaceEffectiveDate,
+                activePolicy.ConcurrencyToken,
+                replaceFile.Name,
+                string.IsNullOrWhiteSpace(replaceFile.ContentType) ? "application/pdf" : replaceFile.ContentType,
+                stream);
+
+            showReplaceModal = false;
+            successMessage = $"Replaced PDF for '{activePolicy.Title}' (now v{replaceVersion.Trim()}).";
+            await ReloadAllAsync();
+        }
+        catch (Exception ex)
+        {
+            modalError = ex.Message;
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+
+    private void OpenToggleConfirm(PolicySummaryDto p)
+    {
+        activePolicy = p;
+        confirmAction = "toggle";
+        modalError = null;
+        showConfirmModal = true;
+    }
+
+    private void OpenDeleteConfirm(PolicySummaryDto p)
+    {
+        activePolicy = p;
+        confirmAction = "delete";
+        modalError = null;
+        showConfirmModal = true;
+    }
+
+    private async Task SubmitConfirmAsync()
+    {
+        if (activePolicy is null) return;
+        submitting = true;
+        modalError = null;
+        successMessage = null;
+        errorMessage = null;
+
+        try
+        {
+            if (confirmAction == "delete")
+            {
+                await Client.SoftDeleteAsync(activePolicy.Id);
+                successMessage = $"Policy '{activePolicy.Title}' removed.";
+            }
+            else
+            {
+                var nextActive = !activePolicy.IsActive;
+                await Client.UpdateMetadataAsync(activePolicy.Id, new PolicyMetadataUpdateDto
+                {
+                    Title = activePolicy.Title,
+                    Description = activePolicy.Description,
+                    Category = activePolicy.Category,
+                    Version = activePolicy.Version,
+                    EffectiveDate = activePolicy.EffectiveDate,
+                    CompanyCode = activePolicy.CompanyCode,
+                    IsActive = nextActive,
+                    ConcurrencyToken = activePolicy.ConcurrencyToken
+                });
+                successMessage = $"Policy '{activePolicy.Title}' {(nextActive ? "activated" : "deactivated")}.";
+            }
+
+            showConfirmModal = false;
+            await ReloadAllAsync();
+        }
+        catch (Exception ex)
+        {
+            modalError = ex.Message;
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+
+    private static string SuggestNextVersion(string current)
+    {
+        if (string.IsNullOrWhiteSpace(current)) return "1.1";
+        var parts = current.Trim().Split('.');
+        if (parts.Length == 2 && int.TryParse(parts[0], out var major) && int.TryParse(parts[1], out var minor))
+            return $"{major}.{minor + 1}";
+        return current.Trim() + ".1";
+    }
+}

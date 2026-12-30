@@ -1,0 +1,3 @@
+# Keeps this directory in the repository without its contents.
+# The SQLite databases are created by EF migrations on first run; they are never committed
+# because they hold live employee records.

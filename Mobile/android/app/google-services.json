@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "443175870966",
+    "project_id": "credenthr-a9882",
+    "storage_bucket": "credenthr-a9882.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:443175870966:android:eaf35973d035032f6367d7",
+        "android_client_info": {
+          "package_name": "com.credentinfotechsolutions.credenthr"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA1FJdAzviivgylUH8fXPfUi8-_jd7fl8c"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

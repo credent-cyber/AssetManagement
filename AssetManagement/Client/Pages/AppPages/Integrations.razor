@@ -1,0 +1,302 @@
+@page "/integrations"
+@using AssetManagement.Client.Shared
+@using AssetManagement.Dto.External
+@using Microsoft.AspNetCore.Authorization
+@inject HttpClient Http
+@attribute [Authorize]
+
+<PageTitle>Integrations</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<style>
+    .in-hero { display:flex; align-items:center; gap:16px; background:linear-gradient(120deg,#0f766e 0%,#0ea5e9 60%,var(--color-primary) 100%);
+        color:#fff; border-radius:16px; padding:20px 24px; margin-bottom:20px; box-shadow:var(--shadow-md); }
+    .in-hero h4 { margin:0; font-weight:700; } .in-hero p { margin:2px 0 0; font-size:13px; color:rgba(255,255,255,.88); }
+    .in-hero img { width:46px; height:46px; }
+    .in-card { background:var(--color-surface); border:1px solid var(--color-border); border-radius:14px; box-shadow:var(--shadow-xs); margin-bottom:18px; overflow:hidden; }
+    .in-head { display:flex; align-items:center; gap:10px; padding:15px 20px; border-bottom:1px solid var(--color-border); }
+    .in-head i { color:var(--color-primary); font-size:17px; } .in-head h5 { margin:0; font-size:15px; font-weight:700; color:var(--color-text); }
+    .in-body { padding:18px 20px; }
+    .in-body p.hint { font-size:13px; color:var(--color-text-muted); margin:0 0 14px; line-height:1.55; }
+    .lbl { display:block; font-size:12px; font-weight:600; color:var(--color-text-muted); margin-bottom:5px; }
+    .inp { width:100%; padding:9px 11px; border-radius:9px; border:1px solid var(--color-border); background:var(--color-surface); color:var(--color-text); font-size:13px; outline:none; }
+    .inp:focus { border-color:var(--color-primary); box-shadow:var(--focus-ring); }
+    .btn { display:inline-flex; align-items:center; gap:7px; border:none; border-radius:9px; padding:9px 16px; font-size:13.5px; font-weight:600; cursor:pointer; }
+    .btn.p { background:var(--color-primary); color:#fff; } .btn.p:hover { background:var(--color-primary-hover); }
+    .btn.g { background:var(--color-surface); color:var(--color-text); border:1px solid var(--color-border); } .btn.g:hover { background:var(--color-surface-alt); }
+    .btn:disabled { opacity:.6; cursor:not-allowed; }
+    .in-alert { display:flex; align-items:center; gap:10px; padding:11px 14px; border-radius:10px; margin:14px 0 0; font-size:13px; font-weight:500; border:1px solid transparent; }
+    .in-alert.ok { background:var(--color-success-soft); color:var(--color-success); border-color:var(--color-success); }
+    .in-alert.err { background:var(--color-danger-soft); color:var(--color-danger); border-color:var(--color-danger); }
+    .adv { border:1px dashed var(--color-border); border-radius:10px; padding:14px 16px; margin-top:12px; }
+    .adv summary { cursor:pointer; font-size:13px; font-weight:600; color:var(--color-text-muted); }
+    .cols { max-height:180px; overflow:auto; border:1px solid var(--color-border); border-radius:8px; margin-top:8px; font-size:12.5px; }
+    .cols table { width:100%; border-collapse:collapse; } .cols td { padding:5px 10px; border-bottom:1px solid var(--color-border); }
+    .cols code { color:var(--color-primary); }
+</style>
+
+<div class="in-hero">
+    <img src="/assets/img/nav3d/config.svg" alt="" />
+    <div>
+        <h4>Integrations</h4>
+        <p>Connect Microsoft Graph and map the SharePoint Leave list used by the mobile app.</p>
+    </div>
+</div>
+
+@if (integ == null)
+{
+    <div class="in-card"><div class="in-body"><div class="loader-progress"></div></div></div>
+}
+else
+{
+    <!-- Microsoft Graph -->
+    <div class="in-card">
+        <div class="in-head"><i class="bi bi-microsoft"></i><h5>Microsoft Graph</h5></div>
+        <div class="in-body">
+            <p class="hint">App-only credentials used for SharePoint, email and the leave API. The secret is write-only — it is never shown again after saving.</p>
+            <div class="row g-3">
+                <div class="col-md-6"><label class="lbl">Tenant ID</label><input class="inp" @bind="integ.TenantId" placeholder="GUID" /></div>
+                <div class="col-md-6"><label class="lbl">Client ID</label><input class="inp" @bind="integ.ClientId" placeholder="GUID" /></div>
+                <div class="col-md-6"><label class="lbl">Client secret @(integ.HasClientSecret ? "(set — leave blank to keep)" : "")</label>
+                    <input class="inp" type="password" @bind="integ.NewClientSecret" placeholder="@(integ.HasClientSecret ? "•••••• (unchanged)" : "Enter secret")" /></div>
+                <div class="col-md-6"><label class="lbl">SharePoint site path</label><input class="inp" @bind="integ.SitePath" placeholder="/sites/Intranet-Portal" /></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Microsoft Teams -->
+    <div class="in-card">
+        <div class="in-head"><i class="bi bi-chat-dots"></i><h5>Microsoft Teams (birthday &amp; anniversary wishes)</h5></div>
+        <div class="in-body">
+            <p class="hint">
+                Wishes reach people two ways. When the mobile app can get the sender's Microsoft consent, the wish arrives as a
+                <strong>real 1:1 Teams chat from that colleague</strong> — nothing below is needed for it, because it uses the sender's
+                own sign-in. Everything else (the daily greeting job, and any app that could not get consent) is delivered by the server
+                to the recipient's <strong>Teams activity feed</strong>, and that route needs the app id below plus the
+                <code>TeamsActivity.Send</code> application permission with admin consent.
+            </p>
+
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="lbl">Teams app catalog ID</label>
+                    <input class="inp" @bind="integ.TeamsAppId" placeholder="GUID of the Teams app in your org catalog" />
+                </div>
+                <div class="col-md-6">
+                    <label class="lbl">Notification link</label>
+                    <input class="inp" @bind="integ.TeamsWebUrl" placeholder="https://teams.microsoft.com" />
+                </div>
+                <div class="col-md-6 d-flex align-items-center gap-4 pt-2">
+                    <div class="form-check">
+                        <input type="checkbox" class="form-check-input" id="teamsEnabled" @bind="integ.TeamsEnabled" />
+                        <label class="form-check-label" for="teamsEnabled">Deliver wishes to Teams</label>
+                    </div>
+                    <div class="form-check">
+                        <input type="checkbox" class="form-check-input" id="teamsAutoInstall" @bind="integ.TeamsAutoInstallApp" />
+                        <label class="form-check-label" for="teamsAutoInstall">Install the app for recipients automatically</label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row g-2 align-items-end mt-1">
+                <div class="col-md-8">
+                    <label class="lbl">Check a work email</label>
+                    <input class="inp" @bind="teamsTestEmail" placeholder="someone@yourcompany.com" />
+                </div>
+                <div class="col-md-4">
+                    <button class="btn g w-100" disabled="@busy" @onclick="TestTeams"><i class="bi bi-person-check"></i> Check Teams delivery</button>
+                </div>
+            </div>
+
+            @if (!string.IsNullOrEmpty(teamsMsg))
+            {
+                <div class="in-alert @(teamsError ? "err" : "ok")"><i class="bi @(teamsError ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill")"></i><span>@teamsMsg</span></div>
+            }
+        </div>
+    </div>
+
+    <!-- Leave list -->
+    <div class="in-card">
+        <div class="in-head"><i class="bi bi-calendar-check"></i><h5>Leave Management (SharePoint list)</h5></div>
+        <div class="in-body">
+            <p class="hint">
+                Enter your leave list's <strong>name or ID</strong>, then click <strong>Discover columns</strong> — the fields below turn into
+                drop-downs so you just pick each one. No internal names to type.
+            </p>
+
+            <div class="row g-2 align-items-end">
+                <div class="col-md-8"><label class="lbl">Leave list (name or ID)</label><input class="inp" @bind="integ.LeaveListId" placeholder="e.g. Leave Requests" /></div>
+                <div class="col-md-4"><button class="btn g w-100" disabled="@busy" @onclick="DiscoverColumns"><i class="bi bi-search"></i> Discover columns</button></div>
+            </div>
+
+            @if (columns.Count > 0)
+            {
+                <div class="text-muted small mt-2"><i class="bi bi-check-circle-fill text-success"></i> Found @columns.Count columns — pick each field below.</div>
+            }
+
+            <div class="row g-3 mt-1">
+                <div class="col-md-6"><label class="lbl">Requester email</label>@ColField("email", v => integ.FieldEmployeeEmail = v, integ.FieldEmployeeEmail)</div>
+                <div class="col-md-6"><label class="lbl">Manager / approver email</label>@ColField("approver", v => integ.FieldApproverEmail = v, integ.FieldApproverEmail)</div>
+                <div class="col-md-4"><label class="lbl">Leave type</label>@ColField("type", v => integ.FieldLeaveType = v, integ.FieldLeaveType)</div>
+                <div class="col-md-4"><label class="lbl">From date</label>@ColField("from", v => integ.FieldFromDate = v, integ.FieldFromDate)</div>
+                <div class="col-md-4"><label class="lbl">To date</label>@ColField("to", v => integ.FieldToDate = v, integ.FieldToDate)</div>
+                <div class="col-md-6"><label class="lbl">Reason</label>@ColField("reason", v => integ.FieldReason = v, integ.FieldReason)</div>
+                <div class="col-md-6"><label class="lbl">Status</label>@ColField("status", v => integ.FieldStatus = v, integ.FieldStatus)</div>
+            </div>
+
+            <details class="adv mt-3">
+                <summary>Advanced (optional) — comment, days, status values</summary>
+                <div class="row g-3 mt-1">
+                    <div class="col-md-6"><label class="lbl">Employee name column</label>@ColField("name", v => integ.FieldEmployeeName = v, integ.FieldEmployeeName)</div>
+                    <div class="col-md-3"><label class="lbl">Days column</label>@ColField("days", v => integ.FieldDays = v, integ.FieldDays)</div>
+                    <div class="col-md-3"><label class="lbl">Applied-on column</label>@ColField("applied", v => integ.FieldAppliedOn = v, integ.FieldAppliedOn)</div>
+                    <div class="col-md-6"><label class="lbl">Approver comment column</label>@ColField("comment", v => integ.FieldApproverComment = v, integ.FieldApproverComment)</div>
+                    <div class="col-md-4"><label class="lbl">Status value: Pending</label><input class="inp" @bind="integ.StatusPending" /></div>
+                    <div class="col-md-4"><label class="lbl">Status value: Approved</label><input class="inp" @bind="integ.StatusApproved" /></div>
+                    <div class="col-md-4"><label class="lbl">Status value: Rejected</label><input class="inp" @bind="integ.StatusRejected" /></div>
+                </div>
+            </details>
+
+            @if (columns.Count > 0)
+            {
+                <details class="adv mt-2">
+                    <summary>Show discovered columns (@columns.Count)</summary>
+                    <div class="cols"><table><tbody>
+                        @foreach (var c in columns)
+                        {
+                            <tr><td>@c.DisplayName</td><td><code>@c.InternalName</code></td><td class="text-muted">@c.Type</td></tr>
+                        }
+                    </tbody></table></div>
+                </details>
+            }
+
+            @if (!string.IsNullOrEmpty(msg))
+            {
+                <div class="in-alert @(isError ? "err" : "ok")"><i class="bi @(isError ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill")"></i><span>@msg</span></div>
+            }
+
+            <div class="d-flex gap-2 mt-3">
+                <button class="btn p" disabled="@busy" @onclick="Save"><i class="bi bi-save"></i> Save settings</button>
+                <button class="btn g" disabled="@busy" @onclick="Test"><i class="bi bi-plug"></i> Test connection</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Integrations", IsActive = true }
+    };
+
+    private IntegrationSettingsDto? integ;
+    private List<SharePointColumnDto> columns = new();
+    private bool busy = false;
+    private string msg = string.Empty;
+    private bool isError = false;
+
+    private string teamsTestEmail = string.Empty;
+    private string teamsMsg = string.Empty;
+    private bool teamsError = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { integ = await Http.GetFromJsonAsync<IntegrationSettingsDto>("api/Integration/settings") ?? new(); }
+        catch (Exception ex) { integ = new(); msg = "Failed to load settings: " + ex.Message; isError = true; }
+    }
+
+    // Renders a <select> of discovered columns when available, else a plain text input.
+    private RenderFragment ColField(string key, Action<string> setter, string current) => builder =>
+    {
+        if (columns.Count > 0)
+        {
+            builder.OpenElement(0, "select");
+            builder.AddAttribute(1, "class", "inp");
+            builder.AddAttribute(2, "value", current ?? "");
+            builder.AddAttribute(3, "onchange", Microsoft.AspNetCore.Components.EventCallback.Factory.CreateBinder<string>(this, setter, current ?? ""));
+            builder.AddMarkupContent(4, "<option value=\"\">— none —</option>");
+            foreach (var c in columns)
+            {
+                builder.OpenElement(5, "option");
+                builder.AddAttribute(6, "value", c.InternalName);
+                if (string.Equals(c.InternalName, current, StringComparison.OrdinalIgnoreCase))
+                    builder.AddAttribute(7, "selected", true);
+                builder.AddContent(8, $"{c.DisplayName}  ({c.InternalName})");
+                builder.CloseElement();
+            }
+            builder.CloseElement();
+        }
+        else
+        {
+            builder.OpenElement(0, "input");
+            builder.AddAttribute(1, "class", "inp");
+            builder.AddAttribute(2, "value", current ?? "");
+            builder.AddAttribute(3, "onchange", Microsoft.AspNetCore.Components.EventCallback.Factory.CreateBinder<string>(this, setter, current ?? ""));
+            builder.CloseElement();
+        }
+    };
+
+    private async Task DiscoverColumns()
+    {
+        if (integ == null) return;
+        busy = true; msg = string.Empty;
+        try
+        {
+            // Save the list id/creds first so the server can reach the list.
+            await Save(silent: true);
+            columns = await Http.GetFromJsonAsync<List<SharePointColumnDto>>("api/Integration/leave-columns") ?? new();
+            if (columns.Count == 0) { msg = "No columns found. Check the Graph credentials, site path and list name, then Test connection."; isError = true; }
+            else { msg = $"Discovered {columns.Count} columns — pick each field, then Save."; isError = false; }
+        }
+        catch (Exception ex) { msg = "Discovery failed: " + ex.Message; isError = true; }
+        finally { busy = false; }
+    }
+
+    private async Task Save() => await Save(false);
+
+    private async Task Save(bool silent)
+    {
+        if (integ == null) return;
+        busy = true; if (!silent) msg = string.Empty;
+        try
+        {
+            var resp = await Http.PostAsJsonAsync("api/Integration/settings", integ);
+            if (!resp.IsSuccessStatusCode) throw new Exception($"Server returned {(int)resp.StatusCode}");
+            integ.NewClientSecret = null;
+            integ = await Http.GetFromJsonAsync<IntegrationSettingsDto>("api/Integration/settings") ?? integ;
+            if (!silent) { msg = "Settings saved."; isError = false; }
+        }
+        catch (Exception ex) { if (!silent) { msg = "Error saving: " + ex.Message; isError = true; } }
+        finally { if (!silent) busy = false; }
+    }
+
+    private async Task TestTeams()
+    {
+        busy = true; teamsMsg = string.Empty;
+        try
+        {
+            // Save first, so the check runs against the app id just typed rather than the stored one.
+            await Save(silent: true);
+            var resp = await Http.PostAsJsonAsync("api/Integration/teams-test", new { Email = teamsTestEmail });
+            var r = await resp.Content.ReadFromJsonAsync<IntegrationTestResult>();
+            teamsError = r == null || !r.Success;
+            teamsMsg = r?.Message ?? "No response from the server.";
+        }
+        catch (Exception ex) { teamsMsg = "Teams check failed: " + ex.Message; teamsError = true; }
+        finally { busy = false; }
+    }
+
+    private async Task Test()
+    {
+        busy = true; msg = string.Empty;
+        try
+        {
+            var resp = await Http.PostAsync("api/Integration/test", null);
+            var r = await resp.Content.ReadFromJsonAsync<IntegrationTestResult>();
+            isError = r == null || !r.Success;
+            msg = r == null ? "No response." : (r.Success ? $"{r.Message} {r.Detail}" : r.Message);
+        }
+        catch (Exception ex) { msg = "Test failed: " + ex.Message; isError = true; }
+        finally { busy = false; }
+    }
+}

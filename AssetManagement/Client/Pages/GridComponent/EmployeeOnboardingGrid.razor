@@ -1,0 +1,419 @@
+@using AssetManagement.Client.Client;
+@using AssetManagement.Client.Modules.Security
+@using AssetManagement.Client.Pages.RowDialogs
+@using AssetManagement.Client.Shared.Popup
+@using AssetManagement.Dto.Models;
+@using AssetManagement.Dto
+@using AssetManagement.Dto.RBAC
+@inject ILogger<EmployeeOnboardingGrid> logger
+@inject NavigationManager NavigationManager
+@inject AppClient clients
+@inject RoleGrantClient Grants
+
+<div class="mb-2 text-end">
+    <button class="btn btn-primary" @onclick="OpenOnboardForm">New Onboard</button>
+</div>
+
+@* Onboarding records, paged on the server through odata/EmployeeOnboarding — which applies
+   onboarding.view — so Export covers the page on screen. *@
+<NexGrid @ref="grid"
+         TItem="EmployeeOnboardingDto"
+         Caption="Onboarding"
+         ServerUrl="odata/EmployeeOnboarding"
+         DefaultOrderBy="Id desc"
+         Columns="columns"
+         RowKey="o => o.Id"
+         Actions="actions"
+         OnAction="HandleAction"
+         SearchPlaceholder="Search candidates…"
+         EmptyText="No onboarding records match."
+         ExportFileName="Onboardings"
+         StorageKey="grid.onboarding.v2" />
+
+@if (active is { } a)
+{
+    switch (a.Key)
+    {
+        case "share":
+            <OnboardingShareDialog Item="a.Item" OnClosed="CloseDialog" />
+            break;
+        case "join":
+            <OnboardingMoveToEmployeeDialog Item="a.Item" OnClosed="CloseDialog" />
+            break;
+        case "delete":
+            <OnboardingDeleteDialog Item="a.Item" OnClosed="CloseDialog" OnChanged="RefreshGridAsync" />
+            break;
+    }
+}
+<PageDialog Title="New Onboarding" Show="@openOnboardForm" OnCloseDialog="CloseOnboardForm">
+    <EditForm Model="model" OnValidSubmit="@OnValidSubmit">
+        <DataAnnotationsValidator />
+
+        <!-- Basic Info -->
+        <div class="form-section">
+            <div class="form-section-head">
+                <i class="bi bi-person-badge"></i> Candidate Info
+            </div>
+            <div class="form-section-body">
+                <div class="row g-2">
+                    <div class="col-md-4">
+                        <label class="form-label required-field">Company Code</label>
+                        <DropdownSelect @bind-Value="model.CompanyCode"
+                                        DataSource="CompanyDropdown"
+                                        EmptyText="-- Select Company --"
+                                        Css="form-select" />
+                        <ValidationMessage For="() => model.CompanyCode" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label required-field">Name</label>
+                        <InputText @bind-Value="model.Name" class="form-control" />
+                        <ValidationMessage For="() => model.Name" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Candidate Mobile</label>
+                        <InputText @bind-Value="model.MobileNumber" class="form-control" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label required-field">External Email</label>
+                        <InputText @bind-Value="model.ExternalEmailId" class="form-control" />
+                        <ValidationMessage For="() => model.ExternalEmailId" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label required-field">Role</label>
+                        <InputSelect @bind-Value="model.employeetype" class="form-select">
+                            @foreach (var s in Enum.GetValues(typeof(employeeType)))
+                            {
+                                <option value="@s">@s</option>
+                            }
+                        </InputSelect>
+                        <ValidationMessage For="() => model.employeetype" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label required-field">Tentative Join Date</label>
+                        <InputDate @bind-Value="model.TempDateOfJoin" class="form-control" />
+                        <ValidationMessage For="() => model.TempDateOfJoin" />
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Assignment -->
+        <div class="form-section">
+            <div class="form-section-head">
+                <i class="bi bi-briefcase"></i> Assignment
+            </div>
+            <div class="form-section-body">
+                <div class="row g-2">
+                    <div class="col-md-4">
+                        <label class="form-label required-field">Reporting To</label>
+                        <DropdownSelect @bind-Value="model.ReportingTo"
+                                        EventDropdown="OnManagerChanged"
+                                        DataSource="@EmployeeOptions(model.ReportingTo)"
+                                        EmptyText="-- Select --"
+                                        Css="form-select" />
+                        <ValidationMessage For="() => model.ReportingTo" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label required-field">Designation</label>
+                        <DropdownSelect @bind-Value="model.Designation"
+                                        DataSource="DesignationDropdown"
+                                        EmptyText="-- Select --"
+                                        Css="form-select" />
+                        <ValidationMessage For="() => model.Designation" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Tentative Date</label>
+                        <InputDate @bind-Value="model.TentativeDate" class="form-control" />
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Reference -->
+        <div class="form-section">
+            <div class="form-section-head">
+                <i class="bi bi-person-lines-fill"></i> Reference
+            </div>
+            <div class="form-section-body">
+                <div class="row g-2">
+                    <div class="col-md-4">
+                        <label class="form-label required-field">Reference From</label>
+                        <DropdownSelect @bind-Value="model.Reference"
+                                        DataSource="@EmployeeEmailOptions(model.Reference)"
+                                        EmptyText="-- Select --"
+                                        Css="form-select" />
+                        <ValidationMessage For="() => model.Reference" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label required-field">Reference Email</label>
+                        <InputText @bind-Value="model.ReferenceEmail" class="form-control" />
+                        <ValidationMessage For="() => model.ReferenceEmail" />
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Reference Name</label>
+                        <InputText @bind-Value="model.ReferenceName" class="form-control" />
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Actions -->
+        <div class="d-flex justify-content-end gap-2 mt-3">
+            <button type="button" class="btn btn-outline-secondary" @onclick="() => CloseOnboardForm(false)">
+                Cancel
+            </button>
+            <button type="submit" class="btn btn-primary">
+                <i class="bi bi-send"></i> Send Onboarding Link
+            </button>
+        </div>
+    </EditForm>
+</PageDialog>
+<Dailog Title="@Message" Show="@showMessage" OnCloseDialog="ResetForm">
+    @if (showMessage)
+    {
+        @if (TaskCompleted)
+        {
+            <div style="text-align:center;">
+                @MessageBody
+            </div>
+        }
+        else
+        {
+            <div class="loader-container mt-2 mb-2">
+                 <div class="loader-progress"></div>
+            </div>
+        }
+    }
+</Dailog>
+
+@code
+{
+    // Dropdown data
+    private List<KeyValuePair<string, string>> CompanyDropdown =>
+        company.Select(c => new KeyValuePair<string, string>(c.CompanyCode, c.Name)).ToList();
+
+    // Who a candidate can be pointed at: a manager to report to, a colleague who referred them.
+    // Resigned employees are neither, so they are left out — unless the record already names one,
+    // in which case dropping them from the list would clear the field on the next save.
+    private List<KeyValuePair<string, string>> EmployeeOptions(string? keep) =>
+        SelectableEmployees(keep, e => e.EmployeeId)
+            .Select(e => new KeyValuePair<string, string>(e.EmployeeId, Label(e)))
+            .ToList();
+
+    private List<KeyValuePair<string, string>> EmployeeEmailOptions(string? keep) =>
+        SelectableEmployees(keep, e => e.EmailId)
+            .Select(e => new KeyValuePair<string, string>(e.EmailId, Label(e)))
+            .ToList();
+
+    private IEnumerable<Employee> SelectableEmployees(string? keep, Func<Employee, string> key) =>
+        employees.Where(e => e.Status != EmployeeStatus.Resigned
+                             || (!string.IsNullOrWhiteSpace(keep) && key(e) == keep));
+
+    private static string Label(Employee e)
+    {
+        var role = string.IsNullOrWhiteSpace(e.Designation) ? "" : $" — {e.Designation}";
+        var label = $"{e.EmployeeName} ({e.EmployeeId}){role}";
+        return e.Status == EmployeeStatus.Resigned ? $"{label} — resigned" : label;
+    }
+
+    private List<KeyValuePair<string, string>> DesignationDropdown =>
+        designation.Select(d => new KeyValuePair<string, string>(d.Designation, d.Designation)).ToList();
+    List<DesignationDTO> designation = new();
+
+
+    List<Company> company = new();
+    List<Employee> employees = new();
+
+    private NexGrid<EmployeeOnboardingDto>? grid;
+    private NexGridActionArgs<EmployeeOnboardingDto>? active;
+    private IReadOnlyList<NexGridAction<EmployeeOnboardingDto>> actions = Array.Empty<NexGridAction<EmployeeOnboardingDto>>();
+
+    private static readonly IReadOnlyList<NexGridColumn<EmployeeOnboardingDto>> columns = new NexGridColumn<EmployeeOnboardingDto>[]
+    {
+        new("ID", o => o.Id) { Hidden = true, Width = 80 },
+        new("Name", o => o.Name) { MinWidth = 170 },
+        new("External Email", o => o.ExternalEmailId) { MinWidth = 200 },
+        new("Mobile", o => o.MobileNumber),
+        new("Initiated On", o => o.Date),
+        // Recorded from 2026-09-25; onboardings started before then show a dash. Inserting it here
+        // moved every later column's position, which is what saved layouts key on — hence the new
+        // StorageKey (grid.onboarding.v2), so old layouts are not applied to the wrong columns.
+        new("Initiated By", o => o.CreatedBy) { MinWidth = 150, Display = o => string.IsNullOrWhiteSpace(o.CreatedBy) ? "—" : o.CreatedBy },
+        new("Replied", o => o.IsReplied) { FilterOptions = NexGridColumn<EmployeeOnboardingDto>.YesNo },
+        new("Replied On", o => o.ResponceDate) { Hidden = true },
+        new("Reference Email", o => o.ReferenceEmail) { Hidden = true },
+        new("Joined", o => o.JoinedOrNot) { FilterOptions = NexGridColumn<EmployeeOnboardingDto>.YesNo },
+        new("Tentative Date", o => o.TentativeDate),
+        new("Region", o => o.PState) { Hidden = true },
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Edit, share and delete call onboarding.manage endpoints; "Join as employee" goes on to
+        // the employee form, which needs employee.manage. The old buttons were drawn for every
+        // viewer and failed on click.
+        var canManage = await Grants.HasAsync(Permissions.Onboarding.Manage);
+        var canHire = await Grants.HasAsync(Permissions.Employees.Manage);
+        var list = new List<NexGridAction<EmployeeOnboardingDto>>();
+        if (canManage)
+        {
+            list.Add(new("edit", "Edit", "bi bi-pencil-square") { CssClass = "btn-outline-warning" });
+            list.Add(new("share", "Share form with candidate", "bi bi-send") { CssClass = "btn-outline-success" });
+        }
+        if (canHire)
+        {
+            list.Add(new("join", "Add as employee", "bi bi-rocket-takeoff") { CssClass = "btn-outline-primary" });
+        }
+        if (canManage)
+        {
+            list.Add(new("delete", "Delete", "bi bi-trash") { CssClass = "btn-outline-danger" });
+        }
+        actions = list;
+
+        // The new-onboarding form's dropdowns. Each list is behind its own permission, so any of
+        // them can be refused on its own; an empty dropdown is a usable form, a thrown lifecycle
+        // method is a dead app.
+        try
+        {
+            company = new List<Company>(await clients.GetAllCompany() ?? Enumerable.Empty<Company>());
+            employees = new List<Employee>(await clients.GetAllEmployee() ?? Enumerable.Empty<Employee>());
+            designation = new List<DesignationDTO>(await clients.GetAllDesignations() ?? Enumerable.Empty<DesignationDTO>());
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Onboarding form reference data could not be loaded.");
+        }
+    }
+
+    private void HandleAction(NexGridActionArgs<EmployeeOnboardingDto> args)
+    {
+        if (args.Key == "edit")
+        {
+            NavigationManager.NavigateTo($"EmployeeOnBoarding/e&v/{args.Item.Id}");
+            return;
+        }
+        active = args;
+    }
+
+    private void CloseDialog() => active = null;
+
+    private Task RefreshGridAsync() => grid?.RefreshAsync() ?? Task.CompletedTask;
+
+
+    EmployeeOnboardingDto model = new();
+    string ErrorMessage = string.Empty;
+    string Message = string.Empty;
+    string MessageBody = "Thank you!";
+    bool IsError = false;
+    bool IsSuccess = false;
+    bool TaskCompleted = false;
+    private bool showMessage = false;
+    private bool openOnboardForm = false;
+    protected async Task OnValidSubmit()
+    {
+        Message = string.Empty;
+        MessageBody = "Thank you!";
+        IsError = false;
+        IsSuccess = false;
+        showMessage = true;
+        openOnboardForm = false;
+        TaskCompleted = false;
+        // model.HR = selectedHR.Id.ToString();
+        try
+        {
+            Message = "Please wait";
+
+            var responce = await clients.UpsertEmployeeOnboarding(model);
+            if (responce.IsSuccess)
+            {
+                Message = responce.Message;
+                TaskCompleted = true;
+                model = new();
+            }
+            else
+            {
+                Message = "Error!";
+                MessageBody = responce.Message;
+                TaskCompleted = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, ex.Message);
+            IsError = true;
+            Message = "Error!";
+            MessageBody = ex.Message;
+            TaskCompleted = true;
+        }
+
+    }
+
+    private async Task ResetForm()
+    {
+        showMessage = false;
+        openOnboardForm = false;
+        if (Message.Contains("Successfully Added"))
+        {
+            model = new();
+        }
+        // Back to the first page, where the new record sorts. This used to reload the whole app
+        // (NavigateTo with forceLoad) because GridBlazor had no way to jump pages.
+        if (grid is not null) await grid.FirstPageAsync();
+    }
+
+    private Task OnManagerChanged(string val)
+    {
+        var selected = employees.FirstOrDefault(e => e.EmployeeId == val);
+        if (selected != null)
+        {
+            model.ManagerEmail = selected.EmailId;
+        }
+        return Task.CompletedTask;
+    }
+
+    private void OpenOnboardForm()
+    {
+        openOnboardForm = true;
+    }
+
+    private void CloseOnboardForm(bool value)
+    {
+        openOnboardForm = value;
+    }
+}
+<style>
+    /* ✅ Your dialog dropdown should not be clipped */
+    .onboardDialogFix,
+    .onboardDialogFix .onboardCardFix,
+    .onboardDialogFix .form-group,
+    .onboardDialogFix .row,
+    .onboardDialogFix .card {
+        overflow: visible !important;
+    }
+
+    /* ✅ Dropdown container */
+    .onboardDropFix {
+        position: relative;
+        overflow: visible !important;
+        z-index: 5000;
+    }
+
+    /* ✅ IMPORTANT: PageDialog/Bootstrap modal ancestors are clipping the list
+       So these MUST be visible. (This is the real fix) */
+    .modal,
+    .modal-dialog,
+    .modal-content,
+    .modal-body {
+        overflow: visible !important;
+    }
+
+    /* ✅ Dropdown menu z-index above everything */
+    .dropdown-menu {
+        z-index: 99999 !important;
+    }
+
+    .onboardDialogFix [role="listbox"] {
+        max-height: 220px !important;
+        overflow-y: auto !important;
+    }
+</style>

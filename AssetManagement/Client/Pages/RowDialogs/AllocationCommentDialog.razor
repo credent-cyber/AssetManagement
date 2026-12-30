@@ -1,0 +1,30 @@
+@using AssetManagement.Dto.Models
+@inherits RowDialogBase<Allocation>
+
+@* The employee's reply to an allocation (was AllocationResponceReadButton). *@
+<Dailog Title="Comment" Show="@show" OnCloseDialog="CloseAsync">
+    @if (show)
+    {
+        @if (loaded)
+        {
+            <div style="text-align:center;">@message</div>
+        }
+        else
+        {
+            <div style="text-align:center">
+                <div class="lds-ellipsis"><div></div><div></div><div></div><div></div></div>
+            </div>
+        }
+    }
+</Dailog>
+
+@code {
+    private bool loaded;
+    private string message = string.Empty;
+
+    protected override async Task OpenAsync()
+    {
+        message = await client.ReadAllocationCommentById(Item.Id) ?? string.Empty;
+        loaded = true;
+    }
+}

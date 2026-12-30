@@ -1,0 +1,146 @@
+@using AssetManagement.Dto.Modules.Leave
+@inject LeaveClient Client
+@inject ILogger<LeaveCalendar> Logger
+
+<div class="lc">
+    <div class="lc-bar">
+        <button class="lc-nav" @onclick="() => Shift(-1)" title="Previous month"><i class="bi bi-chevron-left"></i></button>
+        <div class="lc-month">@_month.ToLongMonthYear()</div>
+        <button class="lc-nav" @onclick="() => Shift(1)" title="Next month"><i class="bi bi-chevron-right"></i></button>
+    </div>
+
+    <div class="lc-grid lc-dow">
+        @foreach (var d in new[] { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" })
+        {
+            <div class="lc-dowc">@d</div>
+        }
+    </div>
+
+    <div class="lc-grid">
+        @foreach (var _ in Enumerable.Range(0, _leadingBlanks))
+        {
+            <div class="lc-cell empty"></div>
+        }
+        @foreach (var day in _days)
+        {
+            <div class="lc-cell @CellClass(day) @(IsToday(day) ? "today" : "")"
+                 style="--dot:@day.Color" title="@Tip(day)">
+                <span class="lc-num">@day.Date.Day</span>
+                @if (day.State != DayState.None)
+                {
+                    <span class="lc-fill"></span>
+                }
+            </div>
+        }
+    </div>
+
+    <div class="lc-legend">
+        <span><i style="background:@CalendarColors.Leave"></i>Leave</span>
+        <span><i style="background:@CalendarColors.Partial"></i>Half day</span>
+        <span><i style="background:@CalendarColors.Absent"></i>Absent</span>
+        <span><i style="background:@CalendarColors.Holiday"></i>Holiday / off</span>
+    </div>
+</div>
+
+<style>
+    .lc { width: 100%; }
+    .lc-bar { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
+    .lc-month { font-size:14px; font-weight:700; color:var(--color-text); font-variant-numeric:tabular-nums; }
+    .lc-nav { width:28px; height:28px; display:inline-flex; align-items:center; justify-content:center;
+              border:1px solid var(--color-border); background:var(--color-surface); color:var(--color-text-muted);
+              border-radius:var(--radius); cursor:pointer; transition:background .12s, color .12s, border-color .12s; }
+    .lc-nav:hover { background:var(--color-surface-alt); color:var(--color-primary); border-color:var(--color-border-strong); }
+
+    .lc-grid { display:grid; grid-template-columns:repeat(7,1fr); gap:4px; }
+    .lc-dow { margin-bottom:5px; }
+    .lc-dowc { text-align:center; font-size:10.5px; font-weight:700; text-transform:uppercase; letter-spacing:.4px;
+               color:var(--color-text-subtle); }
+
+    .lc-cell { position:relative; aspect-ratio:1; border:1px solid var(--color-border); border-radius:var(--radius);
+               display:flex; align-items:center; justify-content:center; font-size:12.5px; color:var(--color-text);
+               font-variant-numeric:tabular-nums; }
+    .lc-cell.empty { border:none; }
+    .lc-cell.today { border-color:var(--color-primary); box-shadow:0 0 0 1px var(--color-primary) inset; font-weight:700; }
+    .lc-num { position:relative; z-index:1; }
+    .lc-fill { position:absolute; inset:0; border-radius:var(--radius); background:var(--dot); opacity:.24; }
+    .lc-cell.st-leave, .lc-cell.st-holiday, .lc-cell.st-off, .lc-cell.st-absent, .lc-cell.st-partial { font-weight:600; }
+
+    .lc-legend { display:flex; flex-wrap:wrap; gap:12px; margin-top:12px; font-size:11.5px; color:var(--color-text-muted); }
+    .lc-legend span { display:inline-flex; align-items:center; gap:5px; }
+    .lc-legend i { width:11px; height:11px; border-radius:3px; display:inline-block; }
+</style>
+
+@code {
+    /// <summary>Bumped by the parent to force a reload after leave changes.</summary>
+    [Parameter] public int RefreshToken { get; set; }
+
+    private DateOnly _month = FirstOfThisMonth();
+    private List<CalendarDay> _days = new();
+    private int _leadingBlanks;
+    private int _lastRefresh;
+
+    private static DateOnly FirstOfThisMonth()
+    {
+        var now = DateTime.UtcNow;
+        return new DateOnly(now.Year, now.Month, 1);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (RefreshToken != _lastRefresh)
+        {
+            _lastRefresh = RefreshToken;
+            await Load();
+        }
+    }
+
+    protected override async Task OnInitializedAsync() => await Load();
+
+    private async Task Shift(int months)
+    {
+        _month = _month.AddMonths(months);
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        var from = _month;
+        var to = _month.AddMonths(1).AddDays(-1);
+
+        // Monday-first grid: DayOfWeek has Sunday = 0, so map Monday..Sunday to 0..6.
+        _leadingBlanks = ((int)from.DayOfWeek + 6) % 7;
+
+        try
+        {
+            _days = await Client.CalendarAsync(from, to);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not load the leave calendar.");
+            _days = new();
+        }
+    }
+
+    private static bool IsToday(CalendarDay day) => day.Date == DateOnly.FromDateTime(DateTime.Today);
+
+    private static string CellClass(CalendarDay day) => day.State switch
+    {
+        DayState.Leave => "st-leave",
+        DayState.PartialLeave => "st-partial",
+        DayState.Holiday => "st-holiday",
+        DayState.WeeklyOff => "st-off",
+        DayState.Absent => "st-absent",
+        _ => ""
+    };
+
+    private static string Tip(CalendarDay day) => day.State switch
+    {
+        DayState.Leave => $"On leave — {day.Label}",
+        DayState.PartialLeave => $"Half day — {day.Label}",
+        DayState.Holiday => day.Label ?? "Holiday",
+        DayState.WeeklyOff => "Weekly off",
+        DayState.Absent => "Absent",
+        DayState.Present => "Present",
+        _ => day.Date.ToLongWeekdayDate()
+    };
+}

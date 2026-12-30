@@ -1,0 +1,50 @@
+@implements IDisposable
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+@* Starts every new page at the top of the page area. Renders nothing.
+
+   The page area (.main-body) is the app shell's scroller and outlives every page, so without this
+   a page opened from halfway down another one opened halfway down too.
+
+   Only a change of PATH counts as a new page. Pages that rewrite their own query string — a filter,
+   a tab — or jump to an #anchor stay where they are, since snapping to the top under someone's
+   hands would be worse than the problem this solves. *@
+
+@code {
+    private string currentPath = string.Empty;
+
+    protected override void OnInitialized()
+    {
+        currentPath = PathOf(Navigation.Uri);
+        Navigation.LocationChanged += OnLocationChanged;
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        var path = PathOf(e.Location);
+        if (string.Equals(path, currentPath, StringComparison.OrdinalIgnoreCase)) return;
+        currentPath = path;
+
+        // Whether this lands just before or just after the router renders the new page makes no
+        // difference: either way the area is at the top when the new page is drawn into it.
+        _ = ScrollAsync();
+    }
+
+    private async Task ScrollAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("appShell.scrollPageToTop");
+        }
+        catch (JSException)
+        {
+            // A stale cached index.html without the helper. Scroll position is not worth an error.
+        }
+    }
+
+    private static string PathOf(string uri) =>
+        Uri.TryCreate(uri, UriKind.Absolute, out var parsed) ? parsed.AbsolutePath.TrimEnd('/') : uri;
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+}

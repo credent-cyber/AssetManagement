@@ -1,0 +1,33 @@
+@using AssetManagement.Dto.Models
+@inherits RowDialogBase<Allocation>
+
+@* Emails the allocation form to the employee (was AllocationShareButtons). Sends as it opens, as
+   the button did, and reports the server's answer. *@
+<Dailog Title="Share form with Employee" Show="@show" OnCloseDialog="CloseAsync">
+    @if (show)
+    {
+        @if (sent)
+        {
+            <div style="text-align:center;">@message</div>
+        }
+        else
+        {
+            <div style="text-align:center">
+                <div class="lds-ellipsis"><div></div><div></div><div></div><div></div></div>
+            </div>
+        }
+    }
+</Dailog>
+
+@code {
+    private bool sent;
+    private string message = string.Empty;
+
+    protected override async Task OpenAsync()
+    {
+        var response = await client.ShareAllocationDetailsToEmployeeViaEmail(Item.Id);
+        message = response.Message;
+        sent = true;
+        await ChangedAsync();
+    }
+}

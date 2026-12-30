@@ -1,0 +1,377 @@
+@page "/exit/clearances"
+@using AssetManagement.Client.Modules.Exit
+@using AssetManagement.Client.Modules.Security
+@using AssetManagement.Dto.Modules.Exit
+@using AssetManagement.Dto.RBAC
+@inject ExitClient Exit
+@inject RoleGrantClient Grants
+@attribute [Authorize]
+
+<PageTitle>Clearance Desk Queue</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="pg-head">
+    <div class="pg-head-l">
+        <span class="pg-head-ic"><i class="bi bi-check2-square"></i></span>
+        <div class="pg-head-t">
+            <h3>Department Clearance Queue</h3>
+            <span class="pg-head-sub">Review and sign off on tasks assigned to your desk across all departing employees.</span>
+        </div>
+    </div>
+    <div class="pg-head-actions">
+        <button class="btn btn-sm btn-outline-secondary" @onclick="RefreshAsync" title="Refresh">
+            <i class="bi bi-arrow-clockwise me-1"></i> Refresh
+        </button>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(deskError))
+{
+    <div class="alert alert-danger py-2 small">@deskError</div>
+}
+
+@if (permissionsLoaded && allowedTeams.Count == 0)
+{
+    <div class="alert alert-warning">
+        <i class="bi bi-shield-lock me-2"></i> You do not have permission to act on any departmental clearance desk queues.
+    </div>
+}
+else
+{
+<div class="desk-tabs mb-3">
+    @if (allowedTeams.Contains(ClearanceTeam.IT))
+    {
+        <button class="desk-tab @(activeTeam == ClearanceTeam.IT ? "active" : "")" @onclick="() => SelectTeam(ClearanceTeam.IT)">
+            <i class="bi bi-laptop me-2"></i> IT &amp; Assets Desk
+        </button>
+    }
+    @if (allowedTeams.Contains(ClearanceTeam.Finance))
+    {
+        <button class="desk-tab @(activeTeam == ClearanceTeam.Finance ? "active" : "")" @onclick="() => SelectTeam(ClearanceTeam.Finance)">
+            <i class="bi bi-cash-coin me-2"></i> Finance &amp; Accounts Desk
+        </button>
+    }
+    @if (allowedTeams.Contains(ClearanceTeam.HR))
+    {
+        <button class="desk-tab @(activeTeam == ClearanceTeam.HR ? "active" : "")" @onclick="() => SelectTeam(ClearanceTeam.HR)">
+            <i class="bi bi-people me-2"></i> HR &amp; Admin Desk
+        </button>
+    }
+    @if (allowedTeams.Contains(ClearanceTeam.Manager))
+    {
+        <button class="desk-tab @(activeTeam == ClearanceTeam.Manager ? "active" : "")" @onclick="() => SelectTeam(ClearanceTeam.Manager)">
+            <i class="bi bi-person-badge me-2"></i> Manager Handover
+        </button>
+    }
+</div>
+
+<div class="desk-card">
+    <div class="desk-toolbar">
+        <div class="btn-group btn-group-sm">
+            <button type="button" class="btn @(selectedStatus == null ? "btn-primary" : "btn-outline-secondary")" @onclick="() => FilterStatus(null)">All</button>
+            <button type="button" class="btn @(selectedStatus == ClearanceItemStatus.Pending ? "btn-primary" : "btn-outline-secondary")" @onclick="() => FilterStatus(ClearanceItemStatus.Pending)">Pending</button>
+            <button type="button" class="btn @(selectedStatus == ClearanceItemStatus.Blocked ? "btn-primary" : "btn-outline-secondary")" @onclick="() => FilterStatus(ClearanceItemStatus.Blocked)">Blocked</button>
+            <button type="button" class="btn @(selectedStatus == ClearanceItemStatus.Cleared ? "btn-primary" : "btn-outline-secondary")" @onclick="() => FilterStatus(ClearanceItemStatus.Cleared)">Cleared</button>
+        </div>
+        <span class="text-muted small">Showing @items.Count task(s)</span>
+    </div>
+
+    @if (loading)
+    {
+        <div class="loader-container" style="min-height: 200px;"><div class="loader-progress"></div></div>
+    }
+    else if (items.Count == 0)
+    {
+        <div class="text-center py-5">
+            <i class="bi bi-clipboard-check text-muted" style="font-size: 2.5rem;"></i>
+            <h6 class="mt-2 text-dark fw-bold">Queue is clear</h6>
+            <p class="text-muted small">No clearance tasks in this queue matching the current filter.</p>
+        </div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table desk-table align-middle">
+                <thead>
+                    <tr>
+                        <th>Clearance Task</th>
+                        <th>Type / Asset</th>
+                        <th>Due Date</th>
+                        <th>Status</th>
+                        <th>Remarks</th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in items)
+                    {
+                        <tr>
+                            <td>
+                                <div class="task-title fw-bold text-dark">@item.Title</div>
+                                @if (!string.IsNullOrWhiteSpace(item.Description))
+                                {
+                                    <div class="task-desc text-muted small">@item.Description</div>
+                                }
+                            </td>
+                            <td>
+                                @if (item.Source == ClearanceItemSource.Asset)
+                                {
+                                    <span class="badge bg-info-subtle text-info-emphasis border small">
+                                        <i class="bi bi-laptop me-1"></i> Asset #@item.AllocationId
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-light text-secondary border small">Checklist Item</span>
+                                }
+                            </td>
+                            <td>
+                                <span class="small @(item.DueDate.HasValue && item.DueDate.Value < DateTime.Today ? "text-danger fw-bold" : "text-dark")">
+                                    @(item.DueDate?.ToString("dd MMM yyyy") ?? "–")
+                                </span>
+                            </td>
+                            <td>
+                                <span class="badge item-status-@item.Status.ToString().ToLowerInvariant()">
+                                    @item.Status
+                                </span>
+                            </td>
+                            <td>
+                                @if (!string.IsNullOrWhiteSpace(item.Remark))
+                                {
+                                    <span class="small text-muted">@item.Remark</span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted extra-small">–</span>
+                                }
+                            </td>
+                            <td class="text-end">
+                                <a href="exit/cases/@item.ExitCaseId" class="btn btn-sm btn-outline-secondary me-1" title="View Full Case">
+                                    <i class="bi bi-eye"></i> Case
+                                </a>
+                                @if (item.Status != ClearanceItemStatus.Cleared)
+                                {
+                                    <button class="btn btn-sm btn-success" @onclick="() => OpenSignOff(item, ClearanceItemStatus.Cleared)">
+                                        Sign Off
+                                    </button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+}
+
+@if (showSignOff && activeItem != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header border-bottom">
+                    <h5 class="modal-title fw-bold">Sign-off: @activeItem.Title</h5>
+                    <button type="button" class="btn-close" @onclick="() => showSignOff = false"></button>
+                </div>
+                <div class="modal-body p-4">
+                    @if (!string.IsNullOrWhiteSpace(modalError))
+                    {
+                        <div class="alert alert-danger py-2 small">@modalError</div>
+                    }
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Status</label>
+                        <select class="form-select" @bind="itemRequest.Status">
+                            <option value="@ClearanceItemStatus.Cleared">Cleared (Approve)</option>
+                            <option value="@ClearanceItemStatus.Blocked">Blocked (Hold)</option>
+                            <option value="@ClearanceItemStatus.NotApplicable">Not Applicable</option>
+                        </select>
+                    </div>
+
+                    @if (activeItem.Source == ClearanceItemSource.Asset && itemRequest.Status == ClearanceItemStatus.Cleared)
+                    {
+                        <div class="p-3 bg-light rounded-3 mb-3 border">
+                            <label class="form-label fw-semibold small">Asset Condition</label>
+                            <select class="form-select form-select-sm mb-2" @bind="itemRequest.Condition">
+                                <option value="@AssetCondition.Good">Good / Functional</option>
+                                <option value="@AssetCondition.Damaged">Damaged</option>
+                                <option value="@AssetCondition.Missing">Missing</option>
+                            </select>
+                            @if (itemRequest.Condition == AssetCondition.Damaged || itemRequest.Condition == AssetCondition.Missing)
+                            {
+                                <label class="form-label fw-semibold small text-danger">Recovery Deduction Amount (₹)</label>
+                                <input type="number" step="0.01" class="form-control form-control-sm" @bind="itemRequest.RecoveryAmount" />
+                            }
+                        </div>
+                    }
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Remarks</label>
+                        <textarea class="form-control" rows="3" placeholder="Sign-off notes..." @bind="itemRequest.Remark"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer border-top bg-light">
+                    <button type="button" class="btn btn-secondary btn-sm" @onclick="() => showSignOff = false">Cancel</button>
+                    <button type="button" class="btn btn-primary btn-sm" @onclick="SubmitSignOff" disabled="@submitting">
+                        @(submitting ? "Saving..." : "Confirm Sign-off")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .desk-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+    .desk-tab { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 18px; font-weight: 600; font-size: 0.875rem; color: #475569; cursor: pointer; transition: all 0.15s ease; }
+    .desk-tab:hover { background: #f8fafc; color: #1e293b; }
+    .desk-tab.active { background: #0284c7; border-color: #0284c7; color: #fff; box-shadow: 0 1px 3px rgba(2,132,199,0.3); }
+
+    .desk-card { background: #fff; border: 1px solid #eef1f6; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.06); overflow: hidden; }
+    .desk-toolbar { padding: 12px 18px; background: #fafbfc; border-bottom: 1px solid #f1f5f9; display: flex; justify-content: space-between; align-items: center; }
+
+    .desk-table thead th { background: #f8fafc; font-size: 0.75rem; text-transform: uppercase; color: #64748b; font-weight: 700; border-bottom: 1px solid #e2e8f0; padding: 10px 16px; }
+    .desk-table tbody td { padding: 12px 16px; border-bottom: 1px solid #f1f5f9; font-size: 0.875rem; }
+
+    .item-status-pending { background: #fef3c7; color: #92400e; font-size: 0.75rem; }
+    .item-status-cleared { background: #dcfce7; color: #166534; font-size: 0.75rem; }
+    .item-status-blocked { background: #fee2e2; color: #991b1b; font-size: 0.75rem; }
+    .item-status-notapplicable { background: #f1f5f9; color: #64748b; font-size: 0.75rem; }
+    .extra-small { font-size: 0.75rem; }
+</style>
+
+@code {
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Exit & Clearance", Url = "/exit/cases" },
+        new ClientBreadcrumbItem { Text = "Clearance Desk", IsActive = true }
+    };
+    private ClearanceTeam activeTeam = ClearanceTeam.IT;
+    private HashSet<ClearanceTeam> allowedTeams = new();
+    private bool permissionsLoaded;
+    private ClearanceItemStatus? selectedStatus = ClearanceItemStatus.Pending;
+    private List<ExitClearanceItemDto> items = new();
+    private bool loading = true;
+    private bool showSignOff;
+    private bool submitting;
+    private string? modalError;
+    private string? deskError;
+    private ExitClearanceItemDto? activeItem;
+    private ClearItemRequest itemRequest = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var canManage = await Grants.HasAsync(Permissions.Exit.Manage);
+        if (canManage)
+        {
+            allowedTeams.Add(ClearanceTeam.IT);
+            allowedTeams.Add(ClearanceTeam.Finance);
+            allowedTeams.Add(ClearanceTeam.HR);
+            allowedTeams.Add(ClearanceTeam.Manager);
+        }
+        else
+        {
+            if (await Grants.HasAsync(Permissions.Exit.ClearIt)) allowedTeams.Add(ClearanceTeam.IT);
+            if (await Grants.HasAsync(Permissions.Exit.ClearFinance)) allowedTeams.Add(ClearanceTeam.Finance);
+            if (await Grants.HasAsync(Permissions.Exit.ClearHrAdmin)) allowedTeams.Add(ClearanceTeam.HR);
+
+            try
+            {
+                var teamCases = await Exit.GetTeamExitCasesAsync();
+                if (teamCases.Count > 0) allowedTeams.Add(ClearanceTeam.Manager);
+            }
+            catch { }
+        }
+
+        permissionsLoaded = true;
+
+        var preferredOrder = new[] { ClearanceTeam.IT, ClearanceTeam.Finance, ClearanceTeam.HR, ClearanceTeam.Manager };
+        var first = preferredOrder.FirstOrDefault(t => allowedTeams.Contains(t));
+        if (allowedTeams.Count > 0)
+        {
+            activeTeam = first;
+            await LoadDeskItemsAsync();
+        }
+        else
+        {
+            loading = false;
+        }
+    }
+
+    private async Task SelectTeam(ClearanceTeam team)
+    {
+        if (!allowedTeams.Contains(team)) return;
+        activeTeam = team;
+        await LoadDeskItemsAsync();
+    }
+
+    private async Task FilterStatus(ClearanceItemStatus? status)
+    {
+        selectedStatus = status;
+        await LoadDeskItemsAsync();
+    }
+
+    private async Task RefreshAsync() => await LoadDeskItemsAsync();
+
+    private async Task LoadDeskItemsAsync()
+    {
+        if (allowedTeams.Count == 0)
+        {
+            items = new();
+            loading = false;
+            return;
+        }
+        loading = true;
+        deskError = null;
+        try
+        {
+            items = await Exit.GetDeskItemsAsync(activeTeam, selectedStatus);
+        }
+        catch (Exception ex)
+        {
+            deskError = $"Unable to load desk items: {ex.Message}";
+            items = new();
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private void OpenSignOff(ExitClearanceItemDto item, ClearanceItemStatus targetStatus)
+    {
+        activeItem = item;
+        modalError = null;
+        itemRequest = new ClearItemRequest
+        {
+            Status = targetStatus,
+            Remark = item.Remark,
+            Condition = item.Condition ?? AssetCondition.Good,
+            RecoveryAmount = item.RecoveryAmount,
+            ConcurrencyToken = item.ConcurrencyToken
+        };
+        showSignOff = true;
+    }
+
+    private async Task SubmitSignOff()
+    {
+        if (activeItem == null) return;
+        submitting = true;
+        modalError = null;
+        try
+        {
+            await Exit.ClearItemAsync(activeItem.Id, itemRequest);
+            showSignOff = false;
+            await LoadDeskItemsAsync();
+        }
+        catch (Exception ex)
+        {
+            modalError = ex.Message;
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+}

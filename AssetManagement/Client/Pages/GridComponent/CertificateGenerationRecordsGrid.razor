@@ -1,0 +1,89 @@
+@using AssetManagement.Dto.Models
+@inject HttpClient HttpClient
+@inject ILogger<CertificateGenerationRecordsGrid> Logger
+
+@* Generated certificates, loaded whole through odata/CertificateGenerationRecord (gated on
+   certificate.generate) and paged in the browser, so Export covers every record. EmployeeId narrows
+   it to one employee's certificates on the generation form. *@
+@if (loadFailed)
+{
+    <DataUnavailable />
+}
+else if (records is null)
+{
+    <div class="loader-container mt-4"><div class="loader-progress"></div></div>
+}
+else
+{
+    <NexGrid TItem="CertificateGenerationRecord"
+             Caption="Generated certificates"
+             Items="records"
+             Columns="columns"
+             RowKey="r => r.Id"
+             SearchPlaceholder="Search certificates…"
+             EmptyText="No records available."
+             ExportFileName="CertificateRecords"
+             StorageKey="grid.certificates" />
+}
+
+@code {
+    [Parameter]
+    public int? EmployeeId { get; set; }
+
+    private List<CertificateGenerationRecord>? records;
+    private bool loadFailed;
+    private int? loadedFor = -1;
+    private IReadOnlyList<NexGridColumn<CertificateGenerationRecord>> columns = Array.Empty<NexGridColumn<CertificateGenerationRecord>>();
+
+    protected override void OnInitialized()
+    {
+        columns = new NexGridColumn<CertificateGenerationRecord>[]
+        {
+            new("Employee", r => r.EmployeeName) { MinWidth = 160 },
+            new("Employee Id", r => r.EmployeeCode),
+            new("Company", r => r.CompanyCode),
+            new("Certificate Type", r => r.CertificateType),
+            new("Generated File", r => r.GeneratedFileName)
+            {
+                Kind = NexGridCellKind.Link,
+                LinkIcon = "bi bi-file-earmark-word",
+                Href = r => string.IsNullOrEmpty(r.GeneratedFileName) ? null : $"{NavigationManager.BaseUri}CertificatesZone/{Uri.EscapeDataString(r.GeneratedFileName)}",
+                MinWidth = 200
+            },
+            new("Generated On", r => r.GeneratedOn),
+        };
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // The form re-renders this on every keystroke; only a different employee is a new list.
+        if (EmployeeId == loadedFor) return;
+        await LoadAsync();
+    }
+
+    /// <summary>Reloads the list — the form calls it after generating a certificate.</summary>
+    public void RefreshGrid() => _ = LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loadedFor = EmployeeId;
+        // EmployeeId is a string column on this record, so the number is compared as text — as the
+        // old grid's filter did.
+        var url = EmployeeId is > 0
+            ? $"odata/CertificateGenerationRecord?$filter={Uri.EscapeDataString($"EmployeeId eq {NexGridOData.Literal(EmployeeId.Value.ToString())}")}&$orderby=Id%20desc"
+            : "odata/CertificateGenerationRecord?$orderby=Id%20desc";
+        try
+        {
+            records = await ODataFeed.GetAllAsync<CertificateGenerationRecord>(HttpClient, url);
+            loadFailed = false;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or NotSupportedException)
+        {
+            // Gated on certificate.generate: a caller without it gets 403, which must render as a
+            // refusal rather than escape into blazor-error-ui.
+            Logger.LogWarning(ex, "Certificate records could not be loaded.");
+            loadFailed = true;
+        }
+        StateHasChanged();
+    }
+}

@@ -1,0 +1,64 @@
+@page "/unauthorized"
+@using AssetManagement.Client.Shared
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize]
+
+@* Five pages redirect here when their permission check fails. Until now there was no component at
+   this route, so they landed on the router's NotFound template inside EmptyLayout — no sidebar, no
+   header, and no way back other than the browser's back button. Navigation hides what a user cannot
+   open, so reaching this page should be rare; when it happens it is usually a stale bookmark or a
+   link someone shared. *@
+
+<PageTitle>Access not available</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<style>
+    .nx-wrap { display:flex; justify-content:center; padding:6vh 16px 40px; }
+    .nx-card { width:100%; max-width:520px; text-align:center;
+        background:var(--color-surface); border:1px solid var(--color-border);
+        border-radius:16px; padding:34px 30px; box-shadow:var(--shadow-sm); }
+    .nx-ic { width:62px; height:62px; margin:0 auto 18px; border-radius:18px;
+        display:flex; align-items:center; justify-content:center; font-size:28px;
+        background:var(--color-primary-soft); color:var(--color-primary); }
+    .nx-card h4 { margin:0 0 8px; font-size:19px; font-weight:700; color:var(--color-text); }
+    .nx-card p { margin:0 auto 8px; font-size:13.5px; line-height:1.6; color:var(--color-text-muted); max-width:400px; }
+    .nx-hint { font-size:12.5px; color:var(--color-text-subtle); }
+    .nx-actions { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin-top:22px; }
+</style>
+
+<div class="nx-wrap">
+    <div class="nx-card">
+        <div class="nx-ic"><i class="bi bi-shield-lock"></i></div>
+
+        <h4>This page isn't available to you</h4>
+        <p>
+            Your access doesn't include this page, so there is nothing here to show. Nothing is
+            broken and nothing you did caused it.
+        </p>
+        <p class="nx-hint">
+            If you need it for your work, ask an administrator to grant it to your role — they can
+            do that under Users &amp; Access.
+        </p>
+
+        <div class="nx-actions">
+            @* Base-relative, like every other link in the nav: a root-absolute "/" walks out of the
+               app when it is hosted under a sub-path. *@
+            <a href="" class="btn btn-primary btn-sm"><i class="bi bi-house-door"></i> Back to dashboard</a>
+            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="GoBack">
+                <i class="bi bi-arrow-left"></i> Previous page
+            </button>
+        </div>
+    </div>
+</div>
+
+@code {
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Access", IsActive = true }
+    };
+
+    // history.back() rather than a stored referrer: the user arrived by a redirect, so the page
+    // they actually came from is one step further back than anything this component ever saw.
+    private async Task GoBack() => await JSRuntime.InvokeVoidAsync("history.back");
+}

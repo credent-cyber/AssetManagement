@@ -1,0 +1,468 @@
+@page "/asset-config"
+@page "/asset-config/{Id:int}"
+
+@using AssetManagement.Client.Client
+@using AssetManagement.Client.Pages.AppPages.Assets.Component
+@using AssetManagement.Client.Shared.Popup
+@using AssetManagement.Client.Shared
+@using AssetManagement.Dto.Models
+@using AssetManagement.Dto
+@using System.IO
+@using System.Net.Http
+@using System.Net.Http.Headers
+@using System.Net.Http.Json
+@inject AppClient client
+@inject ILogger<AssetDataConfig> logger
+@inject IJSRuntime JSRuntime
+@inject NavigationManager NavigationManager
+@inject HttpClient HttpClient
+@using AssetManagement.Client.Modules.Security
+@using AssetManagement.Dto.RBAC
+@inject RoleGrantClient Grants
+@attribute [Authorize]
+
+<Breadcrumb Items="breadcrumbItems" />
+
+@if (!canView)
+{
+    <div class="col-sm-12" style="margin-top:40vh">
+        <div class="loader-progress"></div>
+    </div>
+}
+else
+{
+    <div class="mt-4">
+        <div class="card shadow-sm">
+            <div class="card-body">
+                @if (model == null && !TaskCompleted)
+                {
+                    <div class="loader-container mt-4">
+                         <div class="loader-progress"></div>
+                    </div>
+                }
+                else
+                {
+                    <EditForm Model="@model" OnValidSubmit="@OnValidSubmit">
+                        <DataAnnotationsValidator />
+
+                        @* ========== SECTION 1: Classification ========== *@
+                        <div class="form-section">
+                            <div class="form-section-head">
+                                <i class="bi bi-tags"></i> Asset Classification
+                            </div>
+                            <div class="form-section-body">
+                                <div class="row g-2">
+                                    <div class="col-md-3">
+                                        <label class="form-label required-field">Company Code</label>
+                                        <InputSelect id="CompanyCode" @bind-Value="model.CompanyCode" class="form-select" disabled="@(model.Id > 0)">
+                                            <option value="">- Select -</option>
+                                            @foreach (var c in company)
+                                            {
+                                                <option value="@c.CompanyCode">@c.CompanyCode</option>
+                                            }
+                                        </InputSelect>
+                                        <ValidationMessage For="() => model.CompanyCode" />
+                                    </div>
+                                    <div class="col-md-5">
+                                        <label class="form-label required-field">Asset Type</label>
+                                        <div class="input-group">
+                                            <InputSelect id="AssetTypeId" @bind-Value="model.AssetTypeId" class="form-select" @onchange="AssetTypeChange">
+                                                <option>- Select -</option>
+                                                @foreach (var a in assetType)
+                                                {
+                                                    <option value="@a.Id">@a.Name</option>
+                                                }
+                                            </InputSelect>
+                                            <button type="button" class="btn btn-primary" @onclick="() => { AddAsset = true; }">
+                                                <i class="fa fa-plus me-1"></i> Add Type
+                                            </button>
+                                        </div>
+                                        <ValidationMessage For="() => model.AssetTypeId" />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label">SubType</label>
+                                        <InputSelect id="SubAssetType" @bind-Value="model.SubAssetType" class="form-select">
+                                            <option>- Select -</option>
+                                            @foreach (var st in assetTypeFilter?.SubAssets ?? Enumerable.Empty<SubAsset>())
+                                            {
+                                                <option value="@st.Name">@st.Name</option>
+                                            }
+                                        </InputSelect>
+                                        <ValidationMessage For="() => model.SubAssetType" />
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        @* ========== SECTION 2: Asset Details ========== *@
+                        <div class="form-section">
+                            <div class="form-section-head">
+                                <i class="bi bi-laptop"></i> Asset Details
+                            </div>
+                            <div class="form-section-body">
+                                <div class="row g-2">
+                                    <div class="col-md-4">
+                                        <label class="form-label required-field">Make</label>
+                                        <InputText id="Brand" @bind-Value="model.Brand" class="form-control" />
+                                        <ValidationMessage For="() => model.Brand" />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label required-field">Model</label>
+                                        <InputText id="Model" @bind-Value="model.Model" class="form-control" />
+                                        <ValidationMessage For="() => model.Model" />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label required-field">Serial Number</label>
+                                        <InputText id="SerialNumber" @bind-Value="model.SerialNumber" class="form-control" />
+                                        <ValidationMessage For="() => model.SerialNumber" />
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label required-field">MAC Address</label>
+                                        <InputText id="MacAddress" @bind-Value="model.MacAddress" class="form-control" />
+                                        <ValidationMessage For="() => model.MacAddress" />
+                                    </div>
+                                    <div class="col-md-12">
+                                        <label class="form-label required-field">Description</label>
+                                        <InputTextArea id="Description" @bind-Value="model.Description" class="form-control" Rows="3" />
+                                        <ValidationMessage For="() => model.Description" />
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        @* ========== SECTION: Asset Image ========== *@
+                        <div class="form-section">
+                            <div class="form-section-head">
+                                <i class="bi bi-image"></i> Asset Image
+                            </div>
+                            <div class="form-section-body">
+                                <div class="row g-2 align-items-center">
+                                    <div class="col-md-8">
+                                        <label class="form-label">Upload Image <span class="text-muted small">(JPG/PNG, max 2 MB)</span></label>
+                                        <div class="input-group">
+                                            <InputFile id="AssetImage" OnChange="LoadAssetImage" class="form-control" accept="image/png, image/jpeg, image/jpg" />
+                                            @if (!string.IsNullOrEmpty(model.ImagePath))
+                                            {
+                                                <button type="button" class="btn btn-outline-danger" @onclick="RemoveAssetImage" title="Remove image">
+                                                    <i class="bi bi-trash"></i>
+                                                </button>
+                                            }
+                                        </div>
+                                        @if (assetImageUploading)
+                                        {
+                                            <div class="small text-muted mt-1"><span class="spinner-border spinner-border-sm me-1"></span> Uploading…</div>
+                                        }
+                                        @if (!string.IsNullOrEmpty(AssetImageInfo))
+                                        {
+                                            <div class="text-danger small mt-1">@AssetImageInfo</div>
+                                        }
+                                    </div>
+                                    <div class="col-md-4 text-center">
+                                        @if (!string.IsNullOrEmpty(assetImagePreview))
+                                        {
+                                            <img src="@assetImagePreview" alt="Asset image"
+                                                 style="max-height:130px; max-width:100%; border-radius:8px; border:1px solid var(--color-border); object-fit:contain;" />
+                                        }
+                                        else
+                                        {
+                                            <div class="text-muted small py-4"><i class="bi bi-image fs-3 d-block mb-1"></i> No image</div>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        @* ========== SECTION 3: Procurement & Vendor ========== *@
+                        <div class="form-section">
+                            <div class="form-section-head">
+                                <i class="bi bi-shop"></i> Procurement &amp; Vendor
+                            </div>
+                            <div class="form-section-body">
+                                <div class="row g-2">
+                                    <div class="col-md-4">
+                                        <label class="form-label required-field">Acquire Date</label>
+                                        <InputDate id="AcquireDate" @bind-Value="model.AcquireDate" class="form-control" />
+                                        <ValidationMessage For="() => model.AcquireDate" />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label required-field">Vendor Name</label>
+                                        <InputText id="VendorName" @bind-Value="model.VendorName" class="form-control" />
+                                        <ValidationMessage For="() => model.VendorName" />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label">Vendor Contact / Details</label>
+                                        <InputText id="VendorContact" @bind-Value="model.VendorContact" class="form-control" placeholder="Contact person, phone or email" />
+                                        <ValidationMessage For="() => model.VendorContact" />
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        @* ========== SECTION 4: Warranty & Status ========== *@
+                        <div class="form-section">
+                            <div class="form-section-head">
+                                <i class="bi bi-shield-check"></i> Warranty &amp; Status
+                            </div>
+                            <div class="form-section-body">
+                                <div class="row g-2">
+                                    <div class="col-md-3">
+                                        <label class="form-label">Warranty / Guarantee</label>
+                                        <InputSelect id="HasWarranty" @bind-Value="model.HasWarranty" class="form-select">
+                                            <option value="false">None</option>
+                                            <option value="true">Has Warranty / Guarantee</option>
+                                        </InputSelect>
+                                    </div>
+                                    @if (model.HasWarranty)
+                                    {
+                                        <div class="col-md-3">
+                                            <label class="form-label">Warranty Start Date</label>
+                                            <InputDate id="WarrantyStartDate" @bind-Value="model.WarrantyStartDate" class="form-control" />
+                                            <ValidationMessage For="() => model.WarrantyStartDate" />
+                                        </div>
+                                        <div class="col-md-3">
+                                            <label class="form-label">Warranty End Date</label>
+                                            <InputDate id="WarrantyEndDate" @bind-Value="model.WarrantyEndDate" class="form-control" />
+                                            <ValidationMessage For="() => model.WarrantyEndDate" />
+                                        </div>
+                                    }
+                                    <div class="col-md-3">
+                                        <label class="form-label required-field">Allocation Status</label>
+                                        <InputSelect id="Status" @bind-Value="model.Status" class="form-select" disabled>
+                                            @foreach (var t in Enum.GetValues<AllocationStatus>())
+                                            {
+                                                <option value="@t">@t</option>
+                                            }
+                                        </InputSelect>
+                                        <ValidationMessage For="() => model.Status" />
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        @* ========== Actions ========== *@
+                        <div class="row justify-content-center mt-4">
+                            <div class="col-auto">
+                                <button type="submit" class="btn btn-success px-5">
+                                    <i class="fa fa-check me-2"></i> Submit
+                                </button>
+                            </div>
+                            <div class="col-auto">
+                                <button type="button" class="btn btn-danger px-5" @onclick="OnClose">
+                                    <i class="fa fa-times me-2"></i> Close
+                                </button>
+                            </div>
+                        </div>
+                    </EditForm>
+
+                    <Dailog Title="@Message" Show="@show" OnCloseDialog="ResetForm">
+                        @if (show)
+                        {
+                            @if (TaskCompleted)
+                            {
+                                <div class="text-center">@MessageBody</div>
+                            }
+                            else
+                            {
+                                <div class="text-center">
+                                    <div class="lds-ellipsis"><div></div><div></div><div></div><div></div></div>
+                                </div>
+                            }
+                        }
+                    </Dailog>
+
+                    <PageDialog Title="Add Asset Type" Show="AddAsset" OnCloseDialog="ClosePopUp">
+                        <AddAssetType />
+                    </PageDialog>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+    // Instance, not static: in WebAssembly a static outlives the page and the signed-in user, so
+    // the next account in the same browser session would render from whatever the last one was
+    // allowed before its own check could answer.
+    private bool canView = false;
+    bool AddAsset = false;
+    bool show = false;
+    bool TaskCompleted = false;
+    string Message = string.Empty;
+    string MessageBody = "Thank you!";
+
+    private Asset model;
+    private List<ClientBreadcrumbItem> breadcrumbItems = new();
+    private List<Company> company = new();
+    private List<AssetType> assetType = new();
+    private AssetType assetTypeFilter = new();
+
+    public string Title => model?.Id > 0 ? "Modify Asset Data" : "Add Asset Data";
+
+    protected override async Task OnInitializedAsync()
+    {
+        breadcrumbItems = new()
+        {
+            new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+            new ClientBreadcrumbItem { Text = Title, IsActive = true }
+        };
+        // asset.manage is what UpsertAsset requires, and what the sidebar offers this page on.
+        canView = await Grants.CanOpenAsync(Permissions.Assets.Manage);
+        if (!canView)
+        {
+            NavigationManager.NavigateTo("/unauthorized");
+            return;
+        }
+
+        company = (await client.GetAllCompany()).ToList();
+        assetType = (await client.GetAllAssetType()).ToList();
+
+        if (Id > 0)
+        {
+            model = await client.GetAssetById(Id);
+            if (model.AssetTypeId.HasValue)
+            {
+                assetTypeFilter = assetType.FirstOrDefault(a => a.Id == model.AssetTypeId) ?? new AssetType();
+            }
+        }
+        else
+        {
+            model = new Asset();
+        }
+
+        if (!string.IsNullOrEmpty(model.ImagePath))
+            assetImagePreview = $"{NavigationManager.BaseUri}AssetsZone/{model.ImagePath}";
+    }
+
+    protected async Task OnValidSubmit()
+    {
+        // Warranty dates are only meaningful when the asset has a warranty.
+        if (!model.HasWarranty)
+        {
+            model.WarrantyStartDate = null;
+            model.WarrantyEndDate = null;
+        }
+        else if (model.WarrantyStartDate.HasValue && model.WarrantyEndDate.HasValue
+                 && model.WarrantyEndDate < model.WarrantyStartDate)
+        {
+            Message = "Error!";
+            MessageBody = "Warranty End Date cannot be earlier than Warranty Start Date.";
+            TaskCompleted = true;
+            show = true;
+            return;
+        }
+
+        Message = "Please wait";
+        show = true;
+        TaskCompleted = false;
+
+          int Id = model.Id;
+          var selectedType = assetType.FirstOrDefault(a => a.Id == model.AssetTypeId);
+          if (selectedType != null)
+              model.AssetType = selectedType.Name ?? "NA";
+
+         //model.CompanyId = company.Where(o => o.CompanyCode == model.CompanyCode).Select(o => o.Id).First();
+
+
+        var response = await client.UpsertAssetAsync(model);
+        if (response.IsSuccess)
+        {
+            Message = model.Id > 0 ? "Successfully Updated" : "Successfully Added";
+            TaskCompleted = true;
+            model = response.Result;
+        }
+        else
+        {
+            Message = "Error!";
+            MessageBody = response.Message;
+            TaskCompleted = true;
+        }
+    }
+
+    private void OnClose() => NavigationManager.NavigateTo("/assets");
+    private void ResetForm()
+    {
+        show = false;
+        OnClose();
+    }
+
+    private async void ClosePopUp()
+    {
+        AddAsset = false;
+        assetType = (await client.GetAllAssetType()).ToList();
+        StateHasChanged();
+    }
+    private void AssetTypeChange()
+    {
+        model.SubAssetType = null;
+        assetTypeFilter = assetType.FirstOrDefault(a => a.Id == model.AssetTypeId) ?? new AssetType();
+    }
+
+    // ---- Asset image upload ------------------------------------------------
+    private string? assetImagePreview;
+    private string AssetImageInfo = string.Empty;
+    private bool assetImageUploading = false;
+
+    private async Task LoadAssetImage(InputFileChangeEventArgs e)
+    {
+        AssetImageInfo = string.Empty;
+        var file = e.File;
+        if (file == null) return;
+
+        long maxSize = 1024 * 2048; // 2 MB
+        if (file.Size > maxSize)
+        {
+            AssetImageInfo = "Image exceeds the 2 MB limit.";
+            return;
+        }
+
+        assetImageUploading = true;
+        try
+        {
+            using var content = new MultipartFormDataContent();
+
+            // Stable, hyphen-free prefix so re-uploads replace the previous image.
+            var serial = new string((model.SerialNumber ?? "").Where(char.IsLetterOrDigit).ToArray());
+            if (string.IsNullOrWhiteSpace(serial)) serial = "asset";
+            var ext = Path.GetExtension(file.Name);
+            if (string.IsNullOrWhiteSpace(ext)) ext = ".img";
+            var storedName = $"AST - {serial} - img - {DateTime.Now:yyyyMMddHHmmssfff}{ext}";
+
+            var fileContent = new StreamContent(file.OpenReadStream(maxSize));
+            fileContent.Headers.ContentType = new MediaTypeHeaderValue(
+                string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType);
+            content.Add(fileContent, "\"files\"", storedName);
+            content.Add(new StringContent("AssetsZone"), "folder");
+
+            var response = await HttpClient.PostAsync("/Filesave", content);
+            var results = await response.Content.ReadFromJsonAsync<IList<UploadResult>>();
+            var r = results?.FirstOrDefault();
+            if (r is { Uploaded: true })
+            {
+                model.ImagePath = r.StoredFileName ?? storedName;
+                assetImagePreview = $"{NavigationManager.BaseUri}AssetsZone/{model.ImagePath}";
+            }
+            else
+            {
+                AssetImageInfo = "Upload failed. Please try a smaller image.";
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Asset image upload failed");
+            AssetImageInfo = "Upload error. Please try again.";
+        }
+        finally
+        {
+            assetImageUploading = false;
+        }
+    }
+
+    private void RemoveAssetImage()
+    {
+        model.ImagePath = string.Empty;
+        assetImagePreview = null;
+        AssetImageInfo = string.Empty;
+    }
+}

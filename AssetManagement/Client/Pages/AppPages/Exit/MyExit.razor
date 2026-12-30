@@ -1,0 +1,1037 @@
+@page "/exit/my"
+@using AssetManagement.Client.Modules.Exit
+@using AssetManagement.Dto.Models
+@using AssetManagement.Dto.Modules.Exit
+@using Microsoft.AspNetCore.SignalR.Client
+@inject ExitClient Exit
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+@attribute [Authorize]
+
+<PageTitle>My Exit &amp; Clearance</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="my-exit-page">
+    <div class="pg-head">
+        <div class="pg-head-l">
+            <span class="pg-head-ic"><i class="bi bi-person-x"></i></span>
+            <div class="pg-head-t">
+                <h3>My Exit &amp; Clearance</h3>
+                <span class="pg-head-sub">Self-service resignation request, live notice countdown, and department clearance tracking.</span>
+            </div>
+        </div>
+        <div class="pg-head-actions">
+            <button class="btn btn-sm btn-outline-secondary" @onclick="LoadAsync" title="Refresh">
+                <i class="bi bi-arrow-clockwise me-1"></i> Refresh
+            </button>
+        </div>
+    </div>
+
+    @if (loading)
+    {
+        <div class="loader-container" style="min-height: 250px;"><div class="loader-progress"></div></div>
+    }
+    else if (myCase == null || !myCase.HasActiveCase)
+    {
+        var missing = MissingSubmissionItems;
+        <!-- No Active Resignation: Show Submission Card -->
+        <div class="row justify-content-center">
+            <div class="col-lg-8 col-md-10">
+                <div class="my-exit-card">
+                    <div class="card-hero-header">
+                        <div class="hero-icon-circle" aria-hidden="true"><i class="bi bi-file-earmark-text"></i></div>
+                        <div>
+                            <h4 class="exit-card-title mb-1">Submit Resignation Request</h4>
+                            <p class="exit-subtext mb-0 small">Initiate your formal separation process. Your request will be submitted to your reporting manager and HR department.</p>
+                        </div>
+                    </div>
+
+                    <div class="policy-notice-banner" role="note">
+                        <i class="bi bi-info-circle-fill policy-notice-icon me-2" aria-hidden="true"></i>
+                        <div>
+                            <strong>Notice Period Policy:</strong> Standard notice requirement is <strong>@(myCase?.StandardNoticeDays ?? 30) days</strong>.
+                            Please ensure your requested Last Working Day aligns with policy guidelines or has been aligned with your manager.
+                        </div>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(errorMessage))
+                    {
+                        <div class="exit-alert-error d-flex align-items-center mb-3" role="alert">
+                            <i class="bi bi-exclamation-triangle-fill me-2" aria-hidden="true"></i>
+                            <div>@errorMessage</div>
+                        </div>
+                    }
+
+                    <div class="form-body mt-3">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label exit-label" for="exitReasonCategory">Reason Category <span class="exit-required" aria-hidden="true">*</span></label>
+                                <select id="exitReasonCategory" class="form-select exit-input" @bind="submitModel.ReasonCategory">
+                                    <option value="">-- Select primary reason --</option>
+                                    <option value="Career Growth">Career Growth / Better Opportunity</option>
+                                    <option value="Relocation">Relocation / Distance</option>
+                                    <option value="Higher Studies">Higher Studies</option>
+                                    <option value="Personal / Health">Personal / Health Reasons</option>
+                                    <option value="Compensation &amp; Benefits">Compensation &amp; Benefits</option>
+                                    <option value="Work-Life Balance">Work-Life Balance</option>
+                                    <option value="Company Culture">Company Culture</option>
+                                    <option value="Other">Other</option>
+                                </select>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label class="form-label exit-label" for="exitRequestedLwd">Requested Last Working Day <span class="exit-required" aria-hidden="true">*</span></label>
+                                <input id="exitRequestedLwd"
+                                       type="date"
+                                       class="form-control exit-input"
+                                       min="@minDate.ToString("yyyy-MM-dd")"
+                                       value="@submitModel.RequestedLwd.ToString("yyyy-MM-dd")"
+                                       @onchange="OnLwdChanged" />
+                                <div class="exit-hint-row mt-1">
+                                    <span>Policy standard: @(submitModel.RequestedLwd.ToString("dd MMM yyyy"))</span>
+                                    <span class="exit-notice-badge @(calculatedNoticeDays < (myCase?.StandardNoticeDays ?? 30) ? "short" : "standard")">
+                                        @calculatedNoticeDays days notice
+                                    </span>
+                                </div>
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label exit-label" for="exitReasonDetails">Detailed Reason &amp; Handover Notes <span class="exit-required" aria-hidden="true">*</span></label>
+                                <textarea id="exitReasonDetails"
+                                          class="form-control exit-input"
+                                          rows="4"
+                                          placeholder="Please share specific context and any ongoing project handover considerations..."
+                                          @bind="submitModel.Reason"
+                                          @bind:event="oninput"></textarea>
+                                <div class="exit-hint mt-1">Minimum 10 characters explaining your rationale and handover notes.</div>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label class="form-label exit-label" for="exitPersonalEmail">Personal Email <span class="exit-optional">(for F&amp;F &amp; letters)</span></label>
+                                <input id="exitPersonalEmail" type="email" class="form-control exit-input" placeholder="personal.email@example.com" @bind="submitModel.PersonalEmail" />
+                            </div>
+
+                            <div class="col-md-6">
+                                <label class="form-label exit-label" for="exitPersonalPhone">Personal Phone <span class="exit-optional">(post-exit contact)</span></label>
+                                <input id="exitPersonalPhone" type="tel" class="form-control exit-input" placeholder="+91 98765 43210" @bind="submitModel.PersonalPhone" />
+                            </div>
+
+                            <div class="col-12 mt-3">
+                                <div class="exit-ack-box">
+                                    <div class="form-check mb-0">
+                                        <input class="form-check-input exit-checkbox" type="checkbox" id="ackPolicy" @bind="acknowledged" />
+                                        <label class="form-check-label exit-ack-label" for="ackPolicy">
+                                            I confirm that this resignation request is submitted in good faith and I agree to complete all required asset returns and handover formalities prior to my last working day.
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="exit-submit-bar mt-4 pt-3">
+                            @if (missing.Count > 0)
+                            {
+                                <div class="exit-missing-hint" role="status">
+                                    <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
+                                    <span>Complete before submitting: <strong>@string.Join(", ", missing)</strong>.</span>
+                                </div>
+                            }
+                            <button type="button"
+                                    class="btn btn-primary px-4 exit-submit-btn"
+                                    disabled="@(!IsReadyToSubmit || submitting)"
+                                    @onclick="OpenConfirmSubmitModal">
+                                @if (submitting)
+                                {
+                                    <span class="spinner-border spinner-border-sm me-1"></span>
+                                    <span>Submitting...</span>
+                                }
+                                else
+                                {
+                                    <i class="bi bi-send me-1"></i>
+                                    <span>Submit Resignation</span>
+                                }
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+    else
+    {
+        <!-- Active Resignation: Dashboard & Clearance Tracking -->
+        var c = myCase.CaseDetail;
+        <div class="row g-4">
+            <!-- Hero Overview Banner -->
+            <div class="col-12">
+                <div class="exit-hero-card">
+                    <div class="exit-hero-left">
+                        <div class="hero-status-pill status-@c?.Status.ToString().ToLowerInvariant()">
+                            @FormatStatus(c?.Status ?? ExitStatus.Submitted)
+                        </div>
+                        <h3 class="hero-title mb-1">Exit Case #@c?.Id</h3>
+                        <div class="hero-subtitle">
+                            <span>Submitted on @(c?.SubmittedAt.ToString("dd MMM yyyy, hh:mm tt") ?? "-")</span>
+                            <span class="mx-2">•</span>
+                            <span>Manager: <strong>@(c?.ManagerName ?? "Not assigned")</strong></span>
+                        </div>
+
+                        <div class="hero-lwd-box mt-3">
+                            <div class="lwd-cell">
+                                <span class="lwd-lbl">Requested LWD</span>
+                                <span class="lwd-val">@(c?.RequestedLwd?.ToString("dd MMM yyyy") ?? "-")</span>
+                            </div>
+                            <div class="lwd-arrow" aria-hidden="true"><i class="bi bi-arrow-right"></i></div>
+                            <div class="lwd-cell highlight">
+                                <span class="lwd-lbl">Approved LWD</span>
+                                <span class="lwd-val">
+                                    @if (c?.ApprovedLwd.HasValue == true)
+                                    {
+                                        @c.ApprovedLwd.Value.ToString("dd MMM yyyy")
+                                    }
+                                    else
+                                    {
+                                        <em class="lwd-pending">Pending Manager Approval</em>
+                                    }
+                                </span>
+                            </div>
+                            <div class="lwd-countdown ms-auto">
+                                <span class="days-num">@myCase.DaysRemainingToLwd</span>
+                                <span class="days-lbl">Days Remaining</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="exit-hero-right">
+                        <div class="progress-dial-card">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <span class="fw-semibold small exit-strong-text">Overall Clearance</span>
+                                <span class="badge bg-primary">@myCase.ProgressPercentage%</span>
+                            </div>
+                            <div class="progress progress-hero mb-2">
+                                <div class="progress-bar bg-success" style="width: @(myCase.ProgressPercentage)%"></div>
+                            </div>
+                            <div class="progress-meta d-flex justify-content-between small exit-subtext">
+                                <span>@myCase.ClearedItems of @myCase.TotalItems cleared</span>
+                                @if (myCase.BlockedItems > 0)
+                                {
+                                    <span class="exit-danger-text fw-bold"><i class="bi bi-exclamation-circle-fill me-1"></i>@myCase.BlockedItems Blocked</span>
+                                }
+                            </div>
+                        </div>
+
+                        @if (myCase.CanWithdraw)
+                        {
+                            <div class="withdraw-action-box mt-3 text-end">
+                                <button class="btn btn-outline-danger btn-sm" @onclick="OpenWithdrawModal">
+                                    <i class="bi bi-arrow-counterclockwise me-1"></i> Withdraw Resignation
+                                </button>
+                            </div>
+                        }
+                        else if (c?.Status == ExitStatus.InClearance || c?.Status == ExitStatus.Cleared)
+                        {
+                            <div class="exit-subtext small mt-3 text-end">
+                                <i class="bi bi-shield-check exit-success-icon me-1"></i> Resignation Accepted. Clearance in progress.
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            @if (myCase.BlockedItems > 0)
+            {
+                <div class="col-12">
+                    <div class="exit-alert-error d-flex align-items-center mb-0" role="alert">
+                        <i class="bi bi-shield-exclamation me-3 fs-4"></i>
+                        <div>
+                            <strong>Action Required:</strong> One or more clearance items have been flagged as <strong>Blocked</strong>.
+                            Please review the remarks below and coordinate with the respective department desk to resolve pending dues or asset inspections.
+                        </div>
+                    </div>
+                </div>
+            }
+
+            <!-- Department Desks Tabs/Breakdown -->
+            <div class="col-lg-8">
+                <div class="desk-tabs-card">
+                    <div class="desk-tabs-header">
+                        <h5 class="exit-card-title mb-0"><i class="bi bi-check2-all me-2 exit-accent-icon"></i>Department Clearance Desks</h5>
+                        <span class="exit-subtext small">Live sign-off status across all functional departments</span>
+                    </div>
+
+                    <div class="desk-items-container">
+                        @foreach (var deskGroup in ClearanceTeams)
+                        {
+                            var teamItems = myCase.ItemsByTeam.ContainsKey(deskGroup) ? myCase.ItemsByTeam[deskGroup] : new List<ExitClearanceItemDto>();
+                            var teamDone = teamItems.Count(i => i.Status == ClearanceItemStatus.Cleared || i.Status == ClearanceItemStatus.NotApplicable);
+                            var teamTotal = teamItems.Count;
+                            var teamBlocked = teamItems.Count(i => i.Status == ClearanceItemStatus.Blocked);
+
+                            <div class="desk-team-card mb-3 @(teamBlocked > 0 ? "desk-blocked" : teamDone == teamTotal && teamTotal > 0 ? "desk-done" : "")">
+                                <div class="desk-team-head">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="desk-team-icon"><i class="bi @GetTeamIcon(deskGroup)"></i></span>
+                                        <div>
+                                            <h6 class="exit-card-title mb-0">@deskGroup Desk</h6>
+                                            <span class="exit-subtext small">@teamDone / @teamTotal items completed</span>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        @if (teamBlocked > 0)
+                                        {
+                                            <span class="badge exit-badge-blocked">@teamBlocked Blocked</span>
+                                        }
+                                        else if (teamDone == teamTotal && teamTotal > 0)
+                                        {
+                                            <span class="badge exit-badge-cleared"><i class="bi bi-check-lg me-1"></i>Cleared</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge exit-badge-neutral">In Progress</span>
+                                        }
+                                    </div>
+                                </div>
+
+                                @if (!teamItems.Any())
+                                {
+                                    <div class="p-3 exit-subtext small fst-italic">No clearance items required for this desk.</div>
+                                }
+                                else
+                                {
+                                    <ul class="list-group list-group-flush">
+                                        @foreach (var item in teamItems)
+                                        {
+                                            <li class="list-group-item exit-desk-item d-flex justify-content-between align-items-start py-2 px-3">
+                                                <div class="me-auto">
+                                                    <div class="fw-semibold exit-strong-text">
+                                                        @item.Title
+                                                        @if (item.Mandatory)
+                                                        {
+                                                            <span class="exit-required ms-1" title="Mandatory clearance">*</span>
+                                                        }
+                                                    </div>
+                                                    @if (!string.IsNullOrWhiteSpace(item.Description))
+                                                    {
+                                                        <div class="exit-subtext small">@item.Description</div>
+                                                    }
+                                                    @if (!string.IsNullOrWhiteSpace(item.AssetTag))
+                                                    {
+                                                        <div class="small exit-asset-meta mt-1">
+                                                            <i class="bi bi-laptop me-1"></i>Serial: <strong>@item.AssetTag</strong>
+                                                            @if (!string.IsNullOrWhiteSpace(item.AssetModel))
+                                                            {
+                                                                <span class="exit-subtext ms-1">(@item.AssetModel)</span>
+                                                            }
+                                                        </div>
+                                                    }
+                                                    @if (item.RecoveryAmount.HasValue && item.RecoveryAmount.Value > 0)
+                                                    {
+                                                        <div class="small exit-danger-text mt-1">
+                                                            <i class="bi bi-currency-rupee me-1"></i>Recovery Amount: <strong>₹@item.RecoveryAmount.Value.ToString("F2")</strong>
+                                                        </div>
+                                                    }
+                                                    @if (!string.IsNullOrWhiteSpace(item.Remark))
+                                                    {
+                                                        <div class="small mt-1 exit-remark-box">
+                                                            <i class="bi bi-chat-left-text me-1"></i>Remark: @item.Remark
+                                                        </div>
+                                                    }
+                                                </div>
+                                                <div class="text-end ms-3 flex-shrink-0">
+                                                    @switch (item.Status)
+                                                    {
+                                                        case ClearanceItemStatus.Cleared:
+                                                            <span class="badge exit-badge-cleared"><i class="bi bi-check-circle me-1"></i>Cleared</span>
+                                                            break;
+                                                        case ClearanceItemStatus.Blocked:
+                                                            <span class="badge exit-badge-blocked"><i class="bi bi-x-octagon me-1"></i>Blocked</span>
+                                                            break;
+                                                        case ClearanceItemStatus.NotApplicable:
+                                                            <span class="badge exit-badge-na">N/A</span>
+                                                            break;
+                                                        default:
+                                                            <span class="badge exit-badge-pending"><i class="bi bi-clock me-1"></i>Pending</span>
+                                                            break;
+                                                    }
+                                                    @if (item.DecidedAt.HasValue)
+                                                    {
+                                                        <div class="exit-subtext mt-1" style="font-size: 0.72rem;">@item.DecidedAt.Value.ToString("dd MMM")</div>
+                                                    }
+                                                </div>
+                                            </li>
+                                        }
+                                    </ul>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <!-- Case History / Timeline -->
+            <div class="col-lg-4">
+                <div class="timeline-card">
+                    <div class="timeline-header">
+                        <h5 class="exit-card-title mb-0"><i class="bi bi-clock-history me-2 exit-accent-icon"></i>Activity Timeline</h5>
+                    </div>
+                    <div class="timeline-body">
+                        @if (c?.Events == null || !c.Events.Any())
+                        {
+                            <div class="exit-subtext small fst-italic p-3">No activity recorded yet.</div>
+                        }
+                        else
+                        {
+                            <div class="timeline-list">
+                                @foreach (var ev in c.Events.OrderByDescending(e => e.Timestamp))
+                                {
+                                    <div class="timeline-item">
+                                        <div class="timeline-dot"></div>
+                                        <div class="timeline-content">
+                                            <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
+                                                <span class="fw-semibold exit-strong-text small">@ev.Summary</span>
+                                                <span class="exit-subtext" style="font-size: 0.72rem;">@ev.Timestamp.ToString("dd MMM, hh:mm tt")</span>
+                                            </div>
+                                            <div class="exit-subtext small">by @ev.ActorName</div>
+                                            @if (!string.IsNullOrWhiteSpace(ev.Note))
+                                            {
+                                                <div class="timeline-note small mt-1">@ev.Note</div>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+<!-- Confirmation Modal for Resignation Submission -->
+@if (showConfirmSubmitModal)
+{
+    <div class="modal fade show d-block my-exit-modal" tabindex="-1" style="background: rgba(0,0,0,0.55);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header border-bottom">
+                    <h5 class="modal-title exit-danger-text"><i class="bi bi-exclamation-diamond me-2"></i>Confirm Resignation Submission</h5>
+                    <button type="button" class="btn-close" @onclick="() => showConfirmSubmitModal = false"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Are you sure you want to formally submit your resignation request with the following details?</p>
+                    <ul class="list-unstyled exit-summary-box p-3 rounded small mb-3">
+                        <li class="mb-1"><strong>Reason:</strong> @submitModel.ReasonCategory</li>
+                        <li class="mb-1"><strong>Requested LWD:</strong> @submitModel.RequestedLwd.ToString("dd MMMM yyyy") (@calculatedNoticeDays days notice)</li>
+                        @if (!string.IsNullOrWhiteSpace(submitModel.PersonalEmail))
+                        {
+                            <li class="mb-1"><strong>Personal Email:</strong> @submitModel.PersonalEmail</li>
+                        }
+                    </ul>
+                    <div class="exit-alert-warn small mb-0">
+                        <i class="bi bi-info-circle me-1"></i> Once submitted, your reporting manager and HR will be notified immediately.
+                    </div>
+                </div>
+                <div class="modal-footer border-top">
+                    <button type="button" class="btn btn-secondary btn-sm" @onclick="() => showConfirmSubmitModal = false">Cancel</button>
+                    <button type="button" class="btn btn-danger btn-sm" disabled="@submitting" @onclick="SubmitResignationAsync">
+                        @if (submitting)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1"></span>
+                            <span>Submitting...</span>
+                        }
+                        else
+                        {
+                            <span>Yes, Submit Request</span>
+                        }
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Withdrawal Modal -->
+@if (showWithdrawModal)
+{
+    <div class="modal fade show d-block my-exit-modal" tabindex="-1" style="background: rgba(0,0,0,0.55);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header border-bottom">
+                    <h5 class="modal-title"><i class="bi bi-arrow-counterclockwise me-2 exit-danger-text"></i>Withdraw Resignation</h5>
+                    <button type="button" class="btn-close" @onclick="() => showWithdrawModal = false"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small exit-subtext">You may withdraw your resignation while it is still awaiting manager acceptance. Please provide a reason for the record.</p>
+
+                    @if (!string.IsNullOrWhiteSpace(withdrawError))
+                    {
+                        <div class="exit-alert-error small mb-2">@withdrawError</div>
+                    }
+
+                    <div class="mb-3">
+                        <label class="form-label small exit-label" for="withdrawReason">Reason for Withdrawal <span class="exit-required">*</span></label>
+                        <textarea id="withdrawReason" class="form-control exit-input" rows="3" placeholder="e.g. Discussed retention with leadership and decided to continue..." @bind="withdrawModel.Reason" @bind:event="oninput"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer border-top">
+                    <button type="button" class="btn btn-secondary btn-sm" @onclick="() => showWithdrawModal = false">Cancel</button>
+                    <button type="button" class="btn btn-danger btn-sm" disabled="@(string.IsNullOrWhiteSpace(withdrawModel.Reason) || submitting)" @onclick="WithdrawResignationAsync">
+                        @if (submitting)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1"></span>
+                            <span>Withdrawing...</span>
+                        }
+                        else
+                        {
+                            <span>Confirm Withdrawal</span>
+                        }
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    /* Theme-aware tokens for My Exit (Light + Dark WCAG AA contrast) */
+    .my-exit-page,
+    .my-exit-modal {
+        --exit-surface: var(--color-surface, #ffffff);
+        --exit-surface-alt: var(--color-surface-alt, #f1f5f9);
+        --exit-text: var(--color-text, #0f172a);
+        --exit-muted: #475569;
+        --exit-placeholder: #64748b;
+        --exit-border: #cbd5e1;
+        --exit-input-border: #64748b;
+        --exit-accent: #4338ca;
+        --exit-accent-bg: #eef2ff;
+        --exit-accent-border: #4f46e5;
+        --exit-danger: #b91c1c;
+        --exit-danger-bg: #fef2f2;
+        --exit-danger-border: #ef4444;
+        --exit-success: #166534;
+        --exit-success-bg: #dcfce7;
+        --exit-success-border: #16a34a;
+        --exit-banner-bg: #ecfdf5;
+        --exit-banner-border: #15803d;
+        --exit-banner-text: #14532d;
+        --exit-warn-bg: #fef3c7;
+        --exit-warn-text: #92400e;
+        --exit-warn-border: #d97706;
+        --exit-info-bg: #e0f2fe;
+        --exit-info-text: #075985;
+        --exit-info-border: #0284c7;
+        --exit-neutral-bg: #e2e8f0;
+        --exit-neutral-text: #334155;
+        --exit-neutral-border: #64748b;
+        --exit-focus-ring: 0 0 0 3px rgba(79, 70, 229, 0.32);
+    }
+
+    body.dark-mode .my-exit-page,
+    body.dark-mode .my-exit-modal {
+        --exit-surface: var(--color-surface, #111827);
+        --exit-surface-alt: var(--color-surface-alt, #1f2937);
+        --exit-text: var(--color-text, #e5e7eb);
+        --exit-muted: #cbd5e1;
+        --exit-placeholder: #94a3b8;
+        --exit-border: #334155;
+        --exit-input-border: #64748b;
+        --exit-accent: #a5b4fc;
+        --exit-accent-bg: #1e1b4b;
+        --exit-accent-border: #6366f1;
+        --exit-danger: #fca5a5;
+        --exit-danger-bg: #450a0a;
+        --exit-danger-border: #f87171;
+        --exit-success: #86efac;
+        --exit-success-bg: #052e16;
+        --exit-success-border: #22c55e;
+        --exit-banner-bg: #064e3b;
+        --exit-banner-border: #34d399;
+        --exit-banner-text: #ecfdf5;
+        --exit-warn-bg: #451a03;
+        --exit-warn-text: #fde68a;
+        --exit-warn-border: #f59e0b;
+        --exit-info-bg: #0c4a6e;
+        --exit-info-text: #e0f2fe;
+        --exit-info-border: #38bdf8;
+        --exit-neutral-bg: #334155;
+        --exit-neutral-text: #e2e8f0;
+        --exit-neutral-border: #64748b;
+        --exit-focus-ring: 0 0 0 3px rgba(129, 140, 248, 0.42);
+    }
+
+    .my-exit-page { color: var(--exit-text); }
+    .exit-card-title, .exit-strong-text, .hero-title { color: var(--exit-text); }
+    .exit-subtext, .exit-hint, .exit-optional { color: var(--exit-muted); }
+    .exit-hint { font-size: 0.8125rem; }
+    .exit-optional { font-weight: 400; font-size: 0.8125rem; }
+    .exit-required { color: var(--exit-danger); font-weight: 700; }
+    .exit-danger-text { color: var(--exit-danger) !important; }
+    .exit-accent-icon { color: var(--exit-accent); }
+    .exit-success-icon { color: var(--exit-success); }
+    .exit-asset-meta { color: var(--exit-accent); }
+    .lwd-pending { color: var(--exit-warn-text); font-weight: 600; font-style: italic; }
+
+    /* Cards */
+    .my-exit-card {
+        background: var(--exit-surface);
+        color: var(--exit-text);
+        border-radius: 14px;
+        padding: 28px;
+        border: 1px solid var(--exit-border);
+        box-shadow: var(--shadow-sm);
+    }
+    .card-hero-header { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 20px; }
+    .hero-icon-circle {
+        width: 52px; height: 52px; border-radius: 12px;
+        background: var(--exit-accent-bg);
+        color: var(--exit-accent);
+        border: 1px solid var(--exit-accent-border);
+        display: flex; align-items: center; justify-content: center; font-size: 1.5rem; flex-shrink: 0;
+    }
+
+    /* Notice policy banner */
+    .policy-notice-banner {
+        background: var(--exit-banner-bg);
+        color: var(--exit-banner-text);
+        border: 1px solid var(--exit-banner-border);
+        border-left: 4px solid var(--exit-banner-border);
+        padding: 12px 16px;
+        border-radius: 8px;
+        font-size: 0.875rem;
+        line-height: 1.5;
+        margin-bottom: 16px;
+        display: flex;
+        align-items: flex-start;
+    }
+    .policy-notice-icon { color: var(--exit-banner-border); font-size: 1.05rem; margin-top: 2px; flex-shrink: 0; }
+
+    /* Form controls */
+    .my-exit-page .exit-label,
+    .my-exit-modal .exit-label {
+        color: var(--exit-text);
+        font-weight: 600;
+        font-size: 0.875rem;
+        margin-bottom: 6px;
+    }
+    .my-exit-page .exit-input,
+    .my-exit-modal .exit-input {
+        background-color: var(--exit-surface);
+        color: var(--exit-text);
+        border: 1.5px solid var(--exit-input-border);
+        border-radius: 8px;
+    }
+    .my-exit-page .exit-input::placeholder,
+    .my-exit-modal .exit-input::placeholder {
+        color: var(--exit-placeholder);
+        opacity: 1;
+    }
+    .my-exit-page .exit-input:focus,
+    .my-exit-modal .exit-input:focus {
+        background-color: var(--exit-surface);
+        color: var(--exit-text);
+        border-color: var(--exit-accent-border);
+        box-shadow: var(--exit-focus-ring);
+        outline: none;
+    }
+
+    .exit-hint-row {
+        display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;
+        font-size: 0.8125rem; color: var(--exit-muted);
+    }
+    .exit-notice-badge {
+        display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 700;
+        border: 1px solid transparent;
+    }
+    .exit-notice-badge.standard {
+        background: var(--exit-info-bg); color: var(--exit-info-text); border-color: var(--exit-info-border);
+    }
+    .exit-notice-badge.short {
+        background: var(--exit-warn-bg); color: var(--exit-warn-text); border-color: var(--exit-warn-border);
+    }
+
+    /* Confirmation checkbox box */
+    .exit-ack-box {
+        background: var(--exit-surface-alt);
+        border: 1px solid var(--exit-input-border);
+        border-radius: 10px;
+        padding: 12px 14px;
+    }
+    .exit-checkbox {
+        border: 1.5px solid var(--exit-input-border) !important;
+        background-color: var(--exit-surface);
+        width: 1.15em; height: 1.15em; margin-top: 0.2em;
+    }
+    .exit-checkbox:checked {
+        background-color: var(--color-primary);
+        border-color: var(--color-primary) !important;
+    }
+    .exit-checkbox:focus {
+        box-shadow: var(--exit-focus-ring);
+        border-color: var(--exit-accent-border) !important;
+    }
+    .exit-ack-label { color: var(--exit-text); font-size: 0.875rem; line-height: 1.5; cursor: pointer; }
+
+    /* Submit bar, disabled state & hint */
+    .exit-submit-bar {
+        border-top: 1px solid var(--exit-border);
+        display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+    }
+    .exit-missing-hint {
+        color: var(--exit-muted);
+        font-size: 0.825rem;
+        flex: 1 1 240px;
+    }
+    .exit-submit-btn { margin-left: auto; }
+    .exit-submit-btn:focus-visible { box-shadow: var(--exit-focus-ring); }
+    .exit-submit-btn:disabled {
+        background-color: var(--exit-neutral-bg) !important;
+        color: var(--exit-neutral-text) !important;
+        border: 1px solid var(--exit-neutral-border) !important;
+        opacity: 1 !important;
+        cursor: not-allowed;
+    }
+
+    /* Alerts & summary */
+    .exit-alert-error {
+        background: var(--exit-danger-bg); color: var(--exit-danger);
+        border: 1px solid var(--exit-danger-border); border-radius: 8px; padding: 12px 14px;
+    }
+    .exit-alert-warn {
+        background: var(--exit-warn-bg); color: var(--exit-warn-text);
+        border: 1px solid var(--exit-warn-border); border-radius: 8px; padding: 10px 14px;
+    }
+    .exit-summary-box, .exit-remark-box {
+        background: var(--exit-surface-alt); color: var(--exit-text);
+        border: 1px solid var(--exit-border); border-radius: 6px; padding: 6px 10px;
+    }
+
+    /* Active Exit Hero */
+    .exit-hero-card {
+        background: var(--exit-surface); color: var(--exit-text);
+        border-radius: 14px; padding: 24px; border: 1px solid var(--exit-border);
+        box-shadow: var(--shadow-sm); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 24px;
+    }
+    .exit-hero-left { flex: 1 1 320px; min-width: 0; }
+    .exit-hero-right { flex: 0 1 340px; min-width: 250px; max-width: 100%; }
+    .hero-subtitle { color: var(--exit-muted); font-size: 0.9rem; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+
+    /* Status pills */
+    .hero-status-pill {
+        display: inline-block; font-size: 0.75rem; font-weight: 700; padding: 4px 12px;
+        border-radius: 20px; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 8px;
+        border: 1px solid transparent;
+    }
+    .status-submitted { background: var(--exit-warn-bg); color: var(--exit-warn-text); border-color: var(--exit-warn-border); }
+    .status-inclearance { background: var(--exit-info-bg); color: var(--exit-info-text); border-color: var(--exit-info-border); }
+    .status-cleared { background: var(--exit-success-bg); color: var(--exit-success); border-color: var(--exit-success-border); }
+    .status-relieved { background: var(--exit-accent-bg); color: var(--exit-accent); border-color: var(--exit-accent-border); }
+    .status-rejected { background: var(--exit-danger-bg); color: var(--exit-danger); border-color: var(--exit-danger-border); }
+    .status-withdrawn { background: var(--exit-neutral-bg); color: var(--exit-neutral-text); border-color: var(--exit-neutral-border); }
+
+    .hero-lwd-box {
+        display: flex; flex-wrap: wrap; align-items: center; gap: 14px;
+        background: var(--exit-surface-alt); border: 1px solid var(--exit-border); border-radius: 10px; padding: 12px 18px;
+    }
+    .lwd-cell { display: flex; flex-direction: column; min-width: 110px; }
+    .lwd-cell .lwd-lbl { font-size: 0.72rem; color: var(--exit-muted); font-weight: 600; text-transform: uppercase; }
+    .lwd-cell .lwd-val { font-size: 0.95rem; font-weight: 700; color: var(--exit-text); }
+    .lwd-cell.highlight .lwd-val { color: var(--exit-accent); }
+    .lwd-arrow { color: var(--exit-muted); font-size: 1.1rem; }
+    .lwd-countdown { text-align: center; border-left: 2px dashed var(--exit-input-border); padding-left: 18px; }
+    .lwd-countdown .days-num { font-size: 1.6rem; font-weight: 800; color: var(--exit-text); line-height: 1; display: block; }
+    .lwd-countdown .days-lbl { font-size: 0.72rem; color: var(--exit-muted); font-weight: 600; text-transform: uppercase; }
+
+    .progress-dial-card { background: var(--exit-surface-alt); border: 1px solid var(--exit-border); border-radius: 10px; padding: 14px 18px; }
+    .progress-hero { height: 10px; border-radius: 5px; background: var(--exit-border); }
+
+    /* Clearance Desks & Timeline */
+    .desk-tabs-card, .timeline-card {
+        background: var(--exit-surface); color: var(--exit-text);
+        border-radius: 14px; border: 1px solid var(--exit-border); box-shadow: var(--shadow-sm); overflow: hidden;
+    }
+    .desk-tabs-header, .timeline-header {
+        padding: 16px 20px; border-bottom: 1px solid var(--exit-border); background: var(--exit-surface-alt);
+    }
+    .desk-items-container { padding: 20px; }
+
+    .desk-team-card { border: 1px solid var(--exit-border); border-radius: 10px; overflow: hidden; background: var(--exit-surface); }
+    .desk-team-card.desk-blocked { border-color: var(--exit-danger-border); }
+    .desk-team-card.desk-done { border-color: var(--exit-success-border); }
+    .desk-team-head {
+        padding: 12px 16px; background: var(--exit-surface-alt); border-bottom: 1px solid var(--exit-border);
+        display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;
+    }
+    .desk-team-icon {
+        width: 32px; height: 32px; border-radius: 8px;
+        background: var(--exit-accent-bg); color: var(--exit-accent); border: 1px solid var(--exit-accent-border);
+        display: flex; align-items: center; justify-content: center; font-size: 1rem;
+    }
+    .exit-desk-item {
+        background: var(--exit-surface) !important;
+        color: var(--exit-text) !important;
+        border-color: var(--exit-border) !important;
+    }
+
+    .exit-badge-cleared { background: var(--exit-success-bg); color: var(--exit-success); border: 1px solid var(--exit-success-border); }
+    .exit-badge-blocked { background: var(--exit-danger-bg); color: var(--exit-danger); border: 1px solid var(--exit-danger-border); }
+    .exit-badge-pending { background: var(--exit-warn-bg); color: var(--exit-warn-text); border: 1px solid var(--exit-warn-border); }
+    .exit-badge-na, .exit-badge-neutral { background: var(--exit-neutral-bg); color: var(--exit-neutral-text); border: 1px solid var(--exit-neutral-border); }
+
+    .timeline-body { padding: 20px; max-height: 550px; overflow-y: auto; }
+    .timeline-list { position: relative; padding-left: 20px; border-left: 2px solid var(--exit-border); }
+    .timeline-item { position: relative; margin-bottom: 20px; }
+    .timeline-item:last-child { margin-bottom: 0; }
+    .timeline-dot {
+        position: absolute; left: -27px; top: 3px; width: 12px; height: 12px; border-radius: 50%;
+        background: var(--exit-accent-border); border: 2px solid var(--exit-surface); box-shadow: 0 0 0 2px var(--exit-accent-border);
+    }
+    .timeline-content { background: var(--exit-surface-alt); border: 1px solid var(--exit-border); border-radius: 8px; padding: 10px 14px; }
+    .timeline-note { background: var(--exit-surface); border: 1px dashed var(--exit-input-border); border-radius: 6px; padding: 6px 10px; color: var(--exit-text); }
+
+    /* Responsive mobile layout */
+    @@media (max-width: 768px) {
+        .my-exit-card, .exit-hero-card { padding: 16px; }
+        .desk-items-container, .timeline-body { padding: 14px; }
+        .exit-hero-right { flex: 1 1 100%; width: 100%; }
+    }
+    @@media (max-width: 576px) {
+        .card-hero-header { flex-direction: column; gap: 10px; }
+        .lwd-countdown {
+            border-left: none;
+            border-top: 1px dashed var(--exit-input-border);
+            padding-left: 0;
+            padding-top: 10px;
+            width: 100%;
+            margin-left: 0 !important;
+            text-align: left;
+            display: flex;
+            align-items: baseline;
+            gap: 8px;
+        }
+        .lwd-arrow { display: none; }
+        .exit-submit-btn { width: 100%; }
+    }
+</style>
+
+@code {
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Exit & Clearance", Url = "/exit/my" },
+        new ClientBreadcrumbItem { Text = "My Exit", IsActive = true }
+    };
+    private MyExitCaseDto? myCase;
+    private bool loading = true;
+    private bool submitting = false;
+    private string? errorMessage;
+    private string? withdrawError;
+    private bool acknowledged = false;
+    private bool showConfirmSubmitModal = false;
+    private bool showWithdrawModal = false;
+
+    private DateTime minDate = DateTime.Today;
+    private SubmitResignationDto submitModel = new();
+    private WithdrawResignationDto withdrawModel = new();
+    private int calculatedNoticeDays = 30;
+
+    private IReadOnlyList<string> MissingSubmissionItems
+    {
+        get
+        {
+            var missing = new List<string>();
+            if (string.IsNullOrWhiteSpace(submitModel.ReasonCategory))
+                missing.Add("reason category");
+            if (string.IsNullOrWhiteSpace(submitModel.Reason) || submitModel.Reason.Trim().Length < 10)
+                missing.Add("detailed reason & handover notes (min 10 chars)");
+            if (!acknowledged)
+                missing.Add("confirmation checkbox");
+            return missing;
+        }
+    }
+
+    private bool IsReadyToSubmit => MissingSubmissionItems.Count == 0 && submitModel.RequestedLwd.Date >= DateTime.Today;
+
+    private static readonly ClearanceTeam[] ClearanceTeams = new[]
+    {
+        ClearanceTeam.IT,
+        ClearanceTeam.Finance,
+        ClearanceTeam.Manager,
+        ClearanceTeam.HR
+    };
+
+    private HubConnection? hubConnection;
+
+    protected override async Task OnInitializedAsync()
+    {
+        submitModel.RequestedLwd = DateTime.Today.AddDays(30);
+        calculatedNoticeDays = 30;
+        await LoadAsync();
+        await StartSignalRAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        errorMessage = null;
+        try
+        {
+            myCase = await Exit.GetMyExitCaseAsync();
+            if (myCase != null && myCase.HasActiveCase && myCase.CaseDetail != null)
+            {
+                // Active case loaded
+            }
+            else
+            {
+                var standardDays = myCase?.StandardNoticeDays ?? 30;
+                submitModel.RequestedLwd = DateTime.Today.AddDays(standardDays);
+                calculatedNoticeDays = standardDays;
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private void OnLwdChanged(ChangeEventArgs e)
+    {
+        if (DateTime.TryParse(e.Value?.ToString(), out var parsedDate))
+        {
+            submitModel.RequestedLwd = parsedDate;
+            calculatedNoticeDays = Math.Max(0, (parsedDate.Date - DateTime.Today).Days);
+        }
+    }
+
+    private void OpenConfirmSubmitModal()
+    {
+        errorMessage = null;
+        if (string.IsNullOrWhiteSpace(submitModel.ReasonCategory))
+        {
+            errorMessage = "Please select a reason category.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(submitModel.Reason) || submitModel.Reason.Trim().Length < 10)
+        {
+            errorMessage = "Please provide detailed reasons (minimum 10 characters).";
+            return;
+        }
+        if (submitModel.RequestedLwd.Date < DateTime.Today)
+        {
+            errorMessage = "Requested Last Working Day cannot be in the past.";
+            return;
+        }
+        if (!acknowledged)
+        {
+            errorMessage = "Please confirm the acknowledgment statement before submitting.";
+            return;
+        }
+
+        showConfirmSubmitModal = true;
+    }
+
+    private async Task SubmitResignationAsync()
+    {
+        submitting = true;
+        errorMessage = null;
+        try
+        {
+            var res = await Exit.SubmitResignationAsync(submitModel);
+            showConfirmSubmitModal = false;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+            showConfirmSubmitModal = false;
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+
+    private void OpenWithdrawModal()
+    {
+        withdrawError = null;
+        withdrawModel = new WithdrawResignationDto();
+        showWithdrawModal = true;
+    }
+
+    private async Task WithdrawResignationAsync()
+    {
+        if (myCase?.CaseDetail == null) return;
+        submitting = true;
+        withdrawError = null;
+        try
+        {
+            await Exit.WithdrawResignationAsync(myCase.CaseDetail.Id, withdrawModel);
+            showWithdrawModal = false;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            withdrawError = ex.Message;
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+
+    private async Task StartSignalRAsync()
+    {
+        try
+        {
+            hubConnection = new HubConnectionBuilder()
+                .WithUrl(Nav.ToAbsoluteUri("/notificationHub"))
+                .WithAutomaticReconnect()
+                .Build();
+
+            hubConnection.On<int, string>("ExitCaseChanged", async (caseId, action) =>
+            {
+                await InvokeAsync(LoadAsync);
+            });
+
+            hubConnection.On<int>("ExitClearanceChanged", async (caseId) =>
+            {
+                await InvokeAsync(LoadAsync);
+            });
+
+            await hubConnection.StartAsync();
+        }
+        catch
+        {
+            // SignalR non-fatal
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (hubConnection != null)
+        {
+            await hubConnection.DisposeAsync();
+        }
+    }
+
+    private static string GetTeamIcon(ClearanceTeam team) => team switch
+    {
+        ClearanceTeam.IT => "bi-laptop",
+        ClearanceTeam.Finance => "bi-cash-coin",
+        ClearanceTeam.Manager => "bi-person-workspace",
+        ClearanceTeam.HR => "bi-people",
+        _ => "bi-check2-circle"
+    };
+
+    private static string FormatStatus(ExitStatus s) => s switch
+    {
+        ExitStatus.InClearance => "In Clearance",
+        _ => s.ToString()
+    };
+}

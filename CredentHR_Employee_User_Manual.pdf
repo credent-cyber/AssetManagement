@@ -1,0 +1,308 @@
+%PDF-1.4
+%���� ReportLab Generated PDF document (opensource)
+1 0 obj
+<<
+/F1 2 0 R /F2 3 0 R /F3 4 0 R
+>>
+endobjCONTEXT: CredentHR — React Native/Expo Mobile app, branch master.
+TASK: Create a PDF employee user manual. This is a documentation task,
+not a code change — do not modify any app code.
+
+IMPORTANT: Verify every screen name, button label, and step against the
+ACTUAL CURRENT live app (check the real component files — Home.js,
+AttendancecheckinScreen.js, AttendancecheckoutScreen.js, Leave.js,
+ClientVisitCheckInScreen.js, the Support section, and the Attendance
+Correction entry point) rather than assuming — several of these screens
+have been renamed/redesigned recently (e.g. the login button is now
+"Sign in with Email", Leave has a redesigned 2x2 balance grid, Support
+now includes Support Tickets). Do not guess wording; read the actual
+current source.
+
+CREATE a PDF manual (use the pdf skill) covering these four topics, each
+as its own clearly-titled section with numbered steps in plain,
+non-technical language:
+
+1. HOW TO MARK YOUR ATTENDANCE (Check-In / Check-Out)
+   - Normal check-in/check-out from a registered office (mention the
+     selfie + GPS requirement).
+   - What happens if you're outside office range (the "you are X meters/
+     km away" message).
+   - How to use "Request Client Visit Check-In/Check-Out" when visiting
+     a client site, including: selfie, reason, client name, the
+     "Pending Approval" status, and that check-out requires check-in to
+     be approved first.
+
+2. HOW TO APPLY FOR LEAVE
+   - Where to find Leave balances and what each type means.
+   - Step-by-step: Apply Leave tab, selecting type/dates/reason,
+     submitting.
+   - How to check request status (My Requests) and what each status
+     means.
+
+3. HOW TO APPLY FOR WORK FROM HOME (WFH)
+   - Same Apply Leave flow, selecting WFH as the type — clarify this is
+     applied for like a leave type, not a separate check-in mode.
+
+4. HOW TO REQUEST AN ATTENDANCE CORRECTION (wrong/missed check-in or
+   check-out time)
+   - Where to find this under the Support section.
+   - What information is needed (date, correct times, reason).
+   - What happens after submitting (manager approval) and how to check
+     status.
+
+FORMAT:
+- Clear section headers, numbered steps, short sentences.
+- Include a screenshot for at least the main screen of each of the 4
+  flows if screenshots can be captured from the running app; otherwise
+  a clear text description of what the screen looks like is acceptable.
+- Add a short "Quick Reference" table at the end summarizing all 4
+  flows in one glance (Task → Where to find it → Key thing to remember).
+- Keep language simple enough for any employee, not just technical
+  staff.
+
+OUTPUT: a single PDF file. Confirm the exact current button/screen names
+used in the manual match the live app before finalizing.CONTEXT: CredentHR — React Native/Expo Mobile app, branch master.
+TASK: Create a PDF employee user manual. This is a documentation task,
+not a code change — do not modify any app code.
+
+IMPORTANT: Verify every screen name, button label, and step against the
+ACTUAL CURRENT live app (check the real component files — Home.js,
+AttendancecheckinScreen.js, AttendancecheckoutScreen.js, Leave.js,
+ClientVisitCheckInScreen.js, the Support section, and the Attendance
+Correction entry point) rather than assuming — several of these screens
+have been renamed/redesigned recently (e.g. the login button is now
+"Sign in with Email", Leave has a redesigned 2x2 balance grid, Support
+now includes Support Tickets). Do not guess wording; read the actual
+current source.
+
+CREATE a PDF manual (use the pdf skill) covering these four topics, each
+as its own clearly-titled section with numbered steps in plain,
+non-technical language:
+
+1. HOW TO MARK YOUR ATTENDANCE (Check-In / Check-Out)
+   - Normal check-in/check-out from a registered office (mention the
+     selfie + GPS requirement).
+   - What happens if you're outside office range (the "you are X meters/
+     km away" message).
+   - How to use "Request Client Visit Check-In/Check-Out" when visiting
+     a client site, including: selfie, reason, client name, the
+     "Pending Approval" status, and that check-out requires check-in to
+     be approved first.
+
+2. HOW TO APPLY FOR LEAVE
+   - Where to find Leave balances and what each type means.
+   - Step-by-step: Apply Leave tab, selecting type/dates/reason,
+     submitting.
+   - How to check request status (My Requests) and what each status
+     means.
+
+3. HOW TO APPLY FOR WORK FROM HOME (WFH)
+   - Same Apply Leave flow, selecting WFH as the type — clarify this is
+     applied for like a leave type, not a separate check-in mode.
+
+4. HOW TO REQUEST AN ATTENDANCE CORRECTION (wrong/missed check-in or
+   check-out time)
+   - Where to find this under the Support section.
+   - What information is needed (date, correct times, reason).
+   - What happens after submitting (manager approval) and how to check
+     status.
+
+FORMAT:
+- Clear section headers, numbered steps, short sentences.
+- Include a screenshot for at least the main screen of each of the 4
+  flows if screenshots can be captured from the running app; otherwise
+  a clear text description of what the screen looks like is acceptable.
+- Add a short "Quick Reference" table at the end summarizing all 4
+  flows in one glance (Task → Where to find it → Key thing to remember).
+- Keep language simple enough for any employee, not just technical
+  staff.
+
+OUTPUT: a single PDF file. Confirm the exact current button/screen names
+used in the manual match the live app before finalizing.
+2 0 obj
+<<
+/BaseFont /Helvetica /Encoding /WinAnsiEncoding /Name /F1 /Subtype /Type1 /Type /Font
+>>
+endobj
+3 0 obj
+<<
+/BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding /Name /F2 /Subtype /Type1 /Type /Font
+>>
+endobj
+4 0 obj
+<<
+/BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding /Name /F3 /Subtype /Type1 /Type /Font
+>>
+endobj
+5 0 obj
+<<
+/Contents 12 0 R /MediaBox [ 0 0 595.2756 841.8898 ] /Parent 11 0 R /Resources <<
+/Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>> /Rotate 0 /Trans <<
+
+>> 
+  /Type /Page
+>>
+endobj
+6 0 obj
+<<
+/Contents 13 0 R /MediaBox [ 0 0 595.2756 841.8898 ] /Parent 11 0 R /Resources <<
+/Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>> /Rotate 0 /Trans <<
+
+>> 
+  /Type /Page
+>>
+endobj
+7 0 obj
+<<
+/Contents 14 0 R /MediaBox [ 0 0 595.2756 841.8898 ] /Parent 11 0 R /Resources <<
+/Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>> /Rotate 0 /Trans <<
+
+>> 
+  /Type /Page
+>>
+endobj
+8 0 obj
+<<
+/Contents 15 0 R /MediaBox [ 0 0 595.2756 841.8898 ] /Parent 11 0 R /Resources <<
+/Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>> /Rotate 0 /Trans <<
+
+>> 
+  /Type /Page
+>>
+endobj
+9 0 obj
+<<
+/PageMode /UseNone /Pages 11 0 R /Type /Catalog
+>>
+endobj
+10 0 obj
+<<
+/Author (\(anonymous\)) /CreationDate (D:20260929115608+05'00') /Creator (\(unspecified\)) /Keywords () /ModDate (D:20260929115608+05'00') /Producer (ReportLab PDF Library - \(opensource\)) 
+  /Subject (\(unspecified\)) /Title (\(anonymous\)) /Trapped /False
+>>
+endobj
+11 0 obj
+<<
+/Count 4 /Kids [ 5 0 R 6 0 R 7 0 R 8 0 R ] /Type /Pages
+>>
+endobj
+12 0 obj
+<<
+/Filter [ /ASCII85Decode /FlateDecode ] /Length 3876
+>>
+stream
+GauHNgN)%.&q0LUFQL=h:Y?/[](fj[ak2GoS]J&nPF3o6^gp*TQin*'Zq"?lnQQHQ&nOp`;X9mLaqoqKF>s&>%NIb?+[l$>?3.^.^tXbQU)545LsdE"aVC=A%_`snG9TS46'Me40LuDaE&\b&?6+DT#bl"Z:BqHLnK?(##dT\dJ=7Pc#U/S&(6.5tm=R`mrH(<16Me(B0XMe=459EOEBCh&GW"`$SAM(R32G0`?GmEJm;i)2c(Xl<@=c:C]R`lLNgC#abN0=0rW&>`j;*D77SA'ffo5*aQ#L%]9=[BB?Sj8-;"FbI&B7@Bb]#!fHt&g^V3Nh3M3RpYn>5LgZE['Q!UWk&-k##gbTMR1i=.)%L/*e;Qjngj$Gjg\EAZs9K:t0b=&bV]EGDs0BDFDJLk?D=]ds)4e"a<r-ZKh/ikF0G[70PqA7d/geKO-M'M@ot%Y9[Z2j/n]((RZV8\ZeaB!CJ1FGieEeK$,q_mnS`l_L-WUV9fDmC=lG4IE!"8E+bg4o)$@b(=.EDqclcOb9ErPdkJo'>tI#=ZQn"#SR$\3qOqg\Z?@$"LCA_<c$"7)a/%:".1XLL:IbXV32A%5Ri!q9HAaD\3.<+S^;T=65rqf/rF7=!@pek(b\t[.+S8iWZ6TOL-KXp;4g1oe3+W>`d9j?0oEc*5uB=uj"Vt[<hhQXbTSW"$3LfDEs'Thj9sJX^m</a73C!5-*dc%W9_'Q)nYC9<;1@*A-F's(";$kMiZ>^7P4uY"XqB5>EOmLO@uFsfbD5)=i+H]N"dC:L"\01\O%!<\1(8W(LY<kQ-CMOR)p/qq^$_WW19JOBqF(,"8nAEVHa:O'96O23*aMBQ]<!7cUP%(#tE#Zc8#YprH&VED5jbi.3?%b'TZRu3^kscUSs$i(kspeRi3/AC8VW]8X'Wg8A:;-a9k,;#<mA*:Y;4U-(%?/9rQe'UVNJXe$l3fT5A\l#?23R+5mdFeNCUU5ph;W*l22Z7E#:tX\X.Bi;3]?pEs4YQ*l01aB;*<W\-k7!*9kQ]0bAZP,)kQFQ#flS)`>+:BNRtaft'W"&$:B.e4`:+_30FXAG9ZZa'S6Q(7BM6_/!l=pe:sJVN]XjCu!STm\rW%_I327.A5_0Q?\q?*IV.^A2^ZAFS6i;e71'*^L+Ap0$T$Kj.@>]C(7IE,/`LJa@#`B>i7hEIV>H9O%t"0'W80Xd-#MghGLq\Ahla158S;2ueWia1pEFfjo.&q<,*1n'BT?E@KfWglLLLF?6S$@b=R5Jk,.WI7i:BfQ]"g"S!V0%am=K95ld-D@Ih)(64+\,f=&\:r:7MefX^@hJnIC#Af.L-Wai*"Lj+_L_jGh"S=TY$CLO'h7UQaf*2sJD`hrb2GDi4W2h^kCM-/-<l\qN>OOnEV0o)uWR5l-%?Cl2TFFi.[]a5DChkKP$CGhJ1TgIX?ie!2//;2jUTZELPg8t\h'hk\'gHQHU!J[:'Lni]Pri2f.Aiui@'JC(DlHB!Vf9iB_DVbQQd:u@NX94.6iibe/VQ",GECoQ$4L=ZQFknaC#hL!Z[bh6=&R50H*b-'Zq"CXQdq7U'i58h&]fAJ;G<-:Wc^fg05kr=0j]$>69Ps860/MORrHN@Fe"`ng%LcO_nYMZi_qh[F4Ap8bW6JVD3+-H-.+kZD7?S.D)Wpa6Rd(gY^>K$M(I<E+1g""3h2X;_NJQD&&p(/Q_O)qV#lW&k%:YA2+t,eZ@Y^MDrDQ_1TCkZrtjF/WKC&URO_]<O.JMYFP*0b3[)FW*G0=!B=3j:c1(5]qA-6Tmkf,+_Lttr^S9^D5DXG%mUT`r2.0/bcWODRJE>['Y#)`L?L[dMK]RK]=MD)1jAN"0$YJ1A\Ae_]&;F>XNF;;_4bXEF1nMogk-AZR/Jfp3]7;dHd/Y[(Kj"_#BcraO``5HYkt2sMKf8PhaGK<&C.]Qt?6Nn:Zo:K86Q0VQ.sS1W_5rsJTLQcE.Mdd_fJWN%F3MLfcLE.gU+#9(6^%@NLROgOD8h`j$^N$m@QEHSn(H.=$MU(L9M&Y8B,)m#Ef!,pMT&uC/1*!r\/F2?S,f^f]SD*fjA..@XFjgP"u%A_g@Laf5=;U0a#2qdfO8c9([]4</o+lP'_7AiC_?jO`:P>_Jm`n8P<*pMpo(F<iLq!d<;heuR8!EPqfqEh3\bY\\\0O)88&igr`J4An#EeK.D0jj]e6Zt#M<>?r5-?aMGsSjb8MFI=b9*G#'11%FR9FJ:FPDR4''SQ/l4B3Qs*G/--*/=3B>Pu4^M,jE+Z=Z6#AU`:!J&U9`gqDW;'8J"^Hpj$Z.HKPI=R)Qr<j5Q!gOY;)f->2)Qnp=Z+>rHX9IQQ89;bW9q`o$?fai@V5AZQU2o84GuOi,]"!h*\[^A2uU:**f1C(60>DMrTR>/kePK'5DVhE;DDI]V(E%%[]Z[:2OXm^?V(tGF8Y2Z['B_;):22^Jj[Eqjb_/]/6Z:J!1.$)0j$":0[WG;4m7R>Kk1K1fuc2)Y(:ap<bu;"WKRTlT[ltTaUoIP"kUq\L1B3\Li_L/Sf(1<<2_[Dqk@d@5"Sck_lgmFE*r!bl&#H=c0sM9^\JYn151s9"pD&%D+5-Hk.tA<8J_;e]G=#iC!l\VeIU@Ir!)oGlWB>TnTW/k=gCo^c!$FLibFCAFSh[<:%dA_:4Woi@-b@9gA>i;4$<YJM#s?=p#[Kk050LU"3_]C;mn'4AgSs.7.=&KC_U3.X%dQ69c-(jl6g5N'?pt-6`gsW3u[Qh9B3,ZCgmd/.^:hef8G^+IU8bJ.g&,MKD"ss0k#utUDW?Y09HpMQeM)MqJca+Oi5p:"uck;QO!qZ^Ggsr5EmOW*q/W&Mi`I'D_+Y$\O$"D\=_PZCDdZ;<5L73rrJRV5e3_&l*OS\e2HD<YI0K-.W@*bQ2?6sXsPosE[n[,U%g+ATOA(`%bA5QMVVlGahh,dI<PA>?)ht]Ti!roAngh)F),m_+aqs6rm/[6YWJdPJSKDF(.-bYH+XYR[aaY3Oh/95PkXG1E:Kf^`5]Gq!RmfR(_`sT4[+'ngr7mRm=*`=B,#W7iec]/?`^mu<fKo6gl`phn"83:m<,Os;KlQ=$Q9#$W$\uR`8VZ6<\WQ9(7t!#L"L7qI-XhMDu1=,HT((DX1J"H9%&H9!s3N*d"bDB2.qO@a7bt[a7f7._HXN9VE<bHgR<C+)[e&jkDCp0BCh"jgS&>"m>YVS\DU@m;5)5N9X4LW^hko#^SaUjEAVo?E1<@U:_oK>nd+uO\:nQT$AH#iKh%)"\?\_KK]SZD6h[\J$*V\bXsWMLfs`4!NGS+KG4'7PWe72j2>ba&:C>FZ^#-P>s1a.]U(Q`DTq+/,0u<"NLl,4'JX,,P6bSG\@WUSt(:sPqSX.$:Znn)]Vo40Xe6V%b-jj^gNE/+R*@>obOH,ZF@$r.[6:aHD`5dMIV0%rIjU?S:'[ddZj==+.QPJc)KPA[d2g*eRHZirH9V'YgQuNtc(;j;m?@&p4+"OZ-CqR#q=:Os2\iT>8h<B1s"l-5gA32d5cQHR+::+8V^#sS.S`\q%M=9n3j1;;QqKtUq8C6U/X53A[R;<5`duU6aQ,hAWgjSPO+:mFpPQfhr$GP]q**J#Gd!nNQf:0Z+PoX]uY"dMTM<oQBh_OSiQ5XHXkLSXTR_KT!Wl=Bb]]+##EHc/ILO8#Za,7(SA9lXfcMutF2hiroQ#n$Wfdu`ZFZ%TkW.sNq`q!?fY\ImYV!1giIX(&>+:E*XJ\Bf$T,[uja+('Y,af$72*V?N*[2)X/0:W!fO.EW&2=V;[0SM1kQetL/Z5Hh,V_<eB5'hb7g18Z+Ve81'LK:nm6@CuYp`]C=*%^RQXV9NjpS\aA\AtoSQ2e_Z7$1!@C+]GRj1<8F6Su(i8D@YW+s3~>endstream
+endobj
+13 0 obj
+<<
+/Filter [ /ASCII85Decode /FlateDecode ] /Length 3615
+>>
+stream
+Gb!#^968iI'#+6Eo]EBYbh<Jt,*b/KI`.h;/WZuLC8uB,aHjb!#\X4ZNjeZ%D`('_PU4^P7[_u+b$oo%]$^!G5S%+=_6\X?!oUs-hHbHcq(S=h(HN]J5Jb>.k`;KZNX&tuER]&mUmF>M*;smL@9BY0^L#th0J)PpTBoSb%8=QWUEo@sE87&Not'(+h(X#aTVg'RH#X72@JDps]C]/43qijA&A3dFjHpk\9eI-MZ^`]-7`t(G28:Kb=\YF.-WngXN%NupKn5)D"dg/o"GN'XaLTEhcnO`aRfrC2+'<[pr<KdTp$<N5V(*<HL6#5Ea)LQ+7F"bt/^gE':<ArQ1].P?QHfUf)mf/;EX`0c))G/B@3QF'A-F['psS6&G#ld=L.B!"rVB4?@CT+c_-pmq^5"LIbW-SpZPfVN-iJbP+m1#<Dt!2X9SuEEMY5+N>:Z7BM+/E'+g\2=abA0`0NQ79oJ&%^JY(s:"55H8d.!9@%V(/`/f;q7K3>gfJuG!co2fhb&>S92EArimnbkG+4E.$V7R0[l8sg+Rq;j'</kN\84)iaM!lI3lhVEVV%5.M[piLNPmu(6G>d(ts#>[i2r3DZW_8dd/f+nq.Z/`l%(L5m;^V+VGELibB\hJ/O#rk56pd#$XchF/OYP!"?4e!IsVt8iQaA?Tg7$`aFWOYgG*YCRic:!QN5Q4_+5,p^a]koiS2t@pCD8qM%b(`R39e5qRnY<>OqVVMMT/C#^54[ee$ae,p>H;1B(j-V5=<Zi9nl1Lo>KDNSA1W_&"UOgh:Dj<>#DP#;,Nk^SV#eYX4m-X\bF$0<a*jb!\SUlQ;C/`*$1754lR7lNK2\aiUj't%`)8rJaPK@S1Cd&g$:^T8\]QoL#rbPSZdIP%HNbH9NYfV?7"4VdM^Kb@r6U9Cnp57a<MC$O595#7s&W.SUmg3geU&M(<b>pl7VP<j<mp2`kBSSYYP-bU"+P0FM;?(O/?ooVE&ktP#H"Whm<@s/g2+HL`<15-;5YnQq#LC(GEV.R&jC(hh+oZeH/F%=o?s#Ir(cGH]d129,B\B<W*3&WX#RM]H,oKWo%[+*mSf%Ed]&D6,.fdh4EKFALj3-g:PDn)%e&>-.=i@Ub6/09)ifWsbYl9I1I5q$=__5=+2](`Q@a*IAPqNCVX!3qCFDb&eAc3&d6S<6aE#SG*8qnHD>$#gM""3M;f\m7l^G:;;_;2?`WsuX):KkcQ!VdCdVBO=:)oTuJY#GE:9oSZ3a6C$@)a=coS&`;%C:ZW]L"cJ6KdC!k9`]I$rXo.9Vb"7-u/S:,O)dFZ\LZcTem_"#Li$fSj(YM]miVW%Do:_8'n-a!jb"#*-0=.C4-LHADGBo@4E?r/WV'=WK@Nc.J/4]Q,beK)MP87flf4Wmf/mt/WBimW%@'YrQ1j8HbnZ/5kIn:ZH&&j$"+Wmfttg^),^oN_UAns4A#322;MfZH!,$#O92!b+&HJdA1aP$Hnjc/$8]fqN%JD`BL@)qeeV'1<%TeVEEQ4;0;j$@roM4RhiF;;f6-*VS0Wpg?3lQCHNPajSHtf*"\rJVR.?XPl+4V&H<"[m)Hj0ja3+.g<`:_PNOqbFRX!@jimhO9=H,aX4m'f8QlfC>Sf:g)o\6/U,iq#aY/c%J0")uXg"-=[^%fBKJe-?kSrB!`o_T]t(ZQ\uL5_$j1$j!GkBWKKgNnN,g"R_k\BX^'_u3MOdMZ'6`8.`YFNDH`]%t*qVKP>)$;hdqg"3+6Bom_K]3XBY)M8Gt5+NQ.,F;2;[o,4Rb#Hq%)MHrA09W2>"#T=9I1KpT8'"Ni$8Y4cq&C1"@IEHYlB6X,T2>iaW<6A7c+;!P>'%>>]3.80B)Xh;n!G]Wp4CV"^7V+HgNMD`iBH'dhN("TcC$tf"@u,9_P!nId5/d>A5$k)e>A"Ahpp$o9"C=0UkIN8(X+!m1@C$T[%^c^lIEi:*&(c0]$CY!(U"9H`mQsr@`!GlI=i`Mj!>2.BHro+dhsN7e=4SP<NJ':W$%g9AL<+P1aTrAK25,$9J#M2CLJs?cJ3#T6H./"(Y)Zi!\%;TAspMK.3H=%I$%jGL-_<N[$/e&RUZ!"2NnQ\d6<cdj26M21FY2u,ul>UCe5+[`V@A8O#lH(bHZXa?=B!rfJ]gM7:;#S9/0r"r?5T4f@'q9N)+VNW'VtrMs9GB1H;J&qBF\+PYDQ9+mF4]SD%Zma3HACUp`tWbO$=LC9!Q1J[i.W.*8=E0SJs^aolB7[>QSel"sWg?*S)]g&ZGTXE(/nlYfB%m9\Te*J5KfM^9G>mNHle(DI0aJ4s0pW%;k17@*$T96X@sg^7EDg:5pQH\4nM4<pA::0!,m\NkVc;X1+#'F+?"@p&t?OrI>h"7L&m;gYfV'EqE.(c0\JCYK"`GmYDH*t-T1@/>'BHaWdD^N,gq6AHsBKCUpO/>Xm)m`Sgc>elg0VM$U%VpKA9R.blR;egP"oQ`A[>GYVjh9+32[3@'T.(Ua7S<l^`ehsd_)<gbL@&'fA"aZBB*T`80QIm)Kl'l\L\F'C4&K7cNqgi<1fIQX=hbE&6)$QT0ndPN9k,7<X_)o0GYJt`S]DC'CP\LKi:P68]?I+Qk^EMe2l+e_*hYt/CF3nL9LY:"hSlfkl^OcbM71+`,Al10go=:$FN47^M_#_*YWB!L(Imab;Kq<jW-D+7ToeQkfmolLeJXEiN/05M]4115:MY/(5qu8^%D^CVce!3*NX"Ler1fC/BgJr>dd&sr5UYG=E]WkLJ%+Y;5?82%;!1'K'I,.EJ.tI"Jr.bB#"8oh`Zq$Yf[bZ2^ql&H2HHS#(3?`^55e]ZuLXR)O56;oTAQdon>l>b?_)0cpRj<,PCYdQ&UFR:_G!"FDEP,h9QmM9\#[TZj$/[VkfaLrBg;iYPlKV(G^Ok_JH>j*Yk;@e"kHDJ1f-U#iI]!bDpeKd@J+,,$*;"1-Wdf'jUX#4LX7dK[YM1T_%e\etWdsWPNGgV!Pnir4#X!(c`!q%lW^$mV![[cI!i9pmc)eYU$Gh(4;-]a?,F1Z8r4i^"Z4ssc\a'c\Vmf%'m16DH/mrYgnT8`!IJXVj>[G8>/Y!8&c7a'j=+`u_;"pqrUj=G)q(#V+8dQ1?f<qHW)f7<#mCQ=3$Wjk'-9bI2Qk_6XXtU6O/N>e1D0B`CgE/W:J:Y^#;q)JXp,ejN^j'8r20oTH(ceEF>%<EZXs)V]rH;Ti]2Mb'@TA+t^\`Rk;:c2kXGEnG7HHYT*pl!<(?F,P>h!?'WcinIdWH_0/DI")#&13Y2.j/0QH7LLmNVqV`kDmTXWr`]Vp`WQj%Idr0rZ$tlJZ#tn#\grGkS.MiU=:'W9,OJ]FA]6$G:r/_^1XFXktVI9nn*N+Q&f$dqis(fs\\M5N^uJlC;(JhsQ5^IPe-4?W(]F)17?A?FXdt32Lt*.Oj#[6K;oKpqfHe'kD1*kW(QI>RZ[`T^o@lC7D!HL,Ws-F<PY+W&ePu1DJtd!&nqgF*gmi-ZDr,\Qg>qB8m79(k"d"@,^2k+`nmqfiu!8Z;9P@Y?D^q!"_Tk5`7Pr%fDK,qTt?AVm!F%/;Rm=F8Ga,aZK,$X8=PLa+S4_OTs8Pge5AcXaT5/%8)a!3c;6tG/pHc50+%`)g[%0rrL!bj`1~>endstream
+endobj
+14 0 obj
+<<
+/Filter [ /ASCII85Decode /FlateDecode ] /Length 2664
+>>
+stream
+GauHM>>s9K&q9"Fo^\)$Vi7@^D'$-CE7o1["9M2lW:J,6C>3fkAsC[k`2E=LDtT':6a@k>Cj5qP<mUF*li+K_JI=)Tk''u/Hq<2oV$ES&aV;D7#pK*I(WjMf"8e)`@0hL:k7!-@+f*)npO`uJ,>Z&V-\A-Jnt4,t6[CEia,Pg@56T"I\_\_=a,@id)hXSFDsRo;E!49inG^jC$M<aDQ4TS%4m&,H3;b,R,?u^$^dhPc+e6f&H.#6cY3Ecf!'SBrEM&?k5Y)Y:[UnT!n\:pI/;G]T1=&8.V`ncpG+\G4QhH:#S<o7]SGY\@qf;2fR1$oOQOCLjD1*8(I/*+",FgQLj'FT,Jp20?/#Kik*H#[=(:$uVKgq25B&p:`]X48*=cO\9b(6TB]an$%$P8+3PY>f:o&GZ\5[bhDomQB9oU_k)lpG?&C$G"b)WiTC[e5f`rO+Ab*H0OR6a\[jImCZ_mg;U-!k1f$i#0D(Ff"nuVa`mq#P[nei4:-S(IFlPr`7)i.:=W*j&7(-_RPBHbZWd>XE0X^e:^X)eA+ML=e;,[%emMXj+L'+n9b6?AisZ#.YOcP$EaaN\p_s#aFT#0*RM&,_B"*/Z0IG+)l.^4g_D)an?tW?:Z0O0pM>lSj7/D-KKh%]-%@aJ3+n/08DT(9/T(nBfF/KK.o_r+OeB#"p[)`i'>,0=PtFesN[D8^cLf92KK<MKQ3G_OKR<eKfHeLPR07(QdQ&+"#Asg69LHf8I?5aYR'O#N.93I[/C;tVG&WD>E7L'gI:+7OPa/g\NHl9$;i^@coj$'`<G*_X8B,2Qd`*bjPu^#DPcOM52]f*<qu!4.ZfO0<2i,?P35.T_,7g:mUaMgIS_]*<oR(G2(K5eT63f^2I"UJamOl5$]spkroJ<!aai3H7e'DYCE-?;HGB&pRh0e([E"Hl"jh]Ds#Cl0kmdAs;_T3K(\HBko6nu35_gTSA?K_M2k(]![)M/V2LOKec1\/4-*pki:29)(4``s%gbpaAQI'!rTf/\%%PsQ-()#*H;<p*0H^J07r+71jJ)TE^WDHG&,#tB:A-6.GQr$WPq4ue,h0h?,,a&K(,e>-Yj;NV>:8bRX:lTX7Q&f%>Bb!9Gt(PIP;!jsJ/Z^g?'N`@0m:a#j?:8^59/;G[p4G0`d":><RQ2qdQ9rU'.kQ/p9XB(1Z0U4-*beOoj-D7ZPMhs?6\fKL(\TX)XJ8^bZQLBMs'Q<Pr[n$ds&jdc;qN?c<4!go?3dEf$@-IQ(!d$Mc="ot`KiumI46bCG?'\B&GR#<F0/K[NgCCEU"6FW-%;k>fOm[)h2l2WrKlPH2d/-ccMXaO[>I(>-bP!AlC7[W+l%V.+,cReefAafMN[?pW/aW\4&k\]rRdpL!^"]F'm'29`GGh2TfsZQG'DU0S2L!d`d&t*t[_]>uL12ds/#2^)QtohkKeoGG<"@RAUuV%6]`(@Z&WYX*Y/^PSbrD:GNp6"(_u)>-1LM/ZmSt_HFr'!pVQAX2abn!5TPZ*%fL^WfGe-&qMW,nb&Z3*Lep*,%8ZfB7?1H^OWK\tRWcUNQc"4JGP?m#RinrilIl3?OEt]!q3rmC\];['P_@![g0O`aPSc=5*7[:5I#D6e&:./M@31\1C]Ud-H@qcKR5R=aI)1SrV\>Q3t@hkepLPLZFlg*U&F)$+,dsFFoN!?m\n^]N]3,(j_-B6Sms'>6b9s#Q^@aGI@Z-8fOr6p)Cl:a6OkAY'hJQ17.L<rV._ag#FSNAk=>WBE7mP/#q"L7BR=H@Cgkend`rp#;'GclJG27K^RnEWeQqWLqfiD9Hs[$^Ksr?"^kac'FZXZ<*dm_D$@C"f_[)n7Q;s4DHV0+KH(T)K8TR6*L_T.u<]W>9h!ZXJfhiWQQoH/1N\@+n;*c%O)ZD&5>%bHH1[[)rs;f:`/5P%&%@[Nrk0Z)*(Yo$A-Q=jh75i:,U/nQ0!HeK`bR)I5FX\opD!HB.:BH@-;'[WWQ@X3N_?`cKA^ib+Z8Z"k:KCJ/&sk/\6r5g*5C53cZn9eOh\nVg+WSNDru@GEBCi'gp:"R2F*Q>0B!+6o$aCui1nL!T&5Qa#N]GBrb=pVZNa3%[Y&*N7Z%LM@?8*R#'-ZZib*LKC-ZD$[&H0N1O/Pd7Y6l!A=h^N.WkO'MFU]m<$gf9C;7(F>@b_K@YGg<CAUC!!<AXt*$W9*ni"PkBZB=!XR1f*8mkAq4Y%id(X[>DHc43]MF-$7WJCgTdUaP"Cor8=CQNC;t@Q:qENp091Cg-o*De*=676=87F.'200gK2*4&]8l2Gn^-ob*OdU:M&k22FR0LDB(]pZA+Qs/<#U[-90n7\bL8Lb)QVG4dCQ;qp;KS7&A&]:X1bXXh4pMb/M*;l5`(*SHEl0q)K,;1Qb7U!Ipo?=mFqcm'<<7n2!4or].pa$.4Bg$j)B=kGiPD29G+T;9-<mpbkK^l9-6#uC(9G,O^f/W(Wh4A&6&klKMAaA(.m7Z>j0&O2;%5c.EkWPO*>Op-T"2_Q6dNg78`2fJOk\V7<klb96.UU0T+]&&=d/?q4eK@K@>@ZJPH>D#D0)qN/"\SN$@j8XTVuW(.O9_(`B#a]`[/l/]Es<im`I=iDM/811(9jHqS[nTeC<_"-&^f-)Qi+CiD'!qY;m[j/0m**I#$+m?Z!.!lAEV'd>X40,#jr<r~>endstream
+endobj
+15 0 obj
+<<
+/Filter [ /ASCII85Decode /FlateDecode ] /Length 2191
+>>
+stream
+Gb!#\?$"c/&q/B83&`LU>FQs166r%goK'-SWK#q?<c4cjH@\Z/@S@CC#s-I-Is_LZLEoNimFK"R4_)ki@/'$Uf`ekg-;5!L2b8J.1E;G]LkXL``%`7UhI/D0IHaaI#TO*;^bn7#pCJU`00Oq!GMotb/B`/aJO(;&6%7X:40)A^^U?E_95m#!5V2T@!#[3XI;7^"j5fhk9S]D%FSPiWLs(ilB.)0c0fs[XDKp]bB?\(k3%fLnGHm5=/-K=,"M`fOC&1IUeU%s+dkr\C%U^L#jW;C$A(YQE/Jo7GI+*[Ul^o3tSB<npYBEZ&q%!?:Lm/uea".ZZEk^Hl=&7FZ'QP`m%Mm(j7*`W4//Bb];=JgM<:KfD$92-1,EWat;Oll3jJa+pJ*`,NmC(A#^Tp"TfWGHoPK2c\`QBs85s^?g,;Lr$EfS-54Tb:\0-Qoo/[4%,CVt?rZs`[#C&=4moIQK?)[=la%GU_qqF#b/f;6e<:K'cS/o?pO1i9*rDUs`rs(9Lr?"moiQ(9rTJG<0_lIu.OhlLr`H!5u+o53-aBZ>q!H[.p`q9'O;/U>Vb"\)?-@NlOE:U9=n>F,$8^%mYk0J-dpA'C69HEGCdH,>aqT&4=&!9,K^5-7+.!8P/9)[PVbKrW&>,nFmR->@Zpf62A'2]=W6(aeo<bCO*u-Lh<paM;di"V1L98@URTLf1GFisfTEA?5/+S4LcN:q)^?jWWKR?JTAb^XAc08RHTfB@+T^?9$^-OLCXBST(-bKu=]rPSU::M(3hdI(7*P(CT'rk'bE0PPN%1`6iGPmNR[-.AT4.1f4&U91($p^,!8Tm<C:Jl17erVqS:8khaDY;n6duG@&DsP2>,HNhi;Q9U=rLq\I:7T<HZ)%j?kj'bVZVj@lR/T(`Q0!`TPcq*Bp#k?l@[k@&#K/b3^<5E-nZ9)L=l,5K:u?X&#b)S[\qi!(S%dD%Wp)n6t\1a.o(.X;H\@4HP_gA$#\E;Y58B8&l2mjCu4::+ENnm[&u+)3,>%=GdA?NjVtEjOV4&_ujeALaGlJR/qbL^L@;bJc%Ds3ndjhg%+PS7Gd8dT<c!SDEa219A`DET'cgI4M*-#pd.::%oRI*MVm5UI).C]\;0bfi9D&4QlO/_?\'==93tXAc,BPJHlf2PIrkCYS<hi(mT)g4D+*b5I2*eIFFk\K0uSr7q!A7IU8.qV'1`e.Z%\;K,D*O5_`(0E@2L"qg;uKJ)S6`>j?u!?>XQX,k;n5EfiW[W9t/EGlA\Yq(s#UP-9_;NWWV/6_m&#V-rVAn>_^NU^$)l8'@-o>MtAle8&(0'-VYU:qCo3R*WgB2:,9ak?PLe:B&o.bMOZg5$'A[//*;WUhoMVbEKVg(>X@`Uo09RPSq[<GVQ=6ZN4dlU":\J*^ko$IV+`b@Zhe)QP)&G<-PA=9hVL:8U`8^eY2Crr*'rCPUX<=Yt(9^YOgU[59%;5/1NV+1E9me`@M@6pd<Z`J&.tXK3Wb(='e&.V&-%mNc]td08Z\rD8q4inT]pK;2Xr01CrOi6='e?Pc:l,Y.IXO6>.6p;$8oBBsAA!:UOPV"J:$qlOQ\@KAkM5nf8Qnb[@KFQ9k%`@p5)[O[JfCL0O&h9+N4)--_HB<dh`$[i4d9EqRpS#?E&i=DOnl+Abk9eFXZYl*XEMe3]5'1@!@ElEi=iD.'o^N0mRS<M,a_/[+_=IBMZJ]2LJ"g$KJihiu?)\#*]M6VZHjTl]/-n5]:m6QoVD[&EZi3R9kjgRb8q=dPtVMR6ZAe0ll;fWLZ3UAphV&>M"I9:fY;is[-Pn6<p(Lo5fMj\cL]UO^=N'Lg-%T3=!cjdMHUik"Fod.70\WqD(Y\G:,k9-;@T^Hj`AN7*EA4BNMQ8FXZ**Qg;*lJGH:<:YI+o[8)K:"#f#/A#!PHZg?61T<lEGC:)1hp\iF:$T^0l90BEHQ#.d6OLck>2;jr'i]jK3cF!m^.*,L\^WcGj;:\Iaq&d;EgcFhD\bEOWfL<oQ?g)QZc6ch;]IYp[:?qEBCj#Dc`hhU:`"jbcbF0o$/6hmA&:$EcgA2/C7L-].->8$La09:ac?VOEQ6Fi`>e50m'(!:olUqA<'MhuO4ra[L.&"e:n+n5gK"J^Ul.dmO2X)q8E?/:G?raj2mMC*NE>nMRDiZ6ZPAfN/iA\J]\9SXM.;oZA*jB1k&AfQ`7a,MH@H"n(aP%~>endstream
+endobj
+xref
+0 16
+0000000000 65535 f 
+0000000061 00000 n 
+0000000112 00000 n 
+0000000219 00000 n 
+0000000331 00000 n 
+0000000446 00000 n 
+0000000651 00000 n 
+0000000856 00000 n 
+0000001061 00000 n 
+0000001266 00000 n 
+0000001335 00000 n 
+0000001616 00000 n 
+0000001694 00000 n 
+0000005662 00000 n 
+0000009369 00000 n 
+0000012125 00000 n 
+trailer
+<<CONTEXT: CredentHR — React Native/Expo Mobile app, branch master.
+TASK: Create a PDF employee user manual. This is a documentation task,
+not a code change — do not modify any app code.
+
+IMPORTANT: Verify every screen name, button label, and step against the
+ACTUAL CURRENT live app (check the real component files — Home.js,
+AttendancecheckinScreen.js, AttendancecheckoutScreen.js, Leave.js,
+ClientVisitCheckInScreen.js, the Support section, and the Attendance
+Correction entry point) rather than assuming — several of these screens
+have been renamed/redesigned recently (e.g. the login button is now
+"Sign in with Email", Leave has a redesigned 2x2 balance grid, Support
+now includes Support Tickets). Do not guess wording; read the actual
+current source.
+
+CREATE a PDF manual (use the pdf skill) covering these four topics, each
+as its own clearly-titled section with numbered steps in plain,
+non-technical language:
+
+1. HOW TO MARK YOUR ATTENDANCE (Check-In / Check-Out)
+   - Normal check-in/check-out from a registered office (mention the
+     selfie + GPS requirement).
+   - What happens if you're outside office range (the "you are X meters/
+     km away" message).
+   - How to use "Request Client Visit Check-In/Check-Out" when visiting
+     a client site, including: selfie, reason, client name, the
+     "Pending Approval" status, and that check-out requires check-in to
+     be approved first.
+
+2. HOW TO APPLY FOR LEAVE
+   - Where to find Leave balances and what each type means.
+   - Step-by-step: Apply Leave tab, selecting type/dates/reason,
+     submitting.
+   - How to check request status (My Requests) and what each status
+     means.
+
+3. HOW TO APPLY FOR WORK FROM HOME (WFH)
+   - Same Apply Leave flow, selecting WFH as the type — clarify this is
+     applied for like a leave type, not a separate check-in mode.
+
+4. HOW TO REQUEST AN ATTENDANCE CORRECTION (wrong/missed check-in or
+   check-out time)
+   - Where to find this under the Support section.
+   - What information is needed (date, correct times, reason).
+   - What happens after submitting (manager approval) and how to check
+     status.
+
+FORMAT:
+- Clear section headers, numbered steps, short sentences.
+- Include a screenshot for at least the main screen of each of the 4
+  flows if screenshots can be captured from the running app; otherwise
+  a clear text description of what the screen looks like is acceptable.
+- Add a short "Quick Reference" table at the end summarizing all 4
+  flows in one glance (Task → Where to find it → Key thing to remember).
+- Keep language simple enough for any employee, not just technical
+  staff.
+
+OUTPUT: a single PDF file. Confirm the exact current button/screen names
+used in the manual match the live app before finalizing.
+/ID 
+[<9f97a5e4a1ef3e3c5b8cf0b0c43ee833><9f97a5e4a1ef3e3c5b8cf0b0c43ee833>]
+% ReportLab generated PDF document -- digest (opensource)
+
+/Info 10 0 R
+/Root 9 0 R
+/Size 16
+>>
+startxref
+14408
+%%EOF

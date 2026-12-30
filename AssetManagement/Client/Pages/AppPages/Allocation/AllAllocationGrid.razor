@@ -1,0 +1,43 @@
+@page "/allocations"
+@page "/allocations/{cmp}/{label?}"
+@using AssetManagement.Client.Pages.GridComponent
+@using AssetManagement.Client.Shared
+@using AssetManagement.Dto.RBAC
+
+<!-- Breadcrumb Section -->
+<Breadcrumb Items="breadcrumbItems" />
+
+<!-- Page header -->
+<div class="pg-head">
+    <div class="pg-head-l">
+        <span class="pg-head-ic"><i class="bi bi-diagram-3-fill"></i></span>
+        <div class="pg-head-t">
+            <h3>Allocations</h3>
+            <span class="pg-head-sub">Assign, return and track asset allocations.</span>
+        </div>
+    </div>
+    <div class="pg-head-actions">
+        <RequirePermission Permission="@Permissions.Allocations.Manage">
+            <a href="allocation-config" class="btn btn-primary btn-sm">
+                <i class="fa fa-plus" aria-hidden="true"></i> Allocation
+            </a>
+        </RequirePermission>
+    </div>
+</div>
+
+@* The dashboard's drill-downs (/allocations/{cmp}/{label}) are the same grid with a fixed filter. *@
+<AllocationsGrid Company="@cmp" Label="@label" />
+
+@code {
+    [Parameter]
+    public string? cmp { get; set; }
+
+    [Parameter]
+    public string? label { get; set; }
+
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Allocations", IsActive = true }
+    };
+}

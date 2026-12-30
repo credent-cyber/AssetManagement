@@ -1,0 +1,530 @@
+@page "/letter-generation"
+@page "/letter-generation/{Id:int}"
+@using AssetManagement.Client.Client
+@using AssetManagement.Client.Pages.GridComponent
+@using AssetManagement.Client.Shared
+@using AssetManagement.Dto.Models
+@using AssetManagement.Dto.RBAC
+@using AssetManagement.Client.Modules.Security
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@inject AppClient client
+@inject HttpClient Http
+@inject IJSRuntime JSRuntime
+@inject NavigationManager NavigationManager
+@inject RoleGrantClient Grants
+@attribute [Authorize]
+
+<Breadcrumb Items="breadcrumbItems" />
+
+<style>
+    .lg-hero { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;
+        background:linear-gradient(120deg, var(--color-primary) 0%, #6d5ef0 55%, #8b5cf6 100%);
+        color:#fff; border-radius:16px; padding:20px 24px; margin-bottom:20px; box-shadow:var(--shadow-md); }
+    .lg-hero h4 { margin:0; font-weight:700; } .lg-hero p { margin:2px 0 0; font-size:13px; color:rgba(255,255,255,.85); }
+    .lg-hero-icon { width:46px; height:46px; border-radius:12px; background:rgba(255,255,255,.18); display:inline-flex; align-items:center; justify-content:center; font-size:22px; }
+    .lg-btn { display:inline-flex; align-items:center; gap:7px; border:none; border-radius:9px; padding:9px 16px; font-size:13.5px; font-weight:600; cursor:pointer; }
+        .lg-btn.primary { background:var(--color-primary); color:#fff; } .lg-btn.primary:hover { background:var(--color-primary-hover); }
+        .lg-btn.light { background:rgba(255,255,255,.92); color:var(--color-primary); }
+        .lg-btn.ghost { background:var(--color-surface); color:var(--color-text); border:1px solid var(--color-border); } .lg-btn.ghost:hover { background:var(--color-surface-alt); }
+        .lg-btn.success { background:var(--color-success); color:#fff; }
+        .lg-btn.danger { background:var(--color-danger-soft); color:var(--color-danger); border:1px solid var(--color-danger); }
+        .lg-btn:disabled { opacity:.6; cursor:not-allowed; }
+    .lg-card { background:var(--color-surface); border:1px solid var(--color-border); border-radius:14px; box-shadow:var(--shadow-xs); overflow:hidden; }
+    .lg-alert { display:flex; align-items:center; gap:10px; padding:12px 16px; border-radius:11px; margin-bottom:16px; font-size:13.5px; font-weight:500; border:1px solid transparent; }
+        .lg-alert.ok { background:var(--color-success-soft); color:var(--color-success); border-color:var(--color-success); }
+        .lg-alert.err { background:var(--color-danger-soft); color:var(--color-danger); border-color:var(--color-danger); }
+    .lg-open-row { display:flex; align-items:flex-end; gap:10px; max-width:380px; }
+    .lg-inp { width:100%; padding:9px 11px; border-radius:9px; border:1px solid var(--color-border); background:var(--color-surface); color:var(--color-text); font-size:13.5px; outline:none; }
+        .lg-inp:focus { border-color:var(--color-primary); box-shadow:var(--focus-ring); }
+
+    .lg-topbar { display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap; padding:14px 18px; border-bottom:1px solid var(--color-border); }
+    .lg-title { font-size:15.5px; font-weight:700; color:var(--color-text); }
+    .lg-pill { display:inline-flex; align-items:center; gap:5px; font-size:11px; font-weight:700; padding:3px 10px; border-radius:999px; text-transform:uppercase; letter-spacing:.4px; }
+        .lg-pill.draft { background:var(--color-surface-alt); color:var(--color-text-muted); border:1px solid var(--color-border); }
+        .lg-pill.pending { background:var(--color-warning-soft); color:var(--color-warning); border:1px solid var(--color-warning); }
+        .lg-pill.approved { background:var(--color-info-soft); color:var(--color-info); border:1px solid var(--color-info); }
+        .lg-pill.released { background:var(--color-success-soft); color:var(--color-success); border:1px solid var(--color-success); }
+
+    .lg-editbar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:11px 18px; background:var(--color-surface-alt); border-bottom:1px solid var(--color-border); font-size:12.5px; color:var(--color-text-muted); }
+    .lg-editbar .txt { font-weight:600; color:var(--color-text); }
+
+    .lg-page-wrap { max-height:74vh; overflow:auto; padding:0; }
+    /* Let docx-preview render its real page layout (A4 pages, header/footer, margins); just restyle the backdrop */
+    .lg-docx .docx-wrapper { background:#e9edf3 !important; padding:24px !important; }
+    body.dark-mode .lg-docx .docx-wrapper { background:#0b1220 !important; }
+    .lg-docx .docx-wrapper > section.docx { box-shadow:0 6px 28px rgba(0,0,0,.20) !important; margin-bottom:22px !important; border-radius:2px; }
+    .lg-loading { display:flex; justify-content:center; align-items:center; min-height:280px; }
+
+    .lg-actionbar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:14px 18px; border-top:1px solid var(--color-border); background:var(--color-surface); }
+    .lg-released { display:inline-flex; align-items:center; gap:6px; color:var(--color-success); font-weight:600; font-size:13.5px; }
+
+    .lg-history { border-top:1px solid var(--color-border); background:var(--color-surface-alt); }
+    .lg-history table { width:100%; font-size:13px; border-collapse:separate; border-spacing:0; }
+    .lg-history th { text-align:left; padding:8px 18px; font-size:11px; text-transform:uppercase; letter-spacing:.4px; color:var(--color-text-subtle); }
+    .lg-history td { padding:8px 18px; border-top:1px solid var(--color-border); color:var(--color-text); }
+
+    .lg-modal-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 1080;
+        background: rgba(15, 23, 42, 0.55);
+        backdrop-filter: blur(4px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        animation: lgFadeIn 0.2s ease-out;
+    }
+    @@keyframes lgFadeIn {
+        from { opacity: 0; }
+        to { opacity: 1; }
+    }
+
+    .lg-modal {
+        width: 100%;
+        max-width: 680px;
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        border-radius: 16px;
+        box-shadow: var(--shadow-lg);
+        overflow: hidden;
+        animation: lgSlideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    @@keyframes lgSlideUp {
+        from { transform: translateY(12px) scale(0.98); }
+        to { transform: translateY(0) scale(1); }
+    }
+
+    .lg-modal-head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 18px 24px;
+        border-bottom: 1px solid var(--color-border);
+    }
+        .lg-modal-head h5 { margin: 0; font-size: 17px; font-weight: 700; color: var(--color-text); }
+        .lg-modal-close {
+            margin-left: auto; border: none; background: transparent;
+            color: var(--color-text-muted); width: 32px; height: 32px;
+            border-radius: 8px; cursor: pointer;
+            display: flex; align-items: center; justify-content: center;
+            transition: background-color 0.15s, color 0.15s;
+        }
+        .lg-modal-close:hover { background: var(--color-surface-alt); color: var(--color-text); }
+
+    .lg-modal-body { padding: 24px; }
+    
+    .lg-form-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        column-gap: 20px;
+        row-gap: 16px;
+    }
+    
+    .lg-field { margin-bottom: 0; }
+    .lg-field.full-width { grid-column: span 2; }
+        .lg-field label { display: block; font-size: 12.5px; font-weight: 600; color: var(--color-text-muted); margin-bottom: 6px; }
+        .lg-field input, .lg-field select {
+            width: 100%; padding: 10px 12px; border-radius: 9px;
+            border: 1px solid var(--color-border); background: var(--color-surface);
+            color: var(--color-text); font-size: 13.5px; outline: none;
+            transition: border-color 0.15s, box-shadow 0.15s, background-color 0.15s;
+        }
+        .lg-field input:focus, .lg-field select:focus {
+            border-color: var(--color-primary);
+            box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15);
+            background: var(--color-surface);
+        }
+
+    .lg-modal-foot { display: flex; justify-content: flex-end; gap: 12px; padding: 16px 24px; background: var(--color-surface-alt); border-top: 1px solid var(--color-border); }
+    .lg-spinner { display:flex; justify-content:center; padding:60px; }
+</style>
+
+<div class="lg-hero">
+    <div class="d-flex align-items-center gap-3">
+        <span class="lg-hero-icon"><i class="bi bi-envelope-paper"></i></span>
+        <div>
+            <h4>Offer &amp; Appointment Letters</h4>
+            <p>Generated from your company Word templates — exact format preserved.</p>
+        </div>
+    </div>
+    @* Each action shows only to whoever the server lets take it (LetterController): drafting,
+       editing and submitting need letter.manage; approving, rejecting and releasing letter.approve. *@
+    <RequirePermission Permission="@Permissions.Letters.Manage">
+        <button class="lg-btn light" @onclick="OpenCreateModal"><i class="bi bi-file-earmark-plus"></i> Generate Letter</button>
+    </RequirePermission>
+</div>
+
+@if (!string.IsNullOrEmpty(alertMessage))
+{
+    <div class="lg-alert @(alertIsError ? "err" : "ok")">
+        <i class="bi @(alertIsError ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill")"></i>
+        <span>@alertMessage</span>
+    </div>
+}
+
+@if (busy && currentLetter == null)
+{
+    <div class="lg-card"><div class="lg-spinner"><div class="loader-progress"></div></div></div>
+}
+else if (currentLetter == null)
+{
+    <div class="lg-card">
+        <div style="padding:18px;">
+            <div class="lg-open-row mb-3">
+                <div class="flex-grow-1">
+                    <label style="font-size:12.5px;font-weight:600;color:var(--color-text-muted);">Open a letter by SN #</label>
+                    <input type="number" class="lg-inp" @bind="openId" placeholder="e.g. 12" />
+                </div>
+                <button class="lg-btn ghost" @onclick="() => OpenLetter(openId)"><i class="bi bi-folder2-open"></i> Open</button>
+            </div>
+            <GeneratedLetterRecordsGrid @ref="gridRef" />
+        </div>
+    </div>
+}
+else
+{
+    <div class="lg-card">
+        <div class="lg-topbar">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <button class="lg-btn ghost" @onclick="CloseEditor"><i class="bi bi-arrow-left"></i> Back</button>
+                <span class="lg-title">@currentLetter.Subject</span>
+                <span class="lg-pill draft" style="background:var(--color-primary-soft);color:var(--color-primary);border-color:var(--color-primary-soft-border);">@currentLetter.LetterType</span>
+                <span class="lg-pill @StatusPill">@currentLetter.Status</span>
+                <span class="text-muted small">v@currentLetter.CurrentVersionNo</span>
+            </div>
+            <button class="lg-btn ghost" @onclick="ToggleHistory"><i class="bi bi-clock-history"></i> History (@versions.Count)</button>
+        </div>
+
+        @if (currentLetter.Status == LetterStatus.Draft)
+        {
+            <div class="lg-editbar">
+                <span class="txt"><i class="bi bi-pencil-square"></i> To edit this letter, open it in Microsoft Word:</span>
+                <button class="lg-btn ghost" style="padding:6px 12px;" disabled="@busy" @onclick="DownloadForEdit"><i class="bi bi-download"></i> Download .docx</button>
+                <RequirePermission Permission="@Permissions.Letters.Manage">
+                    <label class="lg-btn ghost" style="padding:6px 12px;margin:0;cursor:pointer;">
+                        <i class="bi bi-upload"></i> @(uploading ? "Uploading…" : "Upload edited .docx")
+                        <InputFile OnChange="UploadDocx" accept=".docx" style="display:none" disabled="@busy" />
+                    </label>
+                </RequirePermission>
+                <span style="font-size:11.5px;">Your company letterhead &amp; formatting stay exactly as in the template.</span>
+            </div>
+        }
+
+        <div class="lg-page-wrap" style="display: flex; align-items: center; justify-content: center; min-height: 320px; background: var(--color-surface-alt); border-bottom: 1px solid var(--color-border); padding: 40px;">
+            <div style="text-align: center; max-width: 480px;">
+                <div style="font-size: 48px; color: var(--color-text-muted); margin-bottom: 16px;"><i class="bi bi-file-earmark-word text-primary"></i></div>
+                <h5 class="fw-bold mb-2" style="color: var(--color-text);">Document Preview Disabled</h5>
+                <p class="text-muted small mb-4">To preserve official company letterhead formats, page margins, and exact formatting styling, direct in-browser previewing has been disabled. Please download the document to view or edit it in full fidelity.</p>
+                <button class="lg-btn primary" disabled="@busy" @onclick="DownloadForEdit" style="padding: 10px 24px;"><i class="bi bi-cloud-arrow-down-fill"></i> Download Document (.docx)</button>
+            </div>
+        </div>
+
+        <div class="lg-actionbar">
+            @if (currentLetter.Status == LetterStatus.Draft)
+            {
+                <RequirePermission Permission="@Permissions.Letters.Manage">
+                    <button class="lg-btn success" disabled="@busy" @onclick="SubmitForApproval"><i class="bi bi-send-check"></i> Submit for Approval</button>
+                </RequirePermission>
+            }
+            else if (currentLetter.Status == LetterStatus.PendingApproval)
+            {
+                <RequirePermission Permission="@Permissions.Letters.Approve">
+                    <ChildContent>
+                        <button class="lg-btn success" disabled="@busy" @onclick="Approve"><i class="bi bi-check2-circle"></i> Approve</button>
+                        <button class="lg-btn danger" disabled="@busy" @onclick="Reject"><i class="bi bi-x-circle"></i> Reject (back to Draft)</button>
+                    </ChildContent>
+                    <NotAuthorized><span class="text-muted small"><i class="bi bi-hourglass-split"></i> Waiting for approval.</span></NotAuthorized>
+                </RequirePermission>
+            }
+            else if (currentLetter.Status == LetterStatus.Approved)
+            {
+                <RequirePermission Permission="@Permissions.Letters.Approve">
+                    <ChildContent>
+                        <button class="lg-btn primary" disabled="@busy" @onclick="ReleaseAndDownload"><i class="bi bi-download"></i> Release &amp; Download</button>
+                    </ChildContent>
+                    <NotAuthorized><span class="text-muted small"><i class="bi bi-check2-circle"></i> Approved — waiting to be released.</span></NotAuthorized>
+                </RequirePermission>
+            }
+            else
+            {
+                <span class="lg-released"><i class="bi bi-check-circle-fill"></i> This letter has been released.</span>
+                <button class="lg-btn ghost" disabled="@busy" @onclick="DownloadForEdit"><i class="bi bi-download"></i> Download</button>
+            }
+        </div>
+
+        @if (showHistory)
+        {
+            <div class="lg-history">
+                <table>
+                    <thead><tr><th>Ver</th><th>Status</th><th>By</th><th>At</th><th>Note</th></tr></thead>
+                    <tbody>
+                        @if (versions.Count == 0)
+                        {
+                            <tr><td colspan="5" class="text-muted">No versions yet.</td></tr>
+                        }
+                        @foreach (var v in versions)
+                        {
+                            <tr>
+                                <td>v@v.VersionNo</td><td>@v.StatusSnapshot</td><td>@v.EditedBy</td>
+                                <td>@v.EditedAt.ToDisplayDateTime()</td><td>@v.Note</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+}
+
+@if (showModal)
+{
+    <div class="lg-modal-overlay" @onclick="() => showModal = false">
+        <div class="lg-modal" @onclick:stopPropagation="true">
+            <div class="lg-modal-head">
+                <i class="bi bi-file-earmark-plus" style="color:var(--color-primary);font-size:18px;"></i>
+                <h5>Generate Letter</h5>
+                <button class="lg-modal-close" @onclick="() => showModal = false"><i class="bi bi-x-lg"></i></button>
+            </div>
+            <div class="lg-modal-body">
+                <div class="lg-form-grid">
+                    <div class="lg-field full-width">
+                        <label>Employee</label>
+                        <select value="@draftRequest.EmployeeId" @onchange="OnEmployeeChanged">
+                            <option value="0">- Select -</option>
+                            @foreach (var e in employees)
+                            {
+                                <option value="@e.Id">@e.EmployeeName (@e.EmployeeId)</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="lg-field">
+                        <label>Letter Type</label>
+                        <select @bind="draftRequest.LetterType">
+                            <option value="Offer">Offer Letter</option>
+                            <option value="Appointment">Appointment Letter</option>
+                        </select>
+                    </div>
+                    <div class="lg-field">
+                        <label>Letter Date</label>
+                        <input type="date" @bind="draftRequest.LetterDate" />
+                    </div>
+                    <div class="lg-field">
+                        <label>Signer Name</label>
+                        <input @bind="draftRequest.SignerName" placeholder="e.g. Anil Dara" />
+                    </div>
+                    <div class="lg-field">
+                        <label>Signer Designation</label>
+                        <input @bind="draftRequest.SignerDesignation" placeholder="e.g. Authorized Signatory" />
+                    </div>
+                </div>
+            </div>
+            <div class="lg-modal-foot">
+                <button class="lg-btn ghost" @onclick="() => showModal = false">Cancel</button>
+                <button class="lg-btn primary" disabled="@busy" @onclick="GenerateDraft">@(busy ? "Generating…" : "Generate Draft")</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Letters", IsActive = true }
+    };
+
+    private List<Employee> employees = new();
+    private GenerateLetterDraftRequest draftRequest = new() { LetterDate = DateTime.Today };
+    private GeneratedLetterDto? currentLetter;
+    private List<GeneratedLetterVersionDto> versions = new();
+    private GeneratedLetterRecordsGrid? gridRef;
+    private ElementReference previewRef;
+
+    private bool showModal = false;
+    private bool showHistory = false;
+    private bool busy = false;
+    private bool uploading = false;
+    private bool loadingDoc = false;
+    private bool needsRender = false;
+    private int openId = 0;
+
+    private string alertMessage = string.Empty;
+    private bool alertIsError = false;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Id.HasValue && Id.Value > 0)
+        {
+            if (currentLetter == null || currentLetter.Id != Id.Value)
+                await OpenLetter(Id.Value);
+        }
+        else { currentLetter = null; }
+    }
+
+    private string StatusPill => currentLetter?.Status switch
+    {
+        LetterStatus.Draft => "draft",
+        LetterStatus.PendingApproval => "pending",
+        LetterStatus.Approved => "approved",
+        LetterStatus.Released => "released",
+        _ => "draft"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        // The employee list only feeds the Generate dialog; someone who can only read letters
+        // would be refused it, and has no use for it.
+        if (!await Grants.HasAsync(Permissions.Letters.Manage)) return;
+        try { employees = (await client.GetAllEmployee()).ToList(); }
+        catch { employees = new(); }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (needsRender && currentLetter != null)
+        {
+            needsRender = false;
+            await RenderDoc();
+        }
+    }
+
+    private async Task RenderDoc()
+    {
+        await Task.CompletedTask;
+    }
+
+    private void OpenCreateModal()
+    {
+        draftRequest = new GenerateLetterDraftRequest { LetterDate = DateTime.Today };
+        alertMessage = string.Empty;
+        showModal = true;
+    }
+
+    private void OnEmployeeChanged(ChangeEventArgs e)
+    {
+        draftRequest.EmployeeId = int.TryParse(e.Value?.ToString(), out var id) ? id : 0;
+        var emp = employees.FirstOrDefault(x => x.Id == draftRequest.EmployeeId);
+        if (emp != null && !string.IsNullOrWhiteSpace(emp.Title))
+            draftRequest.Title = emp.Title;
+    }
+
+    private async Task GenerateDraft()
+    {
+        if (draftRequest.EmployeeId <= 0) { SetAlert("Please select an employee.", true); return; }
+        busy = true;
+        try
+        {
+            currentLetter = await client.GenerateLetterDraftAsync(draftRequest);
+            versions = await client.GetLetterVersionsAsync(currentLetter.Id);
+            showModal = false;
+            needsRender = true;
+            SetAlert("Draft created from the company template. Review, edit in Word if needed, then submit.", false);
+            NavigationManager.NavigateTo($"/letter-generation/{currentLetter.Id}");
+        }
+        catch (Exception ex) { SetAlert(ex.Message, true); }
+        finally { busy = false; }
+    }
+
+    private async Task OpenLetter(int id)
+    {
+        if (id <= 0) return;
+        busy = true;
+        try
+        {
+            currentLetter = await client.GetLetterAsync(id);
+            versions = await client.GetLetterVersionsAsync(id);
+            needsRender = true;
+            alertMessage = string.Empty;
+        }
+        catch (Exception ex) { SetAlert(ex.Message, true); currentLetter = null; }
+        finally { busy = false; }
+    }
+
+    private async Task DownloadForEdit()
+    {
+        if (currentLetter == null) return;
+        busy = true;
+        try
+        {
+            var resp = await Http.GetFromJsonAsync<LetterDownloadResponse>($"api/Letter/{currentLetter.Id}/docx");
+            if (resp?.FileContent != null)
+                await JSRuntime.InvokeVoidAsync("downloadFile", resp.FileName, resp.ContentType, resp.FileContent);
+        }
+        catch (Exception ex) { SetAlert(ex.Message, true); }
+        finally { busy = false; }
+    }
+
+    private async Task UploadDocx(InputFileChangeEventArgs e)
+    {
+        if (currentLetter == null) return;
+        uploading = true; busy = true;
+        try
+        {
+            var file = e.File;
+            using var stream = file.OpenReadStream(20_000_000);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            var req = new LetterUploadRequest { FileContent = ms.ToArray() };
+            var resp = await Http.PostAsJsonAsync($"api/Letter/{currentLetter.Id}/upload-docx", req);
+            if (!resp.IsSuccessStatusCode) throw new Exception($"Server returned {(int)resp.StatusCode}");
+            currentLetter = await resp.Content.ReadFromJsonAsync<GeneratedLetterDto>() ?? currentLetter;
+            versions = await client.GetLetterVersionsAsync(currentLetter.Id);
+            SetAlert("Updated document uploaded — preview refreshed.", false);
+            needsRender = true;
+        }
+        catch (Exception ex) { SetAlert("Upload failed: " + ex.Message, true); }
+        finally { uploading = false; busy = false; }
+    }
+
+    private async Task SubmitForApproval() => await DoAction("submit", "Submitted for approval.");
+    private async Task Approve() => await DoAction("approve", "Approved. Ready to release.");
+    private async Task Reject() => await DoAction("reject", "Rejected. Back to draft.");
+
+    private async Task DoAction(string action, string okMsg)
+    {
+        if (currentLetter == null) return;
+        busy = true;
+        try
+        {
+            currentLetter = await client.LetterActionAsync(action, new LetterActionRequest { LetterId = currentLetter.Id });
+            versions = await client.GetLetterVersionsAsync(currentLetter.Id);
+            SetAlert(okMsg, false);
+        }
+        catch (Exception ex) { SetAlert(ex.Message, true); }
+        finally { busy = false; }
+    }
+
+    private async Task ReleaseAndDownload()
+    {
+        if (currentLetter == null) return;
+        busy = true;
+        try
+        {
+            var resp = await client.ReleaseLetterAsync(new LetterActionRequest { LetterId = currentLetter.Id });
+            await JSRuntime.InvokeVoidAsync("downloadFile", resp.FileName, resp.ContentType, resp.FileContent);
+            currentLetter = await client.GetLetterAsync(currentLetter.Id);
+            versions = await client.GetLetterVersionsAsync(currentLetter.Id);
+            needsRender = true;
+            SetAlert("Letter released and downloaded.", false);
+            gridRef?.RefreshGrid();
+        }
+        catch (Exception ex) { SetAlert(ex.Message, true); }
+        finally { busy = false; }
+    }
+
+    private void ToggleHistory() => showHistory = !showHistory;
+
+    private void CloseEditor()
+    {
+        currentLetter = null;
+        showHistory = false;
+        NavigationManager.NavigateTo("/letter-generation");
+        gridRef?.RefreshGrid();
+    }
+
+    private void SetAlert(string msg, bool isError) { alertMessage = msg; alertIsError = isError; }
+}

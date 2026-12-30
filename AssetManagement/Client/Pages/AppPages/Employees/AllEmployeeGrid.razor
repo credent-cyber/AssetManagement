@@ -1,0 +1,430 @@
+@page "/employees"
+@page "/employees/{cmp}/{label?}"
+@using System;
+@using System.Linq;
+@using DocumentFormat.OpenXml;
+@using DocumentFormat.OpenXml.Packaging;
+@using DocumentFormat.OpenXml.Spreadsheet;
+@using AssetManagement.Client.Client;
+@using AssetManagement.Client.Pages.GridComponent
+@using System.Text.RegularExpressions;
+@using AssetManagement.Client.Shared.Popup
+@using AssetManagement.Client.Shared
+@using AssetManagement.Dto.RBAC
+@using AssetManagement.Dto.Models;
+@using AssetManagement.Dto;
+@using System.Globalization;
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.Extensions.Primitives;
+
+@inject ILogger<AllEmployeeGrid> logger
+@inject NavigationManager NavigationManager
+@inject HttpClient HttpClient
+@inject AppClient _appClient
+@inject IJSRuntime JSRuntime
+
+
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="pg-head">
+    <div class="pg-head-l">
+        <span class="pg-head-ic"><i class="bi bi-people-fill"></i></span>
+        <div class="pg-head-t">
+            <h3>Employees</h3>
+            <span class="pg-head-sub">Manage employees, onboarding and transfers.</span>
+        </div>
+    </div>
+    <div class="pg-head-actions">
+        @* Each shown only to whoever the server lets act (employee.manage, employee.transfer,
+           onboarding.view); someone who can only look sees the directory. *@
+        <RequirePermission Permission="@Permissions.Employees.Manage">
+            <a href="employee-config" class="btn btn-primary btn-sm">
+                <i class="fa fa-plus" aria-hidden="true"></i> Employee
+            </a>
+            <InputFile id="importFile" OnChange="@(e => UploadFiles(e.File))" accept=".xlsx" class="d-none" />
+            <label for="importFile" class="btn btn-outline-primary btn-sm mb-0">
+                <i class="fa fa-download"></i> Import Employees
+            </label>
+            <a href="sample-data/Employee_Template.xlsx" title="Employee Template" class="btn btn-outline-info btn-sm mb-0">
+                <i class="fa fa-cloud-download me-1"></i> Template
+            </a>
+        </RequirePermission>
+        <RequirePermission Permission="@Permissions.Employees.Transfer">
+            <a href="EmployeeTransfer" class="btn btn-outline-warning btn-sm">Employee Transfer</a>
+        </RequirePermission>
+        <RequirePermission Permission="@Permissions.Onboarding.View">
+            <a href="newOnboarding" class="btn btn-outline-secondary btn-sm">New Onboard</a>
+        </RequirePermission>
+    </div>
+</div>
+
+@* The dashboard's drill-downs (/employees/{cmp}/{label}) are the same grid with a fixed filter. *@
+<EmployeesGrid @ref="employeesGridRef" Company="@cmp" Label="@label" />
+
+<div>
+    <ImportViewDailog Title="Import Employees" Show="show" OnCloseDialog="CloseDailogBox">
+        @if (employees?.Count() > 0)
+        {
+            <div style="padding-top: -45%">
+                @if (!Imported)
+                {
+                    <ImportEmployee DataList="employees"></ImportEmployee>
+                    <div style="text-align:center;" class="mt-4">
+                        <button @onclick="ImportEmployess" class="btn btn-outline-primary">Import</button>
+                        <button @onclick="CloseDailogBox" class="btn btn-outline-danger"> Close </button>
+                    </div>
+                }
+                else
+                {
+                    @Message
+                    <div style="text-align:center;" class="mt-4">
+                        <button @onclick="CloseDailogBox" class="btn btn-outline-danger"> Close.</button>
+                    </div>
+                }
+            </div>
+        }
+        else
+        {
+            @if (string.IsNullOrEmpty(Message))
+            {
+                <div>No data found</div>
+            }
+            else
+            { 
+                @Message
+            }
+            <br />
+            <div style="text-align:center;" class="mt-4">
+                <button @onclick="CloseDailogBox" class="btn btn-outline-danger"> Close </button>
+            </div>
+        }
+    </ImportViewDailog>
+</div>
+
+@code {
+    [Parameter]
+    public string cmp { get; set; }
+    [Parameter]
+    public string label { get; set; }
+
+    private EmployeesGrid employeesGridRef;
+    private bool show = false;
+    string Message = string.Empty;
+    string MessageBody = "Thank you!";
+    bool IsError = false;
+    bool IsSuccess = false;
+    bool TaskCompleted = false;
+    bool Imported = false;
+    List<EmployeeImport> employees = new List<EmployeeImport>();
+    int MaxAllowedFileSize = 512000;
+int NumberOfColumnInSheet = 30;
+private List<ClientBreadcrumbItem> breadcrumbItems = new();
+
+    protected override void OnInitialized()
+    {
+        breadcrumbItems = new()
+        {
+            new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+            new ClientBreadcrumbItem { Text = "Employees", IsActive = true }
+        };
+    }
+
+    IBrowserFile files;
+    private async void UploadFiles(IBrowserFile files)
+    {
+        IsError = false;
+        Message = string.Empty;
+        string ErrorMessage = string.Empty;
+        TaskCompleted = false;
+        show = false;
+        employees.Clear();
+        var file = files;
+        int count = 0;
+        int ErrorCount = 0;
+        try
+        {
+            show = true;
+            Message = "Please wait...";
+            if (files.Size > MaxAllowedFileSize)
+            {
+                TaskCompleted = true;
+                Message = $"File size is greater then {MaxAllowedFileSize / 1024} Kb";
+                StateHasChanged();
+                return;
+            }
+
+            using (MemoryStream ms = new MemoryStream())
+            {
+                // copy data from file to memory stream
+                await file.OpenReadStream().CopyToAsync(ms);
+                // positions the cursor at the beginning of the memory stream
+                ms.Position = 0;
+
+                // open the Excel document using OpenXML
+                using (SpreadsheetDocument spreadsheetDocument = SpreadsheetDocument.Open(ms, false))
+                {
+                    // get the first sheet of the workbook
+                    WorksheetPart worksheetPart = spreadsheetDocument.WorkbookPart.WorksheetParts.First();
+                    Worksheet worksheet = worksheetPart.Worksheet;
+
+                    // Find the dimensions of the worksheet
+                    SheetData sheetData = worksheet.GetFirstChild<SheetData>();
+                    if (worksheet.SheetDimension == null)
+                    {
+                        Message = "There is some preblem in sheet, Please check.";
+                        TaskCompleted = true;
+                        StateHasChanged();
+                        return;
+                    }
+                    string dimensions = worksheet.SheetDimension.Reference.Value;
+
+                    // Extract the number of columns from the dimensions
+                    int lastColumnIndex = 0;
+                    try
+                    {
+                        lastColumnIndex = GetLastColumnIndex(dimensions);                        
+                    }
+                    catch(Exception ex)
+                    {
+                        TaskCompleted = true;
+                        Message = ex.Message;
+                        StateHasChanged();
+                        return;
+                    }
+                    if (lastColumnIndex != NumberOfColumnInSheet)
+                    {
+                        TaskCompleted = true;
+                        Message = $"Sheet column mismatch or invalid sheet!";
+                        StateHasChanged();
+                        return;
+                    }
+
+                    // iterate over the rows in the sheet
+                    foreach (DocumentFormat.OpenXml.Spreadsheet.Row row in worksheet.Descendants<DocumentFormat.OpenXml.Spreadsheet.Row>())
+                    {
+                        count++;
+
+                        // skip the header row
+                        if (row.RowIndex.Value == 1) continue;
+
+                        // create a new EmployeeImport object
+                        EmployeeImport employee = new EmployeeImport();
+
+                        // iterate over the cells in the row
+                        foreach (Cell cell in row.Descendants<Cell>())
+                        {
+                            // get the value of the cell
+                            string value = cell.InnerText;
+                            if (cell.DataType != null && cell.DataType.Value == CellValues.SharedString)
+                            {
+                                SharedStringItem ssi = spreadsheetDocument.WorkbookPart.SharedStringTablePart.SharedStringTable.Elements<SharedStringItem>().ElementAt(int.Parse(value));
+                                value = ssi.Text.Text;
+                            }
+
+                            // map the value of the cell to the corresponding property of the EmployeeImport object
+                            string column = Regex.Match(cell.CellReference.Value, "[A-Z]+").Value;
+                            try
+                            {
+                                switch (column)
+                                {
+                                    case "A":
+                                        employee.CompanyCode = value.ToUpper().Trim();
+                                        break;
+                                    case "B":
+                                        employee.EmployeeId = value.Trim();
+                                        break;
+                                    case "C":
+                                        employee.EmployeeName = value.Trim();
+                                        break;
+                                    case "D":
+                                        employee.fatherName = value.Trim();
+                                        break;
+                                    case "E":
+                                        employee.Status = (EmployeeStatus)Enum.Parse(typeof(EmployeeStatus), value.Trim());
+                                        break;
+                                    case "F":
+                                        employee.EmailId = value.Trim();
+                                        break;
+                                    case "G":
+                                        employee.MobileNumber = value.Trim();
+                                        break;
+                                    case "H":
+                                        employee.PermanentAddress = value.Trim();
+                                        break;
+                                    case "I":
+                                        employee.PState = value.Trim();
+                                        break;
+                                    case "J":
+                                        employee.PCountry = value.Trim();
+                                        break;
+                                    case "K":
+                                        employee.PPin = value.Trim();
+                                        break;
+                                    case "L":
+                                        employee.CurrentAddress = value.Trim();
+                                        break;
+                                    case "M":
+                                        employee.CState = value.Trim();
+                                        break;
+                                    case "N":
+                                        employee.CCountry = value.Trim();
+                                        break;
+                                    case "O":
+                                        employee.CPin = value.Trim();
+                                        break;
+                                    case "P":
+                                        DateTime dateOfBirth = DateTime.FromOADate(double.Parse(value));
+                                        string formattedDateOfBirth = dateOfBirth.ToDisplayDate();
+                                        employee.DateOfBirth = DateTime.ParseExact(formattedDateOfBirth, "dd/MM/yyyy", CultureInfo.InvariantCulture);
+                                        break;
+                                    case "Q":
+                                        employee.AadhaarNumber = value.Trim();
+                                        break;
+                                    case "R":
+                                        employee.PANNumber = value.Trim();
+                                        break;
+                                    case "S":
+                                        employee.UANNo = value.Trim();
+                                        break;
+                                    case "T":
+                                        employee.EmpBankName = value.Trim();
+                                        break;
+                                    case "U":
+                                        employee.EmpAccountName = value.Trim();
+                                        break;
+                                    case "V":
+                                        employee.EmpBankAccNumber = value.Trim();
+                                        break;
+                                    case "W":
+                                        employee.EmpBankIfsc = value.Trim();
+                                        break;
+                                    case "X":
+                                        employee.EmergencyContactNumber = value.Trim();
+                                        break;
+                                    case "Y":
+                                        double excelDateOfJoin = double.Parse(value);
+                                        employee.DateOfJoin = DateTime.FromOADate(excelDateOfJoin);
+                                        break;
+                                    case "Z":
+                                        if (value == "")
+                                        {
+                                            value = "01-01-0001";
+                                            DateTime dateOfLeaving = DateTime.ParseExact(value, "dd-MM-yyyy", CultureInfo.InvariantCulture);
+                                            employee.DateOfLeaving = dateOfLeaving;
+                                        }
+                                        else
+                                        {                                        
+                                            employee.DateOfLeaving = DateTime.FromOADate(double.Parse(value));
+                                        }
+                                        break;          
+                                    case "AA":
+                                        employee.Designation = value.Trim();
+                                        break;
+                                    case "AB":
+                                        employee.ReportingTo = value.Trim();
+                                        break;
+                                    case "AC":
+                                        employee.EmployeeCategory = value.Trim();
+                                        break;
+                                    case "AD":
+                                        employee.Department = (Departments)Enum.Parse(typeof(Departments), value.Trim());
+                                        break;
+                                }
+                            }
+                            catch(Exception ex)
+                            {
+                                IsError = true;
+                                ErrorMessage += $"\n{++ErrorCount} : " + ex.Message + $" Check Row {row.RowIndex.Value} and Column {column}\n";
+                                if (count >= worksheet.Descendants<DocumentFormat.OpenXml.Spreadsheet.Row>().Count())
+                                {
+                                    employees.Clear();
+                                    show = true;
+                                    TaskCompleted = true;
+                                    Message = ErrorMessage;                                 
+                                    StateHasChanged();
+                                    return;
+                                }
+
+                            }
+                        }
+
+                        employee.Validate();
+                        if (employee.ValidationErrMsg is not null)
+                        {
+                            IsError = true;
+                            ErrorMessage += $"\n{++ErrorCount} : " + employee.ValidationErrMsg + $" Check {employee.EmployeeName} Data \n";
+                            if (count >= worksheet.Descendants<DocumentFormat.OpenXml.Spreadsheet.Row>().Count())
+                            {
+                                employees.Clear();
+                                show = true;
+                                TaskCompleted = true;                               
+                                Message = ErrorMessage;
+                                StateHasChanged();
+                                return;
+                            }
+                        }
+                        if (!employees.Any(i => i.EmailId == employee.EmailId))
+                            employees.Add(employee);
+                    }
+
+                    show = true;
+                    TaskCompleted = true;
+                    StateHasChanged();
+                }
+
+
+            }
+        }
+        catch (ArgumentException ex)
+        {
+            //logger.LogError("Error occurred while importing employees : {0}", ex.Message);
+            Message = ex.Message;
+            show = true;
+            TaskCompleted = true;
+            StateHasChanged();
+        }
+    }
+
+    public async Task ImportEmployess()
+    {
+        var response = await _appClient.UpsertImportEmployeeAsync(employees);
+        if (response.IsSuccess)
+        {
+            employees = response.Result;
+            Message = "Successfully Imported/Updated";
+            Imported = true;
+        }
+        else
+        {
+            Message = response.Message;
+            Imported = true;
+        }
+    }
+
+    private async Task CloseDailogBox()
+    {
+        show = false;
+        IsError = false;
+        Message = string.Empty;
+        employees.Clear();
+        TaskCompleted = false;
+        Imported = false;
+        if (employeesGridRef is not null) await employeesGridRef.RefreshAsync();
+    }
+
+    private int GetLastColumnIndex(string dimensions)
+    {
+        string[] dimensionsSplit = dimensions.Split(':');
+        string lastCellReference = dimensionsSplit[1];
+        string columnName = Regex.Replace(lastCellReference, @"\d", "");
+        int columnIndex = 0;
+        int power = 1;
+        for (int i = columnName.Length - 1; i >= 0; i--)
+        {
+            char character = columnName[i];
+            columnIndex += (character - 'A' + 1) * power;
+            power *= 26;
+        }
+        return columnIndex;
+    }
+}

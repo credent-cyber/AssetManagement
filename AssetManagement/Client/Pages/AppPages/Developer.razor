@@ -1,0 +1,1577 @@
+@page "/developer"
+@using AssetManagement.Client.Shared
+@using AssetManagement.Dto.External
+@using Microsoft.AspNetCore.Authorization
+@inject HttpClient Http
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+@attribute [Authorize]
+
+<Breadcrumb Items="breadcrumbItems" />
+
+<style>
+    .dev-hero {
+        position: relative;
+        overflow: hidden;
+        border-radius: 16px;
+        padding: 30px 32px;
+        margin-bottom: 24px;
+        color: #fff;
+        background: #0f172a;
+        background-image: 
+            radial-gradient(at 0% 0%, rgba(13, 148, 136, 0.45) 0px, transparent 50%),
+            radial-gradient(at 100% 100%, rgba(3, 105, 161, 0.45) 0px, transparent 50%),
+            radial-gradient(at 50% 0%, rgba(79, 70, 229, 0.25) 0px, transparent 50%);
+        box-shadow: 0 10px 30px -10px rgba(15, 23, 42, 0.3);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+        .dev-hero::after {
+            content: "";
+            position: absolute;
+            right: -70px;
+            top: -70px;
+            width: 230px;
+            height: 230px;
+            background: rgba(255, 255, 255, 0.08);
+            border-radius: 50%;
+        }
+
+    .dev-hero-inner {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        gap: 20px;
+        flex-wrap: wrap;
+    }
+
+    .dev-hero-icon {
+        width: 58px;
+        height: 58px;
+        border-radius: 16px;
+        background: rgba(255, 255, 255, 0.15);
+        backdrop-filter: blur(8px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 28px;
+        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.15);
+    }
+
+    .dev-hero h4 { font-weight: 800; margin: 0; letter-spacing: -0.3px; }
+    .dev-hero p { margin: 4px 0 0; font-size: 13.5px; color: rgba(255,255,255,0.8); }
+
+    .dev-hero-facts { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+    .dev-hero-facts .fact { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14); border-radius: 10px; padding: 8px 14px; display: flex; flex-direction: column; gap: 3px; min-width: 120px; }
+    .dev-hero-facts .fl { font-size: 10px; text-transform: uppercase; letter-spacing: 0.6px; color: rgba(255,255,255,0.6); font-weight: 700; }
+    .dev-hero-facts .fv { font-size: 13px; color: #fff; font-weight: 600; font-family: ui-monospace, Menlo, Consolas, monospace; word-break: break-all; }
+
+    .dev-tabs {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 24px;
+    }
+
+    .dev-tab {
+        border: 1px solid var(--color-border);
+        background: var(--color-surface);
+        color: var(--color-text-muted);
+        border-radius: 999px;
+        padding: 8px 18px;
+        font-size: 13.5px;
+        font-weight: 600;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+        .dev-tab:hover {
+            background: var(--color-surface-alt);
+            color: var(--color-text);
+            transform: translateY(-1px);
+            box-shadow: 0 4px 10px rgba(0,0,0,0.04);
+        }
+
+        .dev-tab.active {
+            background: var(--color-primary);
+            border-color: var(--color-primary);
+            color: #fff;
+            box-shadow: 0 4px 12px rgba(13, 148, 136, 0.35);
+        }
+
+    .dev-card {
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        border-radius: 16px;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.02);
+        margin-bottom: 24px;
+        overflow: hidden;
+        transition: box-shadow 0.2s ease;
+    }
+        .dev-card:hover {
+            box-shadow: 0 6px 24px rgba(0, 0, 0, 0.04);
+        }
+
+    .dev-card-head {
+        padding: 18px 24px;
+        border-bottom: 1px solid var(--color-border);
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        background: var(--color-surface-alt);
+    }
+
+        .dev-card-head i { color: var(--color-primary); font-size: 19px; }
+
+        .dev-card-head h5 { margin: 0; font-size: 16px; font-weight: 700; color: var(--color-text); }
+
+    .dev-card-body { padding: 24px; }
+
+    .dev-card-body p { font-size: 14px; color: var(--color-text-muted); line-height: 1.65; }
+
+    .dev-steps { counter-reset: step; list-style: none; padding: 0; margin: 0; }
+
+    .dev-steps li {
+        position: relative;
+        padding: 0 0 16px 44px;
+        font-size: 14px;
+        color: var(--color-text);
+        line-height: 1.6;
+    }
+
+        .dev-steps li::before {
+            counter-increment: step;
+            content: counter(step);
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            background: var(--color-primary-soft);
+            color: var(--color-primary);
+            font-weight: 700;
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid var(--color-primary-soft-border);
+        }
+
+        .dev-steps li:last-child { padding-bottom: 0; }
+
+    .dev-kv {
+        display: grid;
+        grid-template-columns: 160px 1fr;
+        gap: 8px 16px;
+        font-size: 14px;
+    }
+
+        .dev-kv .k { color: var(--color-text-subtle); font-weight: 600; }
+        .dev-kv .v { color: var(--color-text); }
+
+    .dev-endpoint {
+        border: 1px solid var(--color-border);
+        border-radius: 12px;
+        margin-bottom: 16px;
+        overflow: hidden;
+        background: var(--color-surface);
+        box-shadow: 0 2px 6px rgba(0,0,0,0.01);
+        transition: all 0.2s ease;
+    }
+        .dev-endpoint.get:hover {
+            border-color: rgba(16, 185, 129, 0.4);
+            box-shadow: 0 4px 14px rgba(16, 185, 129, 0.05);
+        }
+        .dev-endpoint.post:hover {
+            border-color: rgba(79, 70, 229, 0.4);
+            box-shadow: 0 4px 14px rgba(79, 70, 229, 0.05);
+        }
+        .dev-endpoint.delete:hover {
+            border-color: rgba(239, 68, 68, 0.4);
+            box-shadow: 0 4px 14px rgba(239, 68, 68, 0.05);
+        }
+
+    .dev-endpoint-head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 14px 18px;
+        background: var(--color-surface-alt);
+        border-bottom: 1px solid var(--color-border);
+        flex-wrap: wrap;
+    }
+
+    .dev-method {
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.8px;
+        padding: 4px 10px;
+        border-radius: 6px;
+        color: #fff;
+        text-transform: uppercase;
+    }
+
+        .dev-method.get {
+            background: rgba(16, 185, 129, 0.12);
+            color: #10b981;
+            border: 1px solid rgba(16, 185, 129, 0.25);
+        }
+        .dev-method.post {
+            background: rgba(79, 70, 229, 0.12);
+            color: #6366f1;
+            border: 1px solid rgba(79, 70, 229, 0.25);
+        }
+        .dev-method.delete {
+            background: rgba(239, 68, 68, 0.12);
+            color: #ef4444;
+            border: 1px solid rgba(239, 68, 68, 0.25);
+        }
+
+    .dev-path {
+        font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--color-text);
+    }
+
+    .dev-auth-badge {
+        margin-left: auto;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--color-text-muted);
+        border: 1px solid var(--color-border);
+        border-radius: 999px;
+        padding: 3px 11px;
+        background: var(--color-surface);
+    }
+
+    .dev-endpoint-body { padding: 16px 18px; }
+
+        .dev-endpoint-body .desc { font-size: 13.5px; color: var(--color-text-muted); margin-bottom: 12px; line-height: 1.5; }
+
+    /* Code Block IDE-style Wrapper */
+    .dev-code-wrapper {
+        position: relative;
+        border-radius: 12px;
+        background: #090d16;
+        border: 1px solid rgba(255, 255, 255, 0.06);
+        margin: 12px 0 16px;
+        overflow: hidden;
+        box-shadow: 0 4px 16px rgba(0,0,0,0.18);
+    }
+    .dev-code-header {
+        display: flex;
+        align-items: center;
+        padding: 10px 16px;
+        background: #0e1320;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    }
+    .dev-mac-dots {
+        display: flex;
+        gap: 6px;
+    }
+        .dev-mac-dots .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+            .dev-mac-dots .dot.red { background: #ef4444; }
+            .dev-mac-dots .dot.yellow { background: #f59e0b; }
+            .dev-mac-dots .dot.green { background: #10b981; }
+    .dev-code-lang {
+        margin-left: 14px;
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        color: rgba(255, 255, 255, 0.35);
+        letter-spacing: 0.8px;
+    }
+    .dev-copy-btn-floating {
+        margin-left: auto;
+        border: none;
+        background: transparent;
+        color: rgba(255, 255, 255, 0.5);
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 8px;
+        border-radius: 6px;
+        transition: all 0.15s ease;
+    }
+        .dev-copy-btn-floating:hover {
+            color: #fff;
+            background: rgba(255, 255, 255, 0.08);
+        }
+
+    .dev-code {
+        background: #090d16;
+        color: #cbd5e1;
+        border: none;
+        padding: 16px 20px;
+        font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', ui-monospace, monospace;
+        font-size: 12.5px;
+        line-height: 1.65;
+        overflow-x: auto;
+        margin: 0;
+        white-space: pre;
+    }
+    .dev-code::-webkit-scrollbar {
+        height: 8px;
+        width: 8px;
+    }
+    .dev-code::-webkit-scrollbar-track {
+        background: #090d16;
+    }
+    .dev-code::-webkit-scrollbar-thumb {
+        background: #1f2937;
+        border-radius: 4px;
+    }
+    .dev-code::-webkit-scrollbar-thumb:hover {
+        background: #374151;
+    }
+
+    .dev-code-label {
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.8px;
+        color: var(--color-text-subtle);
+        margin: 16px 0 8px;
+    }
+
+    .dev-copy-btn {
+        border: 1px solid var(--color-border);
+        background: var(--color-surface);
+        color: var(--color-text-muted);
+        border-radius: 7px;
+        padding: 5px 11px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+    }
+
+        .dev-copy-btn:hover { background: var(--color-surface-alt); color: var(--color-text); }
+
+    /* API key management */
+    .dev-toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding: 16px 20px;
+        border-bottom: 1px solid var(--color-border);
+    }
+
+    .dev-add-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        border: none;
+        background: var(--color-primary);
+        color: #fff;
+        font-size: 13.5px;
+        font-weight: 600;
+        padding: 9px 16px;
+        border-radius: 9px;
+        cursor: pointer;
+    }
+
+        .dev-add-btn:hover { background: var(--color-primary-hover); }
+
+    .dev-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13.5px; }
+
+        .dev-table thead th {
+            text-align: left;
+            padding: 11px 20px;
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: var(--color-text-subtle);
+            border-bottom: 1px solid var(--color-border);
+        }
+
+        .dev-table tbody td { padding: 12px 20px; border-bottom: 1px solid var(--color-border); color: var(--color-text); vertical-align: middle; }
+
+        .dev-table tbody tr:last-child td { border-bottom: none; }
+
+    .dev-key-code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12.5px;
+        background: var(--color-surface-alt);
+        border: 1px solid var(--color-border);
+        border-radius: 6px;
+        padding: 3px 8px;
+        color: var(--color-text);
+    }
+
+    .dev-status {
+        font-size: 10.5px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+    }
+    .dev-status::before {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        display: inline-block;
+    }
+    .dev-status.on { background: rgba(16, 185, 129, 0.1); color: #10b981; }
+    .dev-status.on::before { background: #10b981; box-shadow: 0 0 6px #10b981; }
+    .dev-status.off { background: rgba(239, 68, 68, 0.1); color: #ef4444; }
+    .dev-status.off::before { background: #ef4444; box-shadow: 0 0 6px #ef4444; }
+
+    .dev-mini-btn {
+        border: 1px solid var(--color-border);
+        background: var(--color-surface);
+        border-radius: 7px;
+        padding: 5px 10px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        color: var(--color-text-muted);
+    }
+
+        .dev-mini-btn:hover { background: var(--color-surface-alt); color: var(--color-text); }
+
+        .dev-mini-btn.danger { color: var(--color-danger); }
+        .dev-mini-btn.danger:hover { background: var(--color-danger-soft); border-color: var(--color-danger); }
+
+    .dev-empty { text-align: center; padding: 40px 20px; color: var(--color-text-muted); }
+        .dev-empty i { font-size: 32px; color: var(--color-text-subtle); display: block; margin-bottom: 8px; }
+
+    .dev-alert {
+        display: flex; align-items: center; gap: 10px;
+        padding: 12px 16px; border-radius: 11px; margin: 16px 20px; font-size: 13.5px; font-weight: 500;
+        border: 1px solid transparent;
+    }
+        .dev-alert.ok { background: var(--color-success-soft); color: var(--color-success); border-color: var(--color-success); }
+        .dev-alert.err { background: var(--color-danger-soft); color: var(--color-danger); border-color: var(--color-danger); }
+
+    .dev-reveal {
+        margin: 16px 20px;
+        border: 1px dashed var(--color-warning);
+        background: var(--color-warning-soft);
+        border-radius: 12px;
+        padding: 16px;
+    }
+
+        .dev-reveal .t { font-weight: 700; color: var(--color-text); font-size: 14px; display: flex; align-items: center; gap: 8px; }
+        .dev-reveal .s { font-size: 12.5px; color: var(--color-text-muted); margin: 4px 0 10px; }
+
+        .dev-reveal .keybox {
+            display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+            background: #0f172a; color: #e2e8f0; border-radius: 9px; padding: 10px 12px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; word-break: break-all;
+        }
+
+    /* Modal */
+    .dev-modal-overlay {
+        position: fixed; inset: 0; z-index: 1080; background: rgba(15,23,42,0.55); backdrop-filter: blur(2px);
+        display: flex; align-items: flex-start; justify-content: center; padding-top: 90px;
+    }
+
+    .dev-modal {
+        width: 100%; max-width: 460px; background: var(--color-surface); border: 1px solid var(--color-border);
+        border-radius: 16px; box-shadow: var(--shadow-lg); overflow: hidden;
+    }
+    .dev-modal.wide {
+        max-width: 820px;
+    }
+    .dev-modal-grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 24px;
+    }
+    @@media (min-width: 768px) {
+        .dev-modal-grid {
+            grid-template-columns: 1fr 1.2fr;
+        }
+        .dev-modal-grid-divider {
+            border-left: 1px solid var(--color-border);
+            padding-left: 24px;
+        }
+    }
+    .dev-modal-section-title {
+        font-size: 12px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.8px;
+        color: var(--color-text-muted);
+        margin-bottom: 14px;
+        padding-bottom: 6px;
+        border-bottom: 1px solid var(--color-border);
+    }
+
+    .dev-modal-head { display: flex; align-items: center; gap: 12px; padding: 18px 20px; border-bottom: 1px solid var(--color-border); }
+        .dev-modal-head h5 { margin: 0; font-size: 16px; font-weight: 700; color: var(--color-text); }
+        .dev-modal-close { margin-left: auto; border: none; background: transparent; color: var(--color-text-muted); width: 30px; height: 30px; border-radius: 8px; cursor: pointer; }
+        .dev-modal-close:hover { background: var(--color-surface-alt); }
+
+    .dev-modal-body { padding: 20px; }
+
+    .dev-field { margin-bottom: 16px; }
+        .dev-field label { display: block; font-size: 12.5px; font-weight: 600; color: var(--color-text); margin-bottom: 6px; }
+        .dev-field input {
+            width: 100%; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--color-border);
+            background: var(--color-surface); color: var(--color-text); font-size: 13.5px; outline: none;
+        }
+            .dev-field input:focus { border-color: var(--color-primary); box-shadow: var(--focus-ring); }
+
+    .dev-modal-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 20px; background: var(--color-surface-alt); border-top: 1px solid var(--color-border); }
+
+    .dev-scopes { display: flex; flex-direction: column; gap: 8px; }
+
+    .dev-scope {
+        display: flex; align-items: center; gap: 10px; cursor: pointer;
+        border: 1px solid var(--color-border); border-radius: 9px; padding: 9px 11px; margin: 0;
+        transition: all 0.15s ease;
+    }
+        .dev-scope:hover { background: var(--color-surface-alt); }
+        .dev-scope.on { background: var(--color-primary-soft); border-color: var(--color-primary-soft-border); }
+        .dev-scope input { width: 16px; height: 16px; accent-color: var(--color-primary); }
+        .dev-scope-text { display: flex; flex-direction: column; line-height: 1.3; }
+        .dev-scope-name { font-size: 13px; font-weight: 600; color: var(--color-text); }
+        .dev-scope-code { font-size: 11px; color: var(--color-text-subtle); font-family: ui-monospace, Menlo, Consolas, monospace; }
+
+    .dev-scope-pill {
+        display: inline-block; font-size: 10.5px; font-weight: 600;
+        background: var(--color-surface-alt); color: var(--color-text-muted);
+        border: 1px solid var(--color-border); border-radius: 999px; padding: 1px 8px; margin: 2px 3px 0 0;
+        font-family: ui-monospace, Menlo, Consolas, monospace;
+    }
+    .dev-scope-pill.full { background: var(--color-warning-soft); color: var(--color-warning); border-color: var(--color-warning); }
+
+    .dev-lbl { display: block; font-size: 12px; font-weight: 600; color: var(--color-text-muted); margin-bottom: 5px; }
+    .dev-inp {
+        width: 100%; padding: 9px 11px; border-radius: 9px; border: 1px solid var(--color-border);
+        background: var(--color-surface); color: var(--color-text); font-size: 13px; outline: none;
+    }
+        .dev-inp:focus { border-color: var(--color-primary); box-shadow: var(--focus-ring); }
+
+    .dev-btn-ghost { border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-text); padding: 9px 16px; border-radius: 9px; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+    .dev-btn-primary { border: none; background: var(--color-primary); color: #fff; padding: 9px 18px; border-radius: 9px; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+        .dev-btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+</style>
+
+<div class="dev-hero">
+    <div class="dev-hero-inner">
+        <div class="dev-hero-icon"><img src="/assets/img/nav3d/developer.svg" style="width: 32px; height: 32px; object-fit: contain; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.25));" alt="" /></div>
+        <div>
+            <h4>Developer &amp; API</h4>
+            <p>Everything a mobile / partner app needs to integrate — login &amp; SSO, profiles, leave and attendance.</p>
+        </div>
+    </div>
+    <div class="dev-hero-facts">
+        <div class="fact"><span class="fl">Base URL</span><span class="fv">@ApiBase</span></div>
+        <div class="fact"><span class="fl">Machine auth</span><span class="fv">X-Api-Key header</span></div>
+        <div class="fact"><span class="fl">User auth</span><span class="fv">Bearer JWT (HS256)</span></div>
+        <div class="fact"><span class="fl">Token lifetime</span><span class="fv">@ExpiryMinutes min · refresh @RefreshDays d</span></div>
+    </div>
+</div>
+
+<div class="dev-tabs">
+    <button class="dev-tab @(Tab == "overview" ? "active" : "")" @onclick='() => Tab = "overview"'><img src="/assets/img/nav3d/documents.svg" style="width: 16px; height: 16px; object-fit: contain;" alt="" /> Overview</button>
+    <button class="dev-tab @(Tab == "endpoints" ? "active" : "")" @onclick='() => Tab = "endpoints"'><img src="/assets/img/nav3d/developer.svg" style="width: 16px; height: 16px; object-fit: contain;" alt="" /> Endpoints</button>
+    <button class="dev-tab @(Tab == "samples" ? "active" : "")" @onclick='() => Tab = "samples"'><img src="/assets/img/nav3d/reports.svg" style="width: 16px; height: 16px; object-fit: contain;" alt="" /> Code Samples</button>
+    <button class="dev-tab @(Tab == "keys" ? "active" : "")" @onclick='() => LoadKeysTab()'><img src="/assets/img/nav3d/config.svg" style="width: 16px; height: 16px; object-fit: contain;" alt="" /> API Keys</button>
+</div>
+
+@if (Tab == "overview")
+{
+    <div class="dev-card">
+        <div class="dev-card-head"><i class="bi bi-diagram-3"></i><h5>How it works</h5></div>
+        <div class="dev-card-body">
+            <p>
+                This API lets a <strong>partner .NET backend</strong> authenticate a <strong>mobile app's users</strong>
+                against Asset Management and receive a signed token plus the user's full profile. The Asset Management
+                web app itself keeps its own separate login — this token flow is <strong>only</strong> for external apps.
+            </p>
+            <ol class="dev-steps">
+                <li>The mobile app collects the user's Asset Management <strong>email &amp; password</strong> and sends them to your partner backend.</li>
+                <li>Your backend calls <span class="dev-key-code">POST /api/external/auth/login</span> with its secret <span class="dev-key-code">X-Api-Key</span> header, forwarding the credentials.</li>
+                <li>Asset Management validates the user and responds with a <strong>JWT bearer token</strong> and the user's profile (name, DOB, designation, department, manager, profile photo, roles).</li>
+                <li>Your backend returns the token &amp; profile to the mobile app. The mobile app stores the token and can later call <span class="dev-key-code">GET /api/external/users/me</span> to refresh its data.</li>
+            </ol>
+            <p style="margin-top:12px">
+                <strong>Microsoft SSO instead of a password:</strong> the mobile app can sign the user in
+                with Microsoft (MSAL, using <em>this</em> app's Azure client id) and post the resulting
+                id token to <span class="dev-key-code">POST /api/external/auth/microsoft</span> — same token
+                response, no password. The user's account must have <strong>SSO login</strong> enabled on the
+                Users &amp; Access page.
+            </p>
+        </div>
+    </div>
+
+    <div class="dev-card">
+        <div class="dev-card-head"><i class="bi bi-shield-lock"></i><h5>Authentication model</h5></div>
+        <div class="dev-card-body">
+            <div class="dev-kv">
+                <div class="k">Base URL</div><div class="v"><span class="dev-key-code">@ApiBase</span></div>
+                <div class="k">Machine auth</div><div class="v">Every request must send a valid <span class="dev-key-code">X-Api-Key</span> header (created below in <strong>API Keys</strong>).</div>
+                <div class="k">User auth</div><div class="v">The <span class="dev-key-code">/users/me</span> endpoint also needs the user's <span class="dev-key-code">Authorization: Bearer &lt;token&gt;</span> from login.</div>
+                <div class="k">Token type</div><div class="v">JWT (HS256), expires in @ExpiryMinutes minutes.</div>
+                <div class="k">Transport</div><div class="v">HTTPS only. Never embed the API key in the mobile app — keep it on your backend.</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="dev-card">
+        <div class="dev-card-head"><i class="bi bi-key"></i><h5>API scopes</h5></div>
+        <div class="dev-card-body">
+            <p style="margin-top:0;">Each API key is granted a set of scopes. A key can only call endpoints whose scope it holds — grant a mobile integration just the scopes it needs.</p>
+            <div class="table-responsive">
+                <table class="dev-table" style="border:1px solid var(--color-border);border-radius:12px;overflow:hidden;">
+                    <thead><tr><th style="width:230px;">Scope</th><th>Grants</th></tr></thead>
+                    <tbody>
+                        @foreach (var s in AssetManagement.Dto.External.ApiScopes.All)
+                        {
+                            <tr>
+                                <td><span class="dev-key-code">@s</span></td>
+                                <td style="color:var(--color-text-muted);">@AssetManagement.Dto.External.ApiScopes.Describe(s)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+}
+else if (Tab == "endpoints")
+{
+    <div class="dev-card">
+        <div class="dev-card-head"><i class="bi bi-hdd-network"></i><h5>API endpoints</h5></div>
+        <div class="dev-card-body">
+
+            <div class="dev-endpoint post">
+                <div class="dev-endpoint-head">
+                    <span class="dev-method post">POST</span>
+                    <span class="dev-path">/api/external/auth/login</span>
+                    <span class="dev-auth-badge">API Key</span>
+                </div>
+                <div class="dev-endpoint-body">
+                    <div class="desc">Validates a user's credentials and returns a bearer token + full profile.</div>
+                    <div class="dev-code-label">Request body</div>
+                    <div class="dev-code-wrapper">
+                        <div class="dev-code-header">
+                            <div class="dev-mac-dots"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span></div>
+                            <span class="dev-code-lang">JSON Payload</span>
+                        </div>
+                        <pre class="dev-code">@RequestLoginBody</pre>
+                    </div>
+                    <div class="dev-code-label">Response 200</div>
+                    <div class="dev-code-wrapper">
+                        <div class="dev-code-header">
+                            <div class="dev-mac-dots"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span></div>
+                            <span class="dev-code-lang">JSON Response</span>
+                        </div>
+                        <pre class="dev-code">@ResponseLoginBody</pre>
+                    </div>
+                </div>
+            </div>
+
+            <div class="dev-endpoint post">
+                <div class="dev-endpoint-head">
+                    <span class="dev-method post">POST</span>
+                    <span class="dev-path">/api/external/auth/microsoft</span>
+                    <span class="dev-auth-badge">API Key · login</span>
+                </div>
+                <div class="dev-endpoint-body">
+                    <div class="desc">
+                        Microsoft SSO for mobile. The app signs the user in with Microsoft itself (MSAL,
+                        against <em>this</em> app's Azure registration) and posts the resulting <span class="dev-key-code">idToken</span>.
+                        The server validates it against the tenant and, if the matching account is active
+                        and has <strong>SSO login</strong> enabled on the Users &amp; Access page, returns the
+                        same bearer token + profile as password login — so a passwordless SSO user can sign in.
+                        Accounts without SSO permission are rejected with <span class="dev-key-code">403 sso_not_permitted</span>.
+                    </div>
+                    <div class="dev-code-label">Request body</div>
+                    <div class="dev-code-wrapper">
+                        <div class="dev-code-header">
+                            <div class="dev-mac-dots"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span></div>
+                            <span class="dev-code-lang">JSON Payload</span>
+                        </div>
+                        <pre class="dev-code">{ "idToken": "&lt;Microsoft id token from MSAL&gt;" }</pre>
+                    </div>
+                    <div class="dev-code-label">Response 200</div>
+                    <div class="dev-code-wrapper">
+                        <div class="dev-code-header">
+                            <div class="dev-mac-dots"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span></div>
+                            <span class="dev-code-lang">JSON Response</span>
+                        </div>
+                        <pre class="dev-code">@ResponseLoginBody</pre>
+                    </div>
+                </div>
+            </div>
+
+            <div class="dev-endpoint post">
+                <div class="dev-endpoint-head">
+                    <span class="dev-method post">POST</span>
+                    <span class="dev-path">/api/external/auth/refresh</span>
+                    <span class="dev-auth-badge">API Key · login</span>
+                </div>
+                <div class="dev-endpoint-body">
+                    <div class="desc">Exchanges a refresh token for a new access token. The old refresh token is rotated (revoked) and a new one returned — so the mobile app stays signed in without re-entering the password (refresh valid @RefreshDays days).</div>
+                    <div class="dev-code-label">Request body</div>
+                    <div class="dev-code-wrapper">
+                        <div class="dev-code-header">
+                            <div class="dev-mac-dots"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span></div>
+                            <span class="dev-code-lang">JSON Payload</span>
+                        </div>
+                        <pre class="dev-code">{ "refreshToken": "&lt;refreshToken&gt;" }</pre>
+                    </div>
+                    <div class="dev-code-label">Response 200</div>
+                    <div class="dev-code-wrapper">
+                        <div class="dev-code-header">
+                            <div class="dev-mac-dots"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span></div>
+                            <span class="dev-code-lang">JSON Response</span>
+                        </div>
+                        <pre class="dev-code">{
+  "accessToken": "eyJhbGci...",
+  "tokenType": "Bearer",
+  "expiresInSeconds": 7200,
+  "expiresAtUtc": "2026-07-13T14:00:00Z",
+  "refreshToken": "&lt;new rotated refresh token&gt;",
+  "refreshTokenExpiresAtUtc": "2026-08-12T12:00:00Z"
+}</pre>
+                    </div>
+                </div>
+            </div>
+
+            <div class="dev-endpoint post">
+                <div class="dev-endpoint-head">
+                    <span class="dev-method post">POST</span>
+                    <span class="dev-path">/api/external/auth/logout</span>
+                    <span class="dev-auth-badge">API Key · login</span>
+                </div>
+                <div class="dev-endpoint-body">
+                    <div class="desc">Revokes a refresh token so it can no longer be used. Call on sign-out.</div>
+                    <div class="dev-code-label">Request body</div>
+                    <div class="dev-code-wrapper">
+                        <div class="dev-code-header">
+                            <div class="dev-mac-dots"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span></div>
+                            <span class="dev-code-lang">JSON Payload</span>
+                        </div>
+                        <pre class="dev-code">{ "refreshToken": "&lt;refreshToken&gt;" }</pre>
+                    </div>
+                </div>
+            </div>
+
+            <div class="dev-endpoint get">
+                <div class="dev-endpoint-head">
+                    <span class="dev-method get">GET</span>
+                    <span class="dev-path">/api/external/users/me</span>
+                    <span class="dev-auth-badge">API Key · profile.read + Bearer</span>
+                </div>
+                <div class="dev-endpoint-body">
+                    <div class="desc">Returns the profile of the user the bearer token was issued for.</div>
+                    <div class="dev-code-label">Headers</div>
+                    <div class="dev-code-wrapper">
+                        <div class="dev-code-header">
+                            <div class="dev-mac-dots"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span></div>
+                            <span class="dev-code-lang">HTTP Headers</span>
+                        </div>
+                        <pre class="dev-code">X-Api-Key: am_live_your_partner_key
+Authorization: Bearer &lt;accessToken&gt;</pre>
+                    </div>
+                </div>
+            </div>
+
+            <div class="dev-endpoint get">
+                <div class="dev-endpoint-head">
+                    <span class="dev-method get">GET</span>
+                    <span class="dev-path">/api/external/users/by-code/{employeeCode}</span>
+                    <span class="dev-auth-badge">API Key · profile.read</span>
+                </div>
+                <div class="dev-endpoint-body">
+                    <div class="desc">Server-to-server profile lookup by employee code (no user token required).</div>
+                </div>
+            </div>
+
+            <div class="dev-endpoint get">
+                <div class="dev-endpoint-head">
+                    <span class="dev-method get">GET</span>
+                    <span class="dev-path">/api/external/users?search=&amp;page=1&amp;pageSize=25</span>
+                    <span class="dev-auth-badge">API Key · profile.roster</span>
+                </div>
+                <div class="dev-endpoint-body">
+                    <div class="desc">Paged roster of all user profiles. Filter with <span class="dev-key-code">search</span> (name, code, email, designation, department). Max page size 200.</div>
+                    <div class="dev-code-label">Response 200</div>
+                    <div class="dev-code-wrapper">
+                        <div class="dev-code-header">
+                            <div class="dev-mac-dots"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span></div>
+                            <span class="dev-code-lang">JSON Response</span>
+                        </div>
+                        <pre class="dev-code">{
+  "items": [ { /* ExternalUserProfile */ } ],
+  "page": 1,
+  "pageSize": 25,
+  "total": 342,
+  "totalPages": 14
+}</pre>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <div class="dev-card">
+        <div class="dev-card-head"><i class="bi bi-calendar-check"></i><h5>Leave Management (SharePoint-backed)</h5></div>
+        <div class="dev-card-body">
+            <p style="margin-top:0;">All leave endpoints require the user's <strong>Bearer token</strong> (actions are tied to the signed-in user, never a client-supplied email) plus an API key with the matching scope.</p>
+
+            <div class="dev-endpoint get">
+                <div class="dev-endpoint-head"><span class="dev-method get">GET</span><span class="dev-path">/api/external/leave/my</span><span class="dev-auth-badge">leave.read + Bearer</span></div>
+                <div class="dev-endpoint-body"><div class="desc">The signed-in user's leave requests + a per-type used-days summary.</div></div>
+            </div>
+            <div class="dev-endpoint get">
+                <div class="dev-endpoint-head"><span class="dev-method get">GET</span><span class="dev-path">/api/external/leave/pending-approvals</span><span class="dev-auth-badge">leave.approve + Bearer</span></div>
+                <div class="dev-endpoint-body"><div class="desc">Requests awaiting the user's approval.</div></div>
+            </div>
+            <div class="dev-endpoint get">
+                <div class="dev-endpoint-head"><span class="dev-method get">GET</span><span class="dev-path">/api/external/leave/team</span><span class="dev-auth-badge">leave.read + Bearer</span></div>
+                <div class="dev-endpoint-body"><div class="desc">All requests routed to the user as approver (any status).</div></div>
+            </div>
+            <div class="dev-endpoint post">
+                <div class="dev-endpoint-head"><span class="dev-method post">POST</span><span class="dev-path">/api/external/leave/apply</span><span class="dev-auth-badge">leave.apply + Bearer</span></div>
+                <div class="dev-endpoint-body">
+                    <div class="desc">Submit a new leave request for the signed-in user.</div>
+                    <div class="dev-code-label">Request body</div>
+                    <div class="dev-code-wrapper">
+                        <div class="dev-code-header">
+                            <div class="dev-mac-dots"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span></div>
+                            <span class="dev-code-lang">JSON Payload</span>
+                        </div>
+                        <pre class="dev-code">{
+  "leaveType": "Casual",
+  "fromDate": "2026-08-01",
+  "toDate": "2026-08-03",
+  "days": 3,
+  "reason": "Family function",
+  "approverEmail": null   // optional; defaults to the applicant's manager
+}</pre>
+                    </div>
+                </div>
+            </div>
+            <div class="dev-endpoint post">
+                <div class="dev-endpoint-head"><span class="dev-method post">POST</span><span class="dev-path">/api/external/leave/{itemId}/approve</span><span class="dev-auth-badge">leave.approve + Bearer</span></div>
+                <div class="dev-endpoint-body"><div class="desc">Approve a request (only the assigned approver may act). Body: <span class="dev-key-code">{ "comment": "..." }</span></div></div>
+            </div>
+            <div class="dev-endpoint post">
+                <div class="dev-endpoint-head"><span class="dev-method post">POST</span><span class="dev-path">/api/external/leave/{itemId}/reject</span><span class="dev-auth-badge">leave.approve + Bearer</span></div>
+                <div class="dev-endpoint-body"><div class="desc">Reject a request. Body: <span class="dev-key-code">{ "comment": "..." }</span></div></div>
+            </div>
+
+            <div style="font-size:12.5px;color:var(--color-text-muted);margin-top:6px;">
+                <i class="bi bi-info-circle"></i> Configure the SharePoint list &amp; Graph credentials in <strong>Configuration → Integrations</strong> before using these.
+            </div>
+        </div>
+    </div>
+
+    <div class="dev-card">
+        <div class="dev-card-head"><i class="bi bi-fingerprint"></i><h5>Attendance</h5></div>
+        <div class="dev-card-body">
+            <p style="margin-top:0;">All attendance endpoints need the user's <strong>Bearer token</strong> plus an API key with the matching scope. The check-in / check-out call is the geo-verified, mandatory-photo punch — send the device location, an accuracy value, a base64 photo, and the local capture time in one request.</p>
+
+            <div class="dev-endpoint post">
+                <div class="dev-endpoint-head"><span class="dev-method post">POST</span><span class="dev-path">/api/external/attendance/check-in</span><span class="dev-auth-badge">attendance.punch + Bearer</span></div>
+                <div class="dev-endpoint-body">
+                    <div class="desc">Punch in. Rejected if outside the work-location radius, if consent hasn't been granted, if the photo is missing, or if GPS accuracy is too poor. Returns the refreshed "today" view. <span class="dev-path">/check-out</span>, <span class="dev-path">/break/start</span> and <span class="dev-path">/break/end</span> take the same body.</div>
+                    <div class="dev-code-label">Request body (PunchDto)</div>
+                    <div class="dev-code-wrapper">
+                        <div class="dev-code-header">
+                            <div class="dev-mac-dots"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span></div>
+                            <span class="dev-code-lang">JSON Payload</span>
+                        </div>
+                        <pre class="dev-code">{
+  "latitude": 28.6139,
+  "longitude": 77.2090,
+  "accuracyMeters": 12.5,
+  "photoBase64": "&lt;JPEG/PNG bytes, base64&gt;",
+  "occurredAt": "2026-07-20T09:32:11+05:30",   // device local capture time (offline-safe)
+  "note": null
+}</pre>
+                    </div>
+                </div>
+            </div>
+
+            <div class="dev-endpoint get">
+                <div class="dev-endpoint-head"><span class="dev-method get">GET</span><span class="dev-path">/api/external/attendance/today</span><span class="dev-auth-badge">attendance.read + Bearer</span></div>
+                <div class="dev-endpoint-body"><div class="desc">Today's status: check-in/out times, worked &amp; break minutes, late/overtime, whether an open session is running.</div></div>
+            </div>
+            <div class="dev-endpoint get">
+                <div class="dev-endpoint-head"><span class="dev-method get">GET</span><span class="dev-path">/api/external/attendance/summary?year=&amp;month=</span><span class="dev-auth-badge">attendance.read + Bearer</span></div>
+                <div class="dev-endpoint-body"><div class="desc">Monthly roll-up: present / absent / leave / holiday days, worked and overtime minutes. Defaults to the current month.</div></div>
+            </div>
+            <div class="dev-endpoint get">
+                <div class="dev-endpoint-head"><span class="dev-method get">GET</span><span class="dev-path">/api/external/attendance/my-history?from=&amp;to=</span><span class="dev-auth-badge">attendance.read + Bearer</span></div>
+                <div class="dev-endpoint-body"><div class="desc">Per-day rows for a date range (defaults to the last 30 days). Dates are <span class="dev-key-code">yyyy-MM-dd</span>.</div></div>
+            </div>
+
+            <div class="dev-endpoint get">
+                <div class="dev-endpoint-head"><span class="dev-method get">GET</span><span class="dev-path">/api/external/attendance/consent</span><span class="dev-auth-badge">attendance.read + Bearer</span></div>
+                <div class="dev-endpoint-body"><div class="desc">Whether the user has accepted the location/photo consent. Grant with <span class="dev-path">POST /consent</span> <span class="dev-key-code">{ "version": "v1" }</span> (scope <span class="dev-key-code">attendance.punch</span>); revoke with <span class="dev-path">POST /consent/withdraw</span>. Consent is required before the first punch.</div></div>
+            </div>
+            <div class="dev-endpoint get">
+                <div class="dev-endpoint-head"><span class="dev-method get">GET</span><span class="dev-path">/api/external/attendance/photo/{name}</span><span class="dev-auth-badge">attendance.read + Bearer</span></div>
+                <div class="dev-endpoint-body"><div class="desc">Streams a stored punch photo (only ones the user is allowed to see, by scope).</div></div>
+            </div>
+
+            <div class="dev-endpoint get">
+                <div class="dev-endpoint-head"><span class="dev-method get">GET</span><span class="dev-path">/api/external/attendance/my-regularizations</span><span class="dev-auth-badge">attendance.read + Bearer</span></div>
+                <div class="dev-endpoint-body"><div class="desc">The user's own correction requests.</div></div>
+            </div>
+            <div class="dev-endpoint post">
+                <div class="dev-endpoint-head"><span class="dev-method post">POST</span><span class="dev-path">/api/external/attendance/regularize</span><span class="dev-auth-badge">attendance.punch + Bearer</span></div>
+                <div class="dev-endpoint-body">
+                    <div class="desc">Raise a correction for a missed/wrong punch.</div>
+                    <div class="dev-code-label">Request body</div>
+                    <div class="dev-code-wrapper">
+                        <div class="dev-code-header">
+                            <div class="dev-mac-dots"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span></div>
+                            <span class="dev-code-lang">JSON Payload</span>
+                        </div>
+                        <pre class="dev-code">{
+  "date": "2026-07-18",
+  "requestedCheckIn": "2026-07-18T09:30:00",
+  "requestedCheckOut": "2026-07-18T18:30:00",
+  "reasonCode": "MissedPunch",   // MissedPunch | WrongTime | OnDuty | WFH | Other
+  "reason": "Forgot to check in"
+}</pre>
+                    </div>
+                </div>
+            </div>
+            <div class="dev-endpoint post">
+                <div class="dev-endpoint-head"><span class="dev-method post">POST</span><span class="dev-path">/api/external/attendance/regularize/{id}/withdraw</span><span class="dev-auth-badge">attendance.punch + Bearer</span></div>
+                <div class="dev-endpoint-body"><div class="desc">Cancel a pending correction you raised.</div></div>
+            </div>
+
+            <div class="dev-code-label" style="color:var(--color-primary);"><i class="bi bi-people"></i> Manager / admin</div>
+            <div class="dev-endpoint get">
+                <div class="dev-endpoint-head"><span class="dev-method get">GET</span><span class="dev-path">/api/external/attendance/list?date=&amp;page=1&amp;pageSize=25&amp;search=</span><span class="dev-auth-badge">attendance.read + Bearer</span></div>
+                <div class="dev-endpoint-body"><div class="desc">A day's attendance for the people the signed-in user's scope reaches.</div></div>
+            </div>
+            <div class="dev-endpoint get">
+                <div class="dev-endpoint-head"><span class="dev-method get">GET</span><span class="dev-path">/api/external/attendance/regularizations?status=</span><span class="dev-auth-badge">attendance.approve + Bearer</span></div>
+                <div class="dev-endpoint-body"><div class="desc">Correction requests the user can approve. <span class="dev-key-code">status</span> = Pending | Approved | Rejected | Cancelled.</div></div>
+            </div>
+            <div class="dev-endpoint post">
+                <div class="dev-endpoint-head"><span class="dev-method post">POST</span><span class="dev-path">/api/external/attendance/regularizations/{id}/decide</span><span class="dev-auth-badge">attendance.approve + Bearer</span></div>
+                <div class="dev-endpoint-body"><div class="desc">Approve or reject a correction. Body: <span class="dev-key-code">{ "approve": true, "note": "..." }</span></div></div>
+            </div>
+        </div>
+    </div>
+}
+else if (Tab == "samples")
+{
+    <div class="dev-card">
+        <div class="dev-card-head"><i class="bi bi-terminal"></i><h5>Code samples</h5></div>
+        <div class="dev-card-body">
+            <div class="d-flex align-items-center gap-2 mb-3">
+                <span class="text-muted small fw-bold text-uppercase me-2">Language:</span>
+                <button class="dev-tab @(sampleLang == "curl" ? "active" : "")" style="padding: 4px 12px; font-size: 12.5px; border-radius: 20px;" @onclick='() => sampleLang = "curl"'>cURL</button>
+                <button class="dev-tab @(sampleLang == "csharp" ? "active" : "")" style="padding: 4px 12px; font-size: 12.5px; border-radius: 20px;" @onclick='() => sampleLang = "csharp"'>C# (.NET)</button>
+                <button class="dev-tab @(sampleLang == "js" ? "active" : "")" style="padding: 4px 12px; font-size: 12.5px; border-radius: 20px;" @onclick='() => sampleLang = "js"'>JavaScript</button>
+                <button class="dev-tab @(sampleLang == "python" ? "active" : "")" style="padding: 4px 12px; font-size: 12.5px; border-radius: 20px;" @onclick='() => sampleLang = "python"'>Python</button>
+            </div>
+
+            @if (sampleLang == "curl")
+            {
+                <div class="d-flex align-items-center justify-content-between">
+                    <div class="dev-code-label" style="margin-top:0;">cURL — SSO login</div>
+                    <button class="dev-copy-btn" @onclick='() => Copy(CurlLogin)'><i class="bi bi-clipboard"></i> Copy</button>
+                </div>
+                <pre class="dev-code">@CurlLogin</pre>
+
+                <div class="d-flex align-items-center justify-content-between">
+                    <div class="dev-code-label">cURL — get current user</div>
+                    <button class="dev-copy-btn" @onclick='() => Copy(CurlMe)'><i class="bi bi-clipboard"></i> Copy</button>
+                </div>
+                <pre class="dev-code">@CurlMe</pre>
+
+                <div class="d-flex align-items-center justify-content-between">
+                    <div class="dev-code-label">cURL — refresh the access token</div>
+                    <button class="dev-copy-btn" @onclick='() => Copy(CurlRefresh)'><i class="bi bi-clipboard"></i> Copy</button>
+                </div>
+                <pre class="dev-code">@CurlRefresh</pre>
+
+                <div class="dev-code-label" style="color:var(--color-primary);"><i class="bi bi-calendar-check"></i> Leave Management</div>
+
+                <div class="d-flex align-items-center justify-content-between">
+                    <div class="dev-code-label" style="margin-top:6px;">cURL — my leave requests</div>
+                    <button class="dev-copy-btn" @onclick='() => Copy(CurlLeaveMy)'><i class="bi bi-clipboard"></i> Copy</button>
+                </div>
+                <pre class="dev-code">@CurlLeaveMy</pre>
+
+                <div class="d-flex align-items-center justify-content-between">
+                    <div class="dev-code-label">cURL — apply for leave</div>
+                    <button class="dev-copy-btn" @onclick='() => Copy(CurlLeaveApply)'><i class="bi bi-clipboard"></i> Copy</button>
+                </div>
+                <pre class="dev-code">@CurlLeaveApply</pre>
+
+                <div class="d-flex align-items-center justify-content-between">
+                    <div class="dev-code-label">cURL — approve a request (approver only)</div>
+                    <button class="dev-copy-btn" @onclick='() => Copy(CurlLeaveApprove)'><i class="bi bi-clipboard"></i> Copy</button>
+                </div>
+                <pre class="dev-code">@CurlLeaveApprove</pre>
+
+                <div class="dev-code-label" style="color:var(--color-primary);"><i class="bi bi-fingerprint"></i> Attendance</div>
+
+                <div class="d-flex align-items-center justify-content-between">
+                    <div class="dev-code-label" style="margin-top:6px;">cURL — geo + photo check-in</div>
+                    <button class="dev-copy-btn" @onclick='() => Copy(CurlCheckIn)'><i class="bi bi-clipboard"></i> Copy</button>
+                </div>
+                <pre class="dev-code">@CurlCheckIn</pre>
+
+                <div class="d-flex align-items-center justify-content-between">
+                    <div class="dev-code-label">cURL — today's status</div>
+                    <button class="dev-copy-btn" @onclick='() => Copy(CurlAttToday)'><i class="bi bi-clipboard"></i> Copy</button>
+                </div>
+                <pre class="dev-code">@CurlAttToday</pre>
+            }
+            else if (sampleLang == "csharp")
+            {
+                <div class="d-flex align-items-center justify-content-between">
+                    <div class="dev-code-label" style="margin-top:0;">C# — partner backend proxying the mobile login</div>
+                    <button class="dev-copy-btn" @onclick='() => Copy(CsharpLogin)'><i class="bi bi-clipboard"></i> Copy</button>
+                </div>
+                <pre class="dev-code">@CsharpLogin</pre>
+
+                <div class="d-flex align-items-center justify-content-between">
+                    <div class="dev-code-label">C# — get current user profile</div>
+                    <button class="dev-copy-btn" @onclick='() => Copy(CsharpMe)'><i class="bi bi-clipboard"></i> Copy</button>
+                </div>
+                <pre class="dev-code">@CsharpMe</pre>
+            }
+            else if (sampleLang == "js")
+            {
+                <div class="d-flex align-items-center justify-content-between">
+                    <div class="dev-code-label" style="margin-top:0;">JavaScript (Fetch) — SSO login</div>
+                    <button class="dev-copy-btn" @onclick='() => Copy(JsLogin)'><i class="bi bi-clipboard"></i> Copy</button>
+                </div>
+                <pre class="dev-code">@JsLogin</pre>
+
+                <div class="d-flex align-items-center justify-content-between">
+                    <div class="dev-code-label">JavaScript (Fetch) — get current user profile</div>
+                    <button class="dev-copy-btn" @onclick='() => Copy(JsMe)'><i class="bi bi-clipboard"></i> Copy</button>
+                </div>
+                <pre class="dev-code">@JsMe</pre>
+            }
+            else if (sampleLang == "python")
+            {
+                <div class="d-flex align-items-center justify-content-between">
+                    <div class="dev-code-label" style="margin-top:0;">Python — SSO login</div>
+                    <button class="dev-copy-btn" @onclick='() => Copy(PythonLogin)'><i class="bi bi-clipboard"></i> Copy</button>
+                </div>
+                <pre class="dev-code">@PythonLogin</pre>
+
+                <div class="d-flex align-items-center justify-content-between">
+                    <div class="dev-code-label">Python — get current user profile</div>
+                    <button class="dev-copy-btn" @onclick='() => Copy(PythonMe)'><i class="bi bi-clipboard"></i> Copy</button>
+                </div>
+                <pre class="dev-code">@PythonMe</pre>
+            }
+        </div>
+    </div>
+}
+else if (Tab == "keys")
+{
+    <div class="dev-card">
+        <div class="dev-toolbar">
+            <div>
+                <h5 style="margin:0;font-size:15.5px;font-weight:700;color:var(--color-text);">API Keys</h5>
+                <div style="font-size:12.5px;color:var(--color-text-muted);">Keys authenticate partner backends. Store only on the server side.</div>
+            </div>
+            <button class="dev-add-btn" @onclick="OpenCreate"><i class="bi bi-plus-lg"></i> Generate Key</button>
+        </div>
+
+        @if (!string.IsNullOrEmpty(alertMsg))
+        {
+            <div class="dev-alert @(alertIsError ? "err" : "ok")">
+                <i class="bi @(alertIsError ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill")"></i>
+                <span>@alertMsg</span>
+            </div>
+        }
+
+        @if (!string.IsNullOrEmpty(revealedKey))
+        {
+            <div class="dev-reveal">
+                <div class="t"><i class="bi bi-shield-exclamation" style="color:var(--color-warning);"></i> Copy your new key now</div>
+                <div class="s">This is the only time the full key is shown. Store it securely — it cannot be retrieved again.</div>
+                <div class="keybox">
+                    <span style="flex:1;">@revealedKey</span>
+                    <button class="dev-copy-btn" style="background:#1e293b;color:#e2e8f0;border-color:#334155;" @onclick='() => Copy(revealedKey)'><i class="bi bi-clipboard"></i> Copy</button>
+                </div>
+            </div>
+        }
+
+        @* The spinner only for the first load: after a revoke or delete the grid stays and takes the
+           new list, rather than vanishing and coming back on page one. *@
+        @if (loadingKeys && !keysLoadedOnce)
+        {
+            <div class="d-flex justify-content-center my-4 py-3"><div class="loader-progress"></div></div>
+        }
+        else
+        {
+            <NexGrid TItem="ApiClientDto"
+                     Caption="API keys"
+                     Items="clients"
+                     Columns="clientColumns"
+                     RowKey="c => c.Id"
+                     Actions="clientActions"
+                     OnAction="HandleClientAction"
+                     Flat="true"
+                     SearchPlaceholder="Search API keys…"
+                     EmptyText="No API keys yet. Generate a key to let a partner backend connect."
+                     ExportFileName="ApiKeys"
+                     StorageKey="grid.apikeys" />
+        }
+    </div>
+}
+
+@if (showCreate)
+{
+    <div class="dev-modal-overlay" @onclick="() => showCreate = false">
+        <div class="dev-modal wide" @onclick:stopPropagation="true">
+            <div class="dev-modal-head">
+                <h5>Generate API Key</h5>
+                <button class="dev-modal-close" @onclick="() => showCreate = false"><i class="bi bi-x-lg"></i></button>
+            </div>
+            <div class="dev-modal-body">
+                <div class="dev-modal-grid">
+                    <div>
+                        <div class="dev-modal-section-title">Client Details</div>
+                        <div class="dev-field">
+                            <label>Client name</label>
+                            <input @bind="newName" placeholder="e.g. Mobile Backend (Production)" />
+                        </div>
+                        <div class="dev-field">
+                            <label>Expiry date <span style="color:var(--color-text-subtle);font-weight:400;">(optional)</span></label>
+                            <input type="date" @bind="newExpiry" />
+                        </div>
+                    </div>
+
+                    <div class="dev-modal-grid-divider">
+                        <div class="dev-modal-section-title">Permissions (scopes)</div>
+                        <div class="dev-scopes" style="max-height: 280px; overflow-y: auto; padding-right: 4px;">
+                            @foreach (var scope in AssetManagement.Dto.External.ApiScopes.All)
+                            {
+                                <label class="dev-scope @(newScopes.Contains(scope) ? "on" : "")">
+                                    <input type="checkbox" checked="@newScopes.Contains(scope)"
+                                           @onchange="e => ToggleScope(scope, (bool)e.Value!)" />
+                                    <span class="dev-scope-text">
+                                        <span class="dev-scope-name">@AssetManagement.Dto.External.ApiScopes.Describe(scope)</span>
+                                        <span class="dev-scope-code">@scope</span>
+                                    </span>
+                                </label>
+                            }
+                        </div>
+                        <div style="font-size:11.5px;color:var(--color-text-subtle);margin-top:6px;">
+                            <i class="bi bi-info-circle"></i> Grant only what the client needs. Leave all unchecked for full access.
+                        </div>
+                    </div>
+                </div>
+
+                @if (!string.IsNullOrEmpty(createError))
+                {
+                    <div style="color:var(--color-danger);font-size:12.5px;margin-top:16px;">@createError</div>
+                }
+            </div>
+            <div class="dev-modal-foot">
+                <button class="dev-btn-ghost" @onclick="() => showCreate = false">Cancel</button>
+                <button class="dev-btn-primary" disabled="@creating" @onclick="CreateKey">@(creating ? "Generating…" : "Generate")</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Developer API", IsActive = true }
+    };
+
+    private string Tab = "overview";
+    private string ApiBase => Nav.BaseUri; // ends with '/'
+    private const int ExpiryMinutes = 120;
+    private const int RefreshDays = 30;
+
+    // API key state
+    private List<ApiClientDto> clients = new();
+
+    private static readonly IReadOnlyList<NexGridColumn<ApiClientDto>> clientColumns = new NexGridColumn<ApiClientDto>[]
+    {
+        new("Name", c => c.Name) { MinWidth = 160 },
+        new("Key", c => c.Last4) { Display = c => $"{c.KeyPrefix}…{c.Last4}", Sortable = false },
+        // An empty scope list means unrestricted, which is what the old pill said.
+        new("Scopes", c => c.Scopes == null || c.Scopes.Count == 0 ? "full access" : string.Join(", ", c.Scopes)) { MinWidth = 180 },
+        new("Status", c => c.IsActive ? "Active" : "Revoked")
+        {
+            Kind = NexGridCellKind.Badge,
+            BadgeClass = c => c.IsActive ? "bg-success" : "bg-secondary",
+            FilterOptions = new[] { "Active", "Revoked" }
+        },
+        new("Created", c => c.CreatedOn) { Display = c => c.CreatedOn.ToLocalTime().ToDisplayDate() },
+        new("Last used", c => c.LastUsedOn) { Display = c => c.LastUsedOn.HasValue ? c.LastUsedOn.Value.ToLocalTime().ToDisplayDateTime() : "—" },
+    };
+
+    private static readonly IReadOnlyList<NexGridAction<ApiClientDto>> clientActions = new NexGridAction<ApiClientDto>[]
+    {
+        new("revoke", "Revoke", "bi bi-slash-circle") { CssClass = "btn-outline-warning", Visible = c => c.IsActive },
+        new("activate", "Activate", "bi bi-check-circle") { CssClass = "btn-outline-success", Visible = c => !c.IsActive },
+        new("delete", "Delete", "bi bi-trash") { CssClass = "btn-outline-danger" },
+    };
+
+    private Task HandleClientAction(NexGridActionArgs<ApiClientDto> args) => args.Key switch
+    {
+        "revoke" => Revoke(args.Item.Id),
+        "activate" => Activate(args.Item.Id),
+        _ => Delete(args.Item.Id)
+    };
+    private bool loadingKeys = false;
+    private bool keysLoadedOnce = false;
+    private bool showCreate = false;
+    private string newName = string.Empty;
+    private DateTime? newExpiry = null;
+    private List<string> newScopes = new() { ApiScopes.Login, ApiScopes.ProfileRead };
+    private bool creating = false;
+    private string createError = string.Empty;
+    private string revealedKey = string.Empty;
+    private string alertMsg = string.Empty;
+    private bool alertIsError = false;
+    private string sampleLang = "curl";
+
+    // ---- Code samples (placeholders replaced with the live base URL) ----
+    private string CurlLogin => (@"curl -X POST ""{BASE}api/external/auth/login"" \
+  -H ""X-Api-Key: am_live_your_partner_key"" \
+  -H ""Content-Type: application/json"" \
+  -d '{""email"":""user@company.com"",""password"":""UserPassword1!""}'").Replace("{BASE}", ApiBase);
+
+    private string CurlMe => (@"curl ""{BASE}api/external/users/me"" \
+  -H ""X-Api-Key: am_live_your_partner_key"" \
+  -H ""Authorization: Bearer <accessToken>""").Replace("{BASE}", ApiBase);
+
+    private string CurlRefresh => (@"curl -X POST ""{BASE}api/external/auth/refresh"" \
+  -H ""X-Api-Key: am_live_your_partner_key"" \
+  -H ""Content-Type: application/json"" \
+  -d '{""refreshToken"":""<refreshToken>""}'").Replace("{BASE}", ApiBase);
+
+    private string CurlLeaveMy => (@"curl ""{BASE}api/external/leave/my"" \
+  -H ""X-Api-Key: am_live_your_partner_key"" \
+  -H ""Authorization: Bearer <accessToken>""").Replace("{BASE}", ApiBase);
+
+    private string CurlLeaveApply => (@"curl -X POST ""{BASE}api/external/leave/apply"" \
+  -H ""X-Api-Key: am_live_your_partner_key"" \
+  -H ""Authorization: Bearer <accessToken>"" \
+  -H ""Content-Type: application/json"" \
+  -d '{""leaveType"":""Casual"",""fromDate"":""2026-08-01"",""toDate"":""2026-08-03"",""days"":3,""reason"":""Family function""}'").Replace("{BASE}", ApiBase);
+
+    private string CurlLeaveApprove => (@"curl -X POST ""{BASE}api/external/leave/42/approve"" \
+  -H ""X-Api-Key: am_live_your_partner_key"" \
+  -H ""Authorization: Bearer <accessToken>"" \
+  -H ""Content-Type: application/json"" \
+  -d '{""comment"":""Approved. Enjoy!""}'").Replace("{BASE}", ApiBase);
+
+    private string CurlCheckIn => (@"curl -X POST ""{BASE}api/external/attendance/check-in"" \
+  -H ""X-Api-Key: am_live_your_partner_key"" \
+  -H ""Authorization: Bearer <accessToken>"" \
+  -H ""Content-Type: application/json"" \
+  -d '{""latitude"":28.6139,""longitude"":77.2090,""accuracyMeters"":12.5,""photoBase64"":""<base64>"",""occurredAt"":""2026-07-20T09:32:11+05:30""}'").Replace("{BASE}", ApiBase);
+
+    private string CurlAttToday => (@"curl ""{BASE}api/external/attendance/today"" \
+  -H ""X-Api-Key: am_live_your_partner_key"" \
+  -H ""Authorization: Bearer <accessToken>""").Replace("{BASE}", ApiBase);
+
+    private string CsharpLogin => (@"// Partner .NET backend: proxy the mobile login to Asset Management
+var http = new HttpClient();
+http.DefaultRequestHeaders.Add(""X-Api-Key"", ""am_live_your_partner_key"");
+
+var login = await http.PostAsJsonAsync(
+    ""{BASE}api/external/auth/login"",
+    new { email, password });
+
+if (!login.IsSuccessStatusCode)
+    return Unauthorized();
+
+// Contains AccessToken + Profile (name, DOB, designation, manager, photo…)
+var result = await login.Content.ReadFromJsonAsync<ExternalLoginResponse>();
+return Ok(result); // hand token + profile back to the mobile app").Replace("{BASE}", ApiBase);
+
+    private string JsLogin => (@"// JavaScript (Fetch API): login and retrieve accessToken + profile
+const response = await fetch(""{BASE}api/external/auth/login"", {
+  method: ""POST"",
+  headers: {
+    ""X-Api-Key"": ""am_live_your_partner_key"",
+    ""Content-Type"": ""application/json""
+  },
+  body: JSON.stringify({
+    email: ""user@company.com"",
+    password: ""UserPassword1!""
+  })
+});
+
+if (!response.ok) {
+  throw new Error(`Login failed: ${response.status}`);
+}
+
+const data = await response.json();
+console.log(""Access Token:"", data.accessToken);
+console.log(""Profile Info:"", data.profile);").Replace("{BASE}", ApiBase);
+
+    private string PythonLogin => (@"# Python: login and retrieve accessToken + profile
+import requests
+
+url = ""{BASE}api/external/auth/login""
+headers = {
+    ""X-Api-Key"": ""am_live_your_partner_key"",
+    ""Content-Type"": ""application/json""
+}
+payload = {
+    ""email"": ""user@company.com"",
+    ""password"": ""UserPassword1!""
+}
+
+response = requests.post(url, json=payload, headers=headers)
+if response.status_code == 200:
+    data = response.json()
+    print(""Access Token:"", data[""accessToken""])
+    print(""Profile Info:"", data[""profile""])
+else:
+    print(""Authentication failed:"", response.status_code, response.text)").Replace("{BASE}", ApiBase);
+
+    private string CsharpMe => (@"// C# (.NET): get current user profile details using the Bearer token
+using System.Net.Http.Headers;
+
+var http = new HttpClient();
+http.DefaultRequestHeaders.Add(""X-Api-Key"", ""am_live_your_partner_key"");
+http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(""Bearer"", accessToken);
+
+var response = await http.GetAsync(""{BASE}api/external/users/me"");
+if (response.IsSuccessStatusCode)
+{
+    var profile = await response.Content.ReadFromJsonAsync<ExternalUserProfile>();
+    Console.WriteLine($""User: {profile.FullName} - {profile.Designation}"");
+}").Replace("{BASE}", ApiBase);
+
+    private string JsMe => (@"// JavaScript (Fetch API): get current user profile details
+const response = await fetch(""{BASE}api/external/users/me"", {
+  method: ""GET"",
+  headers: {
+    ""X-Api-Key"": ""am_live_your_partner_key"",
+    ""Authorization"": ""Bearer <accessToken>""
+  }
+});
+
+if (response.ok) {
+  const profile = await response.json();
+  console.log(""Profile Info:"", profile);
+}").Replace("{BASE}", ApiBase);
+
+    private string PythonMe => (@"# Python: get current user profile details
+import requests
+
+url = ""{BASE}api/external/users/me""
+headers = {
+    ""X-Api-Key"": ""am_live_your_partner_key"",
+    ""Authorization"": ""Bearer <accessToken>""
+}
+
+response = requests.get(url, headers=headers)
+if response.status_code == 200:
+    profile = response.json()
+    print(""Profile Info:"", profile)
+else:
+    print(""Failed to fetch profile:"", response.status_code)").Replace("{BASE}", ApiBase);
+
+    private string RequestLoginBody = @"{
+  ""email"": ""user@company.com"",
+  ""password"": ""UserPassword1!""
+}";
+
+    private string ResponseLoginBody = @"{
+  ""accessToken"": ""eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."",
+  ""tokenType"": ""Bearer"",
+  ""expiresInSeconds"": 7200,
+  ""expiresAtUtc"": ""2026-07-13T12:00:00Z"",
+  ""refreshToken"": ""8f2c9d...(store securely, use to refresh)"",
+  ""refreshTokenExpiresAtUtc"": ""2026-08-12T12:00:00Z"",
+  ""profile"": {
+    ""employeeCode"": ""EMP001"",
+    ""fullName"": ""Jane Doe"",
+    ""email"": ""user@company.com"",
+    ""mobileNumber"": ""9876543210"",
+    ""gender"": ""Female"",
+    ""dateOfBirth"": ""1994-05-20T00:00:00"",
+    ""designation"": ""Software Engineer"",
+    ""department"": ""Engineering"",
+    ""dateOfJoining"": ""2022-01-10T00:00:00"",
+    ""status"": ""Active"",
+    ""companyCode"": ""CRD"",
+    ""profilePhotoUrl"": ""https://credenthr.credentinfotech.com/EmployeesZone/emp001.jpg"",
+    ""roles"": [""Employee""],
+    ""manager"": {
+      ""employeeCode"": ""EMP000"",
+      ""name"": ""John Manager"",
+      ""email"": ""manager@company.com"",
+      ""mobileNumber"": ""9876500000""
+    }
+  }
+}";
+
+    private async Task LoadKeysTab()
+    {
+        Tab = "keys";
+        if (!keysLoadedOnce)
+            await LoadKeys();
+    }
+
+    private async Task LoadKeys()
+    {
+        loadingKeys = true;
+        alertMsg = string.Empty;
+        try
+        {
+            clients = await Http.GetFromJsonAsync<List<ApiClientDto>>("api/Developer/api-clients") ?? new();
+            keysLoadedOnce = true;
+        }
+        catch (Exception ex)
+        {
+            alertMsg = $"Failed to load API keys: {ex.Message}";
+            alertIsError = true;
+        }
+        finally
+        {
+            loadingKeys = false;
+        }
+    }
+
+    private void OpenCreate()
+    {
+        newName = string.Empty;
+        newExpiry = null;
+        newScopes = new() { ApiScopes.Login, ApiScopes.ProfileRead };
+        createError = string.Empty;
+        showCreate = true;
+    }
+
+    private void ToggleScope(string scope, bool isChecked)
+    {
+        if (isChecked)
+        {
+            if (!newScopes.Contains(scope)) newScopes.Add(scope);
+        }
+        else
+        {
+            newScopes.Remove(scope);
+        }
+    }
+
+    private async Task CreateKey()
+    {
+        if (string.IsNullOrWhiteSpace(newName))
+        {
+            createError = "Please enter a client name.";
+            return;
+        }
+        creating = true;
+        createError = string.Empty;
+        try
+        {
+            var req = new CreateApiClientRequest { Name = newName.Trim(), ExpiresOn = newExpiry, Scopes = newScopes.ToList() };
+            var resp = await Http.PostAsJsonAsync("api/Developer/api-clients", req);
+            if (!resp.IsSuccessStatusCode)
+                throw new Exception($"Server returned {(int)resp.StatusCode}");
+
+            var created = await resp.Content.ReadFromJsonAsync<CreateApiClientResponse>();
+            showCreate = false;
+            revealedKey = created?.PlainTextKey ?? string.Empty;
+            alertMsg = "API key generated successfully.";
+            alertIsError = false;
+            await LoadKeys();
+        }
+        catch (Exception ex)
+        {
+            createError = $"Error: {ex.Message}";
+        }
+        finally
+        {
+            creating = false;
+        }
+    }
+
+    private async Task Revoke(int id)
+    {
+        if (!await Confirm("Revoke this API key? Partner backends using it will stop working immediately.")) return;
+        await Post($"api/Developer/api-clients/{id}/revoke", "API key revoked.");
+    }
+
+    private async Task Activate(int id)
+    {
+        await Post($"api/Developer/api-clients/{id}/activate", "API key re-activated.");
+    }
+
+    private async Task Delete(int id)
+    {
+        if (!await Confirm("Permanently delete this API key? This cannot be undone.")) return;
+        try
+        {
+            var resp = await Http.DeleteAsync($"api/Developer/api-clients/{id}");
+            if (!resp.IsSuccessStatusCode) throw new Exception($"Server returned {(int)resp.StatusCode}");
+            alertMsg = "API key deleted.";
+            alertIsError = false;
+            await LoadKeys();
+        }
+        catch (Exception ex)
+        {
+            alertMsg = $"Error: {ex.Message}";
+            alertIsError = true;
+        }
+    }
+
+    private async Task Post(string url, string okMsg)
+    {
+        try
+        {
+            var resp = await Http.PostAsync(url, null);
+            if (!resp.IsSuccessStatusCode) throw new Exception($"Server returned {(int)resp.StatusCode}");
+            alertMsg = okMsg;
+            alertIsError = false;
+            await LoadKeys();
+        }
+        catch (Exception ex)
+        {
+            alertMsg = $"Error: {ex.Message}";
+            alertIsError = true;
+        }
+    }
+
+    private async Task<bool> Confirm(string message) =>
+        await JS.InvokeAsync<bool>("confirm", message);
+
+    private async Task Copy(string text)
+    {
+        try { await JS.InvokeVoidAsync("navigator.clipboard.writeText", text); } catch { }
+    }
+}

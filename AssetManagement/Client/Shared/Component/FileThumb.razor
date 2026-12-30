@@ -1,0 +1,59 @@
+@* Compact file-upload preview thumbnail.
+   Shows an actual image thumbnail for uploaded images, a red PDF badge for PDFs,
+   a green check for a newly-selected file (before save), or a neutral "add"
+   icon when nothing is attached. Clicking an image triggers OnPreview, clicking
+   a document opens it in a new tab. *@
+
+@if (string.IsNullOrEmpty(ViewUrl) && !HasNewSelection)
+{
+    <span class="file-thumb file-thumb-empty" title="No file uploaded">
+        <i class="bi bi-file-earmark"></i>
+    </span>
+}
+else if (HasNewSelection && string.IsNullOrEmpty(ViewUrl))
+{
+    <span class="file-thumb file-thumb-new" title="File selected — save to upload">
+        <i class="bi bi-check-circle-fill"></i>
+    </span>
+}
+else if (IsImage(ViewUrl))
+{
+    <a class="file-thumb file-thumb-image" @onclick="OnPreviewInternal" @onclick:preventDefault="true" title="@PreviewTitle">
+        <img src="@ViewUrl" alt="Preview" loading="lazy" />
+    </a>
+}
+else
+{
+    <a class="file-thumb file-thumb-doc" href="@ViewUrl" target="_blank" rel="noopener noreferrer" title="@OpenTitle">
+        <i class="bi bi-file-earmark-pdf-fill"></i>
+        <span class="file-thumb-label">PDF</span>
+    </a>
+}
+
+@code {
+    /// <summary>Absolute or relative URL to the existing uploaded file. Empty if none yet.</summary>
+    [Parameter] public string ViewUrl { get; set; } = string.Empty;
+
+    /// <summary>True when the user has picked a new file in the InputFile but hasn't saved yet.</summary>
+    [Parameter] public bool HasNewSelection { get; set; }
+
+    /// <summary>Called when an image thumbnail is clicked (for zoom / lightbox).</summary>
+    [Parameter] public EventCallback<string> OnPreview { get; set; }
+
+    [Parameter] public string PreviewTitle { get; set; } = "Click to preview";
+    [Parameter] public string OpenTitle { get; set; } = "Open document";
+
+    private async Task OnPreviewInternal()
+    {
+        if (OnPreview.HasDelegate)
+            await OnPreview.InvokeAsync(ViewUrl);
+    }
+
+    private static bool IsImage(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return false;
+        var lower = url.ToLowerInvariant();
+        var ext = System.IO.Path.GetExtension(lower.Split('?')[0]);
+        return ext is ".jpg" or ".jpeg" or ".png" or ".gif" or ".webp" or ".bmp";
+    }
+}

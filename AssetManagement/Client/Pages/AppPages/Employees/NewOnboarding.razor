@@ -1,0 +1,34 @@
+﻿@page "/newOnboarding"
+
+@using AssetManagement.Client.Client;
+@using AssetManagement.Client.Pages.GridComponent
+@using AssetManagement.Client.Shared.Popup
+@using AssetManagement.Client.Shared
+@using AssetManagement.Dto.Models;
+@using System.Globalization;
+@inject AppClient client
+@inject IJSRuntime JSRuntime
+@inject NavigationManager NavigationManager
+@attribute [Authorize]
+
+<Breadcrumb Items="breadcrumbItems" />
+<div class="">
+    <div class="card shadow-sm">
+        <div class="card-body">
+            <EmployeeOnboardingGrid />
+        </div>
+    </div>
+</div>
+@code {
+    private List<ClientBreadcrumbItem> breadcrumbItems = new();
+
+    protected override void OnInitialized()
+    {
+        breadcrumbItems = new()
+        {
+            new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+            new ClientBreadcrumbItem { Text = "Employees", Url = "/employees" },
+            new ClientBreadcrumbItem { Text = "Onboarding", IsActive = true }
+        };
+    }
+}

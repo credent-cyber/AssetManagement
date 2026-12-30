@@ -1,0 +1,408 @@
+@using AssetManagement.Client.Modules.Leave
+@using AssetManagement.Dto.Modules.Leave
+@inject LeaveClient Client
+@inject ILogger<LeaveBalancesConfig> Logger
+
+@* Panel (hosted inside the Leave Settings hub) — server-paginated balances with search + allocation. *@
+<div class="lb">
+    @if (error is not null)
+    {
+        <div class="lb-note err"><i class="bi bi-exclamation-triangle"></i><span>@error</span><button @onclick="() => error = null"><i class="bi bi-x"></i></button></div>
+    }
+    @if (flash is not null)
+    {
+        <div class="lb-note ok"><i class="bi bi-check-circle-fill"></i><span>@flash</span><button @onclick="() => flash = null"><i class="bi bi-x"></i></button></div>
+    }
+
+    <!-- Allocation panel -->
+    <div class="in-card">
+        <div class="in-head"><i class="bi bi-sliders"></i><h5>Allocate entitlement</h5>
+            <select class="form-select form-select-sm lb-year" @bind="year" @bind:after="OnYearChanged">
+                @for (var y = CurrentFinancialYear - 1; y <= CurrentFinancialYear + 1; y++)
+                {
+                    <option value="@y">FY @y–@(y + 1)</option>
+                }
+            </select>
+        </div>
+        <div class="in-body lb-allocbody">
+            <div class="lb-field">
+                <label>Category</label>
+                <select class="form-select form-select-sm" @bind="allocTypeId">
+                    <option value="0" disabled>Choose…</option>
+                    @foreach (var t in types)
+                    {
+                        <option value="@t.Id">@t.Name (@t.Code)</option>
+                    }
+                </select>
+            </div>
+            <div class="lb-field lb-narrow">
+                <label>Days / year</label>
+                <input type="number" step="0.5" min="0" class="form-control form-control-sm" @bind="allocDays" />
+            </div>
+            <div class="lb-field">
+                <label>Apply to</label>
+                <div class="lb-seg">
+                    <button class="@(allocAll ? "on" : "")" @onclick="() => allocAll = true" title="Every employee matching the status filter">All matching (@total)</button>
+                    <button class="@(!allocAll ? "on" : "")" @onclick="() => allocAll = false">Selected (@selected.Count)</button>
+                </div>
+            </div>
+            <button class="btn btn-primary btn-sm lb-go" @onclick="Allocate" disabled="@(busy || allocTypeId == 0 || (!allocAll && selected.Count == 0))">
+                <i class="bi bi-check2"></i> Allocate
+            </button>
+            <div class="lb-roll">
+                <span>Year-end</span>
+                <button class="btn btn-outline-secondary btn-sm" @onclick="Rollover" disabled="@busy" title="Carry unused balances into @(year + 1)">
+                    <i class="bi bi-arrow-right-circle"></i> Roll @year → @(year + 1)
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Grid -->
+    <div class="in-card">
+        <div class="in-head">
+            <i class="bi bi-table"></i><h5>Balances for @year</h5>
+            <div class="lb-filters">
+                <select class="form-select form-select-sm lb-status" @bind="statusFilter" @bind:after="OnFilterChanged" title="Employee status">
+                    <option value="active">Active (no resigned)</option>
+                    <option value="Probation">Probation</option>
+                    <option value="Permanent">Permanent</option>
+                    <option value="Temporary">Temporary</option>
+                    <option value="Consultant">Consultant</option>
+                    <option value="Resigned">Resigned</option>
+                    <option value="all">All statuses</option>
+                </select>
+                <div class="lb-search">
+                    <i class="bi bi-search"></i>
+                    <input class="form-control form-control-sm" placeholder="Search name or code…" @bind="search" @bind:after="OnSearch" />
+                </div>
+            </div>
+        </div>
+        <div class="in-body p0">
+            @if (loading)
+            {
+                <div class="loader-container mt-3 mb-3"><div class="loader-progress"></div></div>
+            }
+            else if (rows.Count == 0)
+            {
+                <div class="lb-empty">No employees match.</div>
+            }
+            else
+            {
+                <div class="lb-scroll">
+                    <table class="lb-table">
+                        <thead>
+                            <tr>
+                                <th class="lb-check"><input type="checkbox" checked="@AllOnPageSelected" @onchange="TogglePage" /></th>
+                                <th>Employee</th>
+                                @foreach (var t in types)
+                                {
+                                    <th class="lb-num" title="@t.Name"><span class="lb-dot" style="background:@t.ColorHex"></span>@t.Code</th>
+                                }
+                                <th class="lb-num"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in rows)
+                            {
+                                <tr class="@(selected.Contains(r.EmployeeId) ? "sel" : "")">
+                                    <td class="lb-check"><input type="checkbox" checked="@selected.Contains(r.EmployeeId)" @onchange="e => Toggle(r.EmployeeId, (bool)e.Value!)" /></td>
+                                    <td class="lb-emp"><span class="lb-name">@r.EmployeeName</span><span class="lb-code">@r.EmployeeCode</span></td>
+                                    @foreach (var t in types)
+                                    {
+                                        var b = r.Balances.FirstOrDefault(x => x.LeaveTypeId == t.Id);
+                                        <td class="lb-num">
+                                            @if (b is null)
+                                            {
+                                                <span class="lb-dash">—</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="lb-avail">@b.Available.ToString("0.#")</span>
+                                                <span class="lb-of">/@((b.AnnualEntitled + b.CarryForward).ToString("0.#"))</span>
+                                            }
+                                        </td>
+                                    }
+                                    <td class="lb-num"><button class="lb-edit" @onclick="() => OpenEdit(r)" title="Edit this employee's balances"><i class="bi bi-pencil"></i></button></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="lb-foot">
+                    <span class="lb-count">@RangeText of @total employee(s)@(selected.Count > 0 ? $" · {selected.Count} selected" : "")</span>
+                    <div class="lb-pager">
+                        <button class="btn btn-sm btn-outline-secondary" @onclick="Prev" disabled="@(page <= 1 || loading)"><i class="bi bi-chevron-left"></i></button>
+                        <span class="lb-pageno">Page @(page) of @Math.Max(1, totalPages)</span>
+                        <button class="btn btn-sm btn-outline-secondary" @onclick="Next" disabled="@(page >= totalPages || loading)"><i class="bi bi-chevron-right"></i></button>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@if (editRow is not null)
+{
+    <div class="lb-backdrop" @onclick="() => editRow = null">
+        <div class="lb-modal" @onclick:stopPropagation="true">
+            <div class="lb-modal-head">
+                <i class="bi bi-wallet2"></i>
+                <div class="lb-modal-title"><span>@editRow.EmployeeName</span><small>@editRow.EmployeeCode · @year balances</small></div>
+                <button class="lb-modal-x" @onclick="() => editRow = null"><i class="bi bi-x-lg"></i></button>
+            </div>
+            <div class="lb-modal-body">
+                <table class="lb-edittable">
+                    <thead><tr><th>Category</th><th class="ta-c">Annual days</th><th class="ta-c">Carry forward</th></tr></thead>
+                    <tbody>
+                        @foreach (var en in editEntries)
+                        {
+                            <tr>
+                                <td><span class="lb-dot" style="background:@en.Color"></span>@en.Name</td>
+                                <td class="ta-c"><input type="number" step="0.5" min="0" class="form-control form-control-sm lb-eb" @bind="en.Entitled" /></td>
+                                <td class="ta-c"><input type="number" step="0.5" min="0" class="form-control form-control-sm lb-eb" @bind="en.Carry" /></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                @if (editError is not null)
+                {
+                    <div class="lb-note err" style="margin-top:10px"><i class="bi bi-exclamation-triangle"></i><span>@editError</span></div>
+                }
+                <div class="lb-modal-actions">
+                    <button class="btn btn-sm btn-light" @onclick="() => editRow = null" disabled="@editBusy">Cancel</button>
+                    <button class="btn btn-sm btn-primary" @onclick="SaveEmployee" disabled="@editBusy">
+                        @if (editBusy) { <span class="spinner-border spinner-border-sm me-1"></span> }
+                        <i class="bi bi-check2"></i> Save balances
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .lb { display:flex; flex-direction:column; gap:14px; }
+    .lb-edit { border:1px solid var(--color-border); background:var(--color-surface); color:var(--color-text-muted);
+        border-radius:7px; width:28px; height:28px; cursor:pointer; font-size:12px; transition:all .12s; }
+    .lb-edit:hover { border-color:var(--color-primary); color:var(--color-primary); background:var(--color-primary-soft); }
+
+    .lb-backdrop { position:fixed; inset:0; background:rgba(15,23,42,.55); backdrop-filter:blur(3px);
+        display:flex; align-items:center; justify-content:center; z-index:1200; }
+    .lb-modal { width:440px; max-width:94vw; background:var(--color-surface); border-radius:16px; overflow:hidden;
+        box-shadow:var(--shadow-lg); border:1px solid var(--color-border); }
+    .lb-modal-head { display:flex; align-items:center; gap:10px; padding:14px 18px; border-bottom:1px solid var(--color-border); }
+    .lb-modal-head > i { color:var(--color-primary); font-size:17px; }
+    .lb-modal-title { display:flex; flex-direction:column; line-height:1.2; }
+    .lb-modal-title span { font-size:14px; font-weight:700; color:var(--color-text); }
+    .lb-modal-title small { font-size:11.5px; color:var(--color-text-subtle); }
+    .lb-modal-x { margin-left:auto; border:none; background:transparent; color:var(--color-text-subtle); cursor:pointer; font-size:14px; }
+    .lb-modal-body { padding:14px 18px 18px; }
+    .lb-edittable { width:100%; border-collapse:collapse; font-size:13px; }
+    .lb-edittable th { text-align:left; font-size:10.5px; text-transform:uppercase; letter-spacing:.5px; color:var(--color-text-subtle);
+        font-weight:700; padding:6px 8px; border-bottom:1px solid var(--color-border); }
+    .lb-edittable td { padding:8px; border-bottom:1px solid var(--color-border); color:var(--color-text); }
+    .lb-edittable .ta-c { text-align:center; }
+    .lb-eb { width:96px; display:inline-block; text-align:center; }
+    .lb-modal-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:14px; }
+    .lb-note { display:flex; align-items:center; gap:9px; border-radius:var(--radius-lg); padding:10px 14px; font-size:13px; }
+    .lb-note.err { background:var(--color-danger-soft); color:#b91c1c; border:1px solid #fecaca; }
+    .lb-note.ok { background:var(--color-success-soft, #dcfce7); color:#15803d; border:1px solid #bbf7d0; }
+    .lb-note button { margin-left:auto; border:none; background:transparent; color:inherit; cursor:pointer; }
+
+    .in-card { background:var(--color-surface); border:1px solid var(--color-border); border-radius:14px; box-shadow:var(--shadow-xs); overflow:hidden; }
+    .in-head { display:flex; align-items:center; gap:9px; padding:12px 16px; border-bottom:1px solid var(--color-border); }
+    .in-head i { color:var(--color-primary); font-size:15px; }
+    .in-head h5 { margin:0; font-size:14px; font-weight:700; color:var(--color-text); }
+    .in-body { padding:14px 16px; }
+    .in-body.p0 { padding:0; }
+    .lb-year { width:auto; margin-left:auto; }
+    .lb-filters { margin-left:auto; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .lb-status { width:auto; }
+    .lb-search { display:flex; align-items:center; gap:6px; color:var(--color-text-subtle); }
+    .lb-search input { min-width:200px; }
+
+    .lb-allocbody { display:flex; flex-wrap:wrap; align-items:flex-end; gap:14px; }
+    .lb-field { display:flex; flex-direction:column; gap:5px; min-width:170px; }
+    .lb-field.lb-narrow { min-width:110px; }
+    .lb-field label { font-size:11.5px; font-weight:600; color:var(--color-text-muted); }
+    .lb-seg { display:inline-flex; border:1px solid var(--color-border-strong); border-radius:9px; overflow:hidden; }
+    .lb-seg button { border:none; background:var(--color-surface); color:var(--color-text-muted); font-size:12px; font-weight:600; padding:6px 12px; cursor:pointer; }
+    .lb-seg button.on { background:var(--color-primary); color:#fff; }
+    .lb-go { align-self:flex-end; }
+    .lb-roll { margin-left:auto; display:flex; flex-direction:column; gap:5px; align-items:flex-end; }
+    .lb-roll span { font-size:11.5px; font-weight:600; color:var(--color-text-muted); }
+
+    .lb-empty { color:var(--color-text-subtle); font-size:13px; padding:18px; text-align:center; }
+    .lb-scroll { overflow-x:auto; }
+    .lb-table { width:100%; border-collapse:collapse; font-size:12.5px; }
+    .lb-table thead th { position:sticky; top:0; background:var(--color-surface-alt); text-align:left; padding:9px 12px;
+        font-size:11px; text-transform:uppercase; letter-spacing:.5px; color:var(--color-text-subtle); border-bottom:1px solid var(--color-border); white-space:nowrap; }
+    .lb-table th.lb-num, .lb-table td.lb-num { text-align:center; font-variant-numeric:tabular-nums; }
+    .lb-table th.lb-check, .lb-table td.lb-check { width:34px; text-align:center; }
+    .lb-table tbody td { padding:8px 12px; border-bottom:1px solid var(--color-border); }
+    .lb-table tbody tr:hover { background:var(--color-surface-alt); }
+    .lb-table tbody tr.sel { background:var(--color-primary-soft); }
+    .lb-dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px; vertical-align:middle; }
+    .lb-emp { display:flex; flex-direction:column; }
+    .lb-name { font-weight:600; color:var(--color-text); }
+    .lb-code { font-size:11px; color:var(--color-text-subtle); }
+    .lb-avail { font-weight:700; color:var(--color-text); }
+    .lb-of { color:var(--color-text-subtle); }
+    .lb-dash { color:var(--color-text-subtle); }
+
+    .lb-foot { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 16px; border-top:1px solid var(--color-border); flex-wrap:wrap; }
+    .lb-count { font-size:11.5px; color:var(--color-text-subtle); }
+    .lb-pager { display:flex; align-items:center; gap:10px; }
+    .lb-pageno { font-size:12px; color:var(--color-text-muted); font-variant-numeric:tabular-nums; }
+</style>
+
+@code {
+    private bool loading = true;
+    private bool busy;
+    private string? error;
+    private string? flash;
+
+    private static int CurrentFinancialYear => DateTime.UtcNow.Month >= 4 ? DateTime.UtcNow.Year : DateTime.UtcNow.Year - 1;
+    private int year = CurrentFinancialYear;
+    private List<LeaveType> types = new();
+    private List<EmployeeBalanceRow> rows = new();
+    private readonly HashSet<int> selected = new();   // persists across pages
+
+    private string search = string.Empty;
+    private string statusFilter = "active";
+    private int page = 1;
+    private const int PageSize = 25;
+    private int total;
+    private int totalPages = 1;
+
+    private int allocTypeId;
+    private decimal allocDays;
+    private bool allocAll = true;
+
+    // Per-user editor
+    private EmployeeBalanceRow? editRow;
+    private List<EditEntry> editEntries = new();
+    private bool editBusy;
+    private string? editError;
+
+    private sealed class EditEntry
+    {
+        public int TypeId { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public string Color { get; set; } = string.Empty;
+        public decimal Entitled { get; set; }
+        public decimal Carry { get; set; }
+    }
+
+    private string RangeText => total == 0 ? "0" : $"{(page - 1) * PageSize + 1}–{Math.Min(page * PageSize, total)}";
+    private bool AllOnPageSelected => rows.Count > 0 && rows.All(r => selected.Contains(r.EmployeeId));
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { types = (await Client.AllTypesAsync()).Where(t => t.IsActive).ToList(); }
+        catch (Exception ex) { Logger.LogError(ex, "Load types"); }
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        loading = true;
+        try
+        {
+            var result = await Client.BalancesPageAsync(year, page, PageSize, search, statusFilter);
+            rows = result.Items;
+            total = result.Total;
+            totalPages = Math.Max(1, result.TotalPages);
+            if (page > totalPages) { page = totalPages; }
+        }
+        catch (Exception ex) { Logger.LogError(ex, "Load balances"); error = "Could not load balances."; }
+        loading = false;
+    }
+
+    private async Task OnYearChanged() { page = 1; await Load(); }
+    private async Task OnSearch() { page = 1; await Load(); }
+    private async Task OnFilterChanged() { page = 1; await Load(); }
+    private async Task Prev() { if (page > 1) { page--; await Load(); } }
+    private async Task Next() { if (page < totalPages) { page++; await Load(); } }
+
+    private void Toggle(int id, bool on) { if (on) selected.Add(id); else selected.Remove(id); }
+    private void TogglePage(ChangeEventArgs e)
+    {
+        var on = (bool)e.Value!;
+        foreach (var r in rows) { if (on) selected.Add(r.EmployeeId); else selected.Remove(r.EmployeeId); }
+    }
+
+    private async Task Allocate()
+    {
+        error = null; flash = null;
+        busy = true;
+        var (ok, err, affected) = await Client.AllocateAsync(new AllocateBalanceDto
+        {
+            LeaveTypeId = allocTypeId,
+            Year = year,
+            EntitledDays = allocDays,
+            EmployeeIds = allocAll ? null : selected.ToList(),
+            Status = statusFilter
+        });
+        busy = false;
+
+        if (!ok) { error = err; return; }
+        flash = $"Allocated {allocDays:0.#} day(s) to {affected} employee(s).";
+        await Load();
+    }
+
+    private void OpenEdit(EmployeeBalanceRow r)
+    {
+        editRow = r;
+        editError = null;
+        editEntries = types.Select(t =>
+        {
+            var b = r.Balances.FirstOrDefault(x => x.LeaveTypeId == t.Id);
+            return new EditEntry
+            {
+                TypeId = t.Id,
+                Name = (t.Name.Equals("Earned Leave", StringComparison.OrdinalIgnoreCase) || t.Name.Equals("Earned", StringComparison.OrdinalIgnoreCase)) ? "Paid Leave" : t.Name,
+                Color = t.ColorHex,
+                Entitled = b?.AnnualEntitled ?? t.DefaultAnnualDays,
+                Carry = b?.CarryForward ?? 0m
+            };
+        }).ToList();
+    }
+
+    private async Task SaveEmployee()
+    {
+        if (editRow is null) return;
+        editBusy = true; editError = null;
+
+        var err = await Client.SetEmployeeBalancesAsync(new SetEmployeeBalancesDto
+        {
+            EmployeeId = editRow.EmployeeId,
+            Year = year,
+            Entries = editEntries.Select(en => new EmployeeBalanceEntry
+            {
+                LeaveTypeId = en.TypeId,
+                EntitledDays = en.Entitled,
+                CarryForwardDays = en.Carry
+            }).ToList()
+        });
+        editBusy = false;
+
+        if (err is not null) { editError = err; return; }
+        flash = $"Updated {editRow.EmployeeName}'s balances.";
+        editRow = null;
+        await Load();
+    }
+
+    private async Task Rollover()
+    {
+        error = null; flash = null;
+        busy = true;
+        var (ok, err, carried) = await Client.RolloverAsync(year);
+        busy = false;
+
+        if (!ok) { error = err; return; }
+        flash = $"Rolled {year} forward: {carried} balance(s) carried into {year + 1}.";
+    }
+}

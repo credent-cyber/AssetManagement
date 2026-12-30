@@ -1,0 +1,285 @@
+@page "/payroll/settings"
+@attribute [Authorize]
+@using AssetManagement.Dto.Modules.Payroll
+@using AssetManagement.Client.Modules.Payroll
+@inject PayrollClient Client
+@inject ILogger<PayrollSettings> Logger
+
+<PageTitle>Payroll settings</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="pr-wrap">
+    <div class="pr-head">
+        <div class="pr-title">
+            <span class="pr-ic"><i class="bi bi-sliders2"></i></span>
+            <div>
+                <h3>Payroll settings</h3>
+                <span class="pr-sub">How a cost to company is split into its components.</span>
+            </div>
+        </div>
+    </div>
+
+    @if (denied)
+    {
+        <div class="pr-empty"><i class="bi bi-shield-lock"></i><p>You do not have permission to change payroll settings.</p></div>
+    }
+    else if (config is null)
+    {
+        <div class="pr-empty"><span class="spinner-border spinner-border-sm me-2"></span>Loading…</div>
+    }
+    else
+    {
+        <div class="pr-two">
+            <div class="pr-card">
+                <div class="pr-card-h">Breakdown rules</div>
+
+                <div class="pr-field">
+                    <label>Basic</label>
+                    <div class="pr-inputrow">
+                        <input type="number" step="0.1" class="form-control form-control-sm" @bind="config.BasicPercentOfCtc" @bind:after="Recalc" />
+                        <span class="pr-unit">% of CTC</span>
+                    </div>
+                </div>
+
+                <div class="pr-field">
+                    <label>HRA</label>
+                    <div class="pr-inputrow">
+                        <input type="number" step="0.1" class="form-control form-control-sm" @bind="config.HraPercentOfBasic" @bind:after="Recalc" />
+                        <span class="pr-unit">% of Basic</span>
+                    </div>
+                </div>
+
+                <div class="pr-field">
+                    <label>Gratuity</label>
+                    <div class="pr-inputrow">
+                        <input type="number" step="0.1" class="form-control form-control-sm" @bind="config.GratuityPercentOfBasic" @bind:after="Recalc" />
+                        <span class="pr-unit">% of Basic</span>
+                    </div>
+                </div>
+
+                <div class="pr-field">
+                    <label>PF — employee</label>
+                    <div class="pr-inputrow">
+                        <input type="number" step="1" class="form-control form-control-sm" @bind="config.EmployeePfMonthly" @bind:after="Recalc" />
+                        <span class="pr-unit">per month, deducted</span>
+                    </div>
+                </div>
+
+                <div class="pr-field">
+                    <label>PF — employer</label>
+                    <div class="pr-inputrow">
+                        <input type="number" step="1" class="form-control form-control-sm" @bind="config.EmployerPfMonthly" @bind:after="Recalc" />
+                        <span class="pr-unit">per month, part of CTC</span>
+                    </div>
+                </div>
+
+                <div class="pr-field">
+                    <label>Rounding</label>
+                    <div class="pr-inputrow">
+                        <input type="number" step="1" min="0" max="4" class="form-control form-control-sm" @bind="config.RoundTo" @bind:after="Recalc" />
+                        <span class="pr-unit">decimal places</span>
+                    </div>
+                </div>
+
+                <div class="pr-check">
+                    <input type="checkbox" class="form-check-input" id="gratInCtc" @bind="config.GratuityInCtc" @bind:after="Recalc" />
+                    <label for="gratInCtc">
+                        <strong>Gratuity is part of CTC</strong>
+                        <span>On, conveyance absorbs it and the components add up to the agreed CTC.
+                              Off, gratuity sits outside the CTC and conveyance is that much larger.</span>
+                    </label>
+                </div>
+
+                <div class="pr-check">
+                    <input type="checkbox" class="form-check-input" id="halfDayPay" @bind="config.HalfDayCostsHalfPay" />
+                    <label for="halfDayPay">
+                        <strong>A half day costs half a day's pay</strong>
+                        <span>Off, half days are paid in full and only absences reduce pay.</span>
+                    </label>
+                </div>
+
+                <div class="pr-actions">
+                    <button class="btn btn-primary btn-sm" @onclick="Save" disabled="@saving">
+                        @if (saving) { <span class="spinner-border spinner-border-sm me-1"></span> }
+                        Save rules
+                    </button>
+                    @if (message is not null)
+                    {
+                        <span class="pr-msg @(error ? "bad" : "ok")">@message</span>
+                    }
+                </div>
+            </div>
+
+            <div class="pr-card">
+                <div class="pr-card-h">
+                    Preview
+                    <div class="pr-inputrow ms-auto" style="max-width:190px;">
+                        <span class="pr-unit">CTC</span>
+                        <input type="number" step="1000" class="form-control form-control-sm" @bind="config.PreviewCtc" @bind:after="Recalc" />
+                    </div>
+                </div>
+
+                @if (preview is not null)
+                {
+                    <table class="pr-preview">
+                        <tbody>
+                            <tr><td>Basic</td><td>@Money(preview.Basic)</td></tr>
+                            <tr><td>HRA</td><td>@Money(preview.Hra)</td></tr>
+                            <tr><td>Conveyance</td><td>@Money(preview.Conveyance)</td></tr>
+                            <tr class="sum"><td>Gross</td><td>@Money(preview.GrossMonthly)</td></tr>
+                            <tr><td>PF — employer</td><td>@Money(preview.EmployerPf)</td></tr>
+                            <tr><td>Gratuity</td><td>@Money(preview.Gratuity)@if (!config.GratuityInCtc) { <span class="pr-note">outside CTC</span> }</td></tr>
+                            <tr class="sum"><td>Cost to company</td><td>@Money(RebuiltCtc)</td></tr>
+                            <tr><td>PF — employee</td><td class="minus">− @Money(preview.EmployeePf)</td></tr>
+                            <tr class="net"><td>Monthly in hand</td><td>@Money(preview.MonthlyInHand)</td></tr>
+                            <tr class="annual"><td>Annual CTC</td><td>@Money(preview.AnnualCtc)</td></tr>
+                        </tbody>
+                    </table>
+
+                    @if (!coherent)
+                    {
+                        <div class="pr-warn">
+                            <i class="bi bi-exclamation-triangle"></i>
+                            These rules do not add back up to @Money(config.PreviewCtc). At this CTC the fixed
+                            parts are larger than the CTC itself, so conveyance would be negative. Lower Basic
+                            or HRA, or check the PF figures.
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="pr-ok">
+                            <i class="bi bi-check2-circle"></i>
+                            The components add back up to the agreed CTC exactly.
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    }
+</div>
+
+<style>
+    .pr-wrap { padding: 4px 2px 24px; }
+    .pr-head { display:flex; align-items:center; gap:12px; margin-bottom:16px; }
+    .pr-title { display:flex; align-items:center; gap:12px; }
+    .pr-ic { width:38px; height:38px; border-radius:10px; display:flex; align-items:center; justify-content:center;
+             background:var(--color-surface-alt); color:var(--color-primary, #4f46e5); font-size:18px; }
+    .pr-head h3 { margin:0; font-size:18px; font-weight:650; color:var(--color-text); }
+    .pr-sub { font-size:12.5px; color:var(--color-text-subtle); }
+
+    .pr-two { display:grid; grid-template-columns: minmax(320px, 1fr) minmax(300px, 420px); gap:16px; align-items:start; }
+    @@media (max-width: 900px) { .pr-two { grid-template-columns: 1fr; } }
+
+    .pr-card { background:var(--color-surface); border:1px solid var(--color-border); border-radius:12px; padding:16px; }
+    .pr-card-h { display:flex; align-items:center; font-size:13px; font-weight:650; color:var(--color-text);
+                 padding-bottom:10px; margin-bottom:12px; border-bottom:1px solid var(--color-border); }
+
+    .pr-field { display:flex; align-items:center; gap:12px; margin-bottom:10px; }
+    .pr-field > label { flex:0 0 130px; font-size:12.5px; color:var(--color-text-subtle); }
+    .pr-inputrow { display:flex; align-items:center; gap:8px; flex:1 1 auto; }
+    .pr-inputrow input { max-width:120px; text-align:right; font-variant-numeric:tabular-nums; }
+    .pr-unit { font-size:11.5px; color:var(--color-text-subtle); white-space:nowrap; }
+
+    .pr-check { display:flex; gap:10px; align-items:flex-start; margin-top:14px; padding-top:12px; border-top:1px solid var(--color-border); }
+    .pr-check label { font-size:12.5px; color:var(--color-text); }
+    .pr-check label span { display:block; font-size:11.5px; color:var(--color-text-subtle); margin-top:2px; }
+
+    .pr-actions { display:flex; align-items:center; gap:12px; margin-top:16px; }
+    .pr-msg { font-size:12px; }
+    .pr-msg.ok { color:#166534; }
+    .pr-msg.bad { color:#991b1b; }
+    body.dark-mode .pr-msg.ok { color:#86efac; }
+    body.dark-mode .pr-msg.bad { color:#fca5a5; }
+
+    .pr-preview { width:100%; font-size:13px; border-collapse:collapse; }
+    .pr-preview td { padding:7px 0; border-bottom:1px dashed var(--color-border); color:var(--color-text); }
+    .pr-preview td:last-child { text-align:right; font-variant-numeric:tabular-nums; }
+    .pr-preview tr.sum td { font-weight:650; border-bottom:1px solid var(--color-border); }
+    .pr-preview tr.net td { font-weight:700; font-size:14px; }
+    .pr-preview tr.annual td { color:var(--color-text-subtle); font-size:12px; border-bottom:none; }
+    .pr-preview td.minus { color:#991b1b; }
+    body.dark-mode .pr-preview td.minus { color:#fca5a5; }
+    .pr-note { font-size:10.5px; color:var(--color-text-subtle); margin-left:6px; font-style:italic; }
+
+    .pr-warn, .pr-ok { display:flex; gap:8px; align-items:flex-start; margin-top:12px; padding:9px 11px;
+                       border-radius:9px; font-size:11.5px; line-height:1.45; }
+    .pr-warn { background:#fef2f2; border:1px solid #fecaca; color:#991b1b; }
+    .pr-ok { background:#f0fdf4; border:1px solid #bbf7d0; color:#166534; }
+    body.dark-mode .pr-warn { background:#2a1416; border-color:#5b2326; color:#fca5a5; }
+    body.dark-mode .pr-ok { background:#14311f; border-color:#1f5133; color:#86efac; }
+
+    .pr-empty { padding:36px; text-align:center; color:var(--color-text-subtle); font-size:13px; }
+    .pr-empty i { display:block; font-size:26px; margin-bottom:8px; opacity:.6; }
+</style>
+
+@code {
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Payroll", Url = "/payroll" },
+        new ClientBreadcrumbItem { Text = "Payroll Settings", IsActive = true }
+    };
+    private PayrollConfigDto? config;
+    private SalaryComponents? preview;
+    private bool coherent = true;
+    private bool saving, denied, error;
+    private string? message;
+
+    private decimal RebuiltCtc => preview is null
+        ? 0
+        : preview.GrossMonthly + preview.EmployerPf + (config!.GratuityInCtc ? preview.Gratuity : 0m);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            config = await Client.ConfigAsync();
+            if (config is null) { denied = true; return; }
+            Recalc();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Load payroll settings");
+            denied = true;
+        }
+    }
+
+    /// <summary>Recomputed with the same calculator the server pays from, so the preview is the
+    /// real answer rather than a second implementation that could disagree with the payslip.</summary>
+    private void Recalc()
+    {
+        if (config is null) return;
+        var rules = new PayrollConfig
+        {
+            BasicPercentOfCtc = config.BasicPercentOfCtc,
+            HraPercentOfBasic = config.HraPercentOfBasic,
+            GratuityPercentOfBasic = config.GratuityPercentOfBasic,
+            EmployeePfMonthly = config.EmployeePfMonthly,
+            EmployerPfMonthly = config.EmployerPfMonthly,
+            GratuityInCtc = config.GratuityInCtc,
+            RoundTo = config.RoundTo,
+        };
+        preview = SalaryBreakdown.For(config.PreviewCtc, rules);
+        coherent = SalaryBreakdown.IsCoherent(preview, rules);
+    }
+
+    private async Task Save()
+    {
+        if (config is null) return;
+        saving = true; message = null;
+        try
+        {
+            var err = await Client.SaveConfigAsync(config);
+            error = err is not null;
+            message = err ?? "Saved. New payroll runs will use these rules.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Save payroll settings");
+            error = true; message = "That did not save.";
+        }
+        finally { saving = false; }
+    }
+
+    private static string Money(decimal v) => v.ToString("N0");
+}

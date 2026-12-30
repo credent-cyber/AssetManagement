@@ -1,0 +1,702 @@
+@page "/reports/allocation-log"
+@using AssetManagement.Client.Client
+@using AssetManagement.Client.Shared
+@using AssetManagement.Dto.Models
+@using System.Globalization
+@using System.Text
+@inject AppClient client
+@inject IJSRuntime JSRuntime
+@attribute [Authorize]
+
+<PageTitle>Asset | Allocation Log Report</PageTitle>
+
+<Breadcrumb Items="breadcrumbItems" />
+
+<!-- ======== Row 1: title + tabs ======== -->
+<div class="pg-head">
+    <div class="pg-head-l">
+        <span class="pg-head-ic"><i class="bi bi-clipboard-data-fill"></i></span>
+        <div class="pg-head-t">
+            <h3>Allocation Log Report</h3>
+            <span class="pg-head-sub">Activity, filters, and exports — unified view.</span>
+        </div>
+    </div>
+    <div class="pg-head-actions btn-group" role="tablist" aria-label="Report type">
+        <a class="btn btn-sm btn-pill btn-outline-primary" href="/reports">Employee</a>
+        <a class="btn btn-sm btn-pill btn-outline-primary" href="/reports">Asset</a>
+        <button class="btn btn-sm btn-pill btn-primary" aria-selected="true" disabled>Allocation Log</button>
+    </div>
+</div>
+
+<!-- ======== Row 2: toolbar (presets + filter toggle) ======== -->
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <div class="btn-group" role="group" aria-label="Date range presets">
+        @foreach (var preset in DatePresets)
+        {
+            <button type="button"
+                    class="btn btn-sm @(preset.Key == activePreset ? "btn-primary" : "btn-outline-secondary")"
+                    @onclick="() => ApplyPreset(preset.Key)">
+                @preset.Value.Label
+            </button>
+        }
+    </div>
+    <span class="text-muted small ms-2">
+        <i class="bi bi-funnel"></i> @FilterSummary()
+    </span>
+    <button class="btn btn-sm ms-auto @(filtersOpen ? "btn-primary" : "btn-soft-primary")"
+            @onclick="() => filtersOpen = !filtersOpen" title="Toggle advanced filters">
+        <i class="bi @(filtersOpen ? "bi-chevron-up" : "bi-sliders")"></i>
+        @(filtersOpen ? "Hide filters" : "More filters")
+    </button>
+</div>
+
+@* Advanced filter panel — ALWAYS rendered, just toggled with d-none so Havit
+   MultiSelect keeps its ElementReference across opens/closes. *@
+<div class="card mb-3 @(filtersOpen ? "" : "d-none")">
+    <div class="card-header d-flex align-items-center py-2">
+        <i class="bi bi-sliders me-2"></i>
+        <strong>Advanced Filters</strong>
+        <div class="ms-auto d-flex gap-1">
+            <button type="button" class="btn btn-sm btn-primary" @onclick="ApplyFilters">
+                <i class="bi bi-check2"></i> Apply
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ClearFilters">
+                <i class="bi bi-eraser"></i> Clear
+            </button>
+        </div>
+    </div>
+    <div class="card-body py-2">
+        <div class="row g-2">
+            <div class="col-md-3">
+                <label class="form-label small mb-1">Company</label>
+                @if (dataLoaded)
+                {
+                    <HxMultiSelect TItem="Company" TValue="string"
+                                   Data="@companies"
+                                   Value="@filterCompanyCodes"
+                                   ValueChanged="OnCompanyFilterChanged"
+                                   ValueExpression="@(() => filterCompanyCodes)"
+                                   TextSelector="@(p => p.CompanyCode)"
+                                   ValueSelector="@(p => p.CompanyCode)"
+                                   EmptyText="All companies"
+                                   NullDataText="Loading..." />
+                }
+                else
+                {
+                    <input type="text" class="form-control form-control-sm" value="Loading..." disabled />
+                }
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small mb-1">Asset Type</label>
+                @if (dataLoaded)
+                {
+                    <HxMultiSelect TItem="AssetType" TValue="string"
+                                   Data="@assetTypes"
+                                   Value="@filterAssetTypes"
+                                   ValueChanged="OnAssetTypeFilterChanged"
+                                   ValueExpression="@(() => filterAssetTypes)"
+                                   TextSelector="@(p => p.Name)"
+                                   ValueSelector="@(p => p.Name)"
+                                   EmptyText="All types"
+                                   NullDataText="Loading..." />
+                }
+                else
+                {
+                    <input type="text" class="form-control form-control-sm" value="Loading..." disabled />
+                }
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small mb-1">Allocation Type</label>
+                <select class="form-select form-select-sm" @bind="filterAllocationType">
+                    <option value="All">All</option>
+                    @foreach (var t in Enum.GetValues<AllocationType>())
+                    {
+                        <option value="@t">@t</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small mb-1">Status</label>
+                <select class="form-select form-select-sm" @bind="filterStatus">
+                    <option value="All">All</option>
+                    <option value="Allocated">Currently Allocated</option>
+                    <option value="Returned">Returned</option>
+                </select>
+            </div>
+            <div class="col-md-2 d-flex align-items-end">
+                <small class="text-muted">
+                    <i class="bi bi-info-circle"></i> Dates use the preset above the filters
+                </small>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ======== Summary KPI row ======== -->
+<div class="row g-2 mb-3">
+    @foreach (var card in SummaryCards)
+    {
+        <div class="col-xl-3 col-md-6">
+            <div class="card h-100">
+                <div class="card-body d-flex align-items-center" style="padding: 0.9rem 1rem;">
+                    <div class="me-3 d-flex align-items-center justify-content-center"
+                         style="width: 42px; height: 42px; border-radius: 10px; background: @card.Tint; color: #fff; font-size: 1.1rem;">
+                        <i class="bi @card.Icon"></i>
+                    </div>
+                    <div class="flex-grow-1">
+                        <div class="text-muted" style="font-size: 0.78rem; font-weight: 500;">@card.Label</div>
+                        <div style="font-size: 1.35rem; font-weight: 700;">@card.Value</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+<!-- ======== Main data table ======== -->
+<div class="card">
+    <div class="card-header d-flex flex-wrap align-items-center gap-2 py-2">
+        <strong><i class="bi bi-table me-2"></i>Allocation Log</strong>
+        <small class="text-muted ms-2">@FormatRange()</small>
+
+        <div class="ms-auto d-flex flex-wrap gap-2 align-items-center">
+            <div class="input-group input-group-sm" style="max-width: 240px;">
+                <span class="input-group-text"><i class="bi bi-search"></i></span>
+                <input type="text" class="form-control" placeholder="Search…"
+                       @bind="searchQuery" @bind:event="oninput" @onkeyup="OnSearch" />
+            </div>
+            <select class="form-select form-select-sm" style="width: auto;" @onchange="OnPageSizeChanged">
+                @foreach (var sz in PageSizes)
+                {
+                    <option value="@sz" selected="@(sz == pageSize)">@sz / page</option>
+                }
+            </select>
+            <div class="dropdown">
+                <button class="btn btn-sm btn-soft-primary dropdown-toggle" data-bs-toggle="dropdown">
+                    <i class="bi bi-download"></i> Export
+                </button>
+                <ul class="dropdown-menu dropdown-menu-end">
+                    <li><button class="dropdown-item" @onclick="ExportExcel"><i class="bi bi-file-earmark-excel text-success me-2"></i>Excel</button></li>
+                    <li><button class="dropdown-item" @onclick="ExportCsv"><i class="bi bi-filetype-csv text-info me-2"></i>CSV</button></li>
+                    <li><button class="dropdown-item" @onclick="PrintPdf"><i class="bi bi-printer text-warning me-2"></i>Print / PDF</button></li>
+                    <li><hr class="dropdown-divider" /></li>
+                    <li><button class="dropdown-item" @onclick="() => columnChooserOpen = !columnChooserOpen"><i class="bi bi-layout-three-columns me-2"></i>Columns…</button></li>
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    @if (columnChooserOpen)
+    {
+        <div class="card-body py-2" style="background: var(--color-surface-alt); border-bottom: 1px solid var(--color-border);">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <strong class="small"><i class="bi bi-layout-three-columns me-1"></i>Columns</strong>
+                <div class="d-flex flex-wrap gap-2 ms-2">
+                    @foreach (var col in ColumnToggles)
+                    {
+                        <div class="form-check form-check-inline mb-0">
+                            <input class="form-check-input" type="checkbox" id="colpick-@col.Key"
+                                   checked="@col.Getter()"
+                                   @onchange="e => col.Setter(Convert.ToBoolean(e.Value))" />
+                            <label class="form-check-label small" for="colpick-@col.Key">@col.Label</label>
+                        </div>
+                    }
+                </div>
+                <div class="ms-auto btn-group btn-group-sm">
+                    <button type="button" class="btn btn-outline-secondary" @onclick="SelectAllColumns">All</button>
+                    <button type="button" class="btn btn-outline-secondary" @onclick="ClearAllColumns">None</button>
+                </div>
+            </div>
+        </div>
+    }
+
+    <div id="printContent" class="data-scroll" style="max-height: 55vh; overflow: auto;">
+        @if (isLoading)
+        {
+            <div class="loader-container" style="min-height: 180px;">
+                <div class="loader-progress"></div>
+            </div>
+        }
+        else
+        {
+            <table class="table table-sm table-striped table-hover mb-0 table-modern-report">
+                <thead>
+                    <tr>
+                        <th class="sticky-col">#</th>
+                        <th style="width:44px;"></th>
+                        @foreach (var col in ColumnToggles.Where(c => c.Getter()))
+                        {
+                            <th>@col.Label</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (filteredData.Count == 0)
+                    {
+                        <tr><td colspan="@(ColumnToggles.Count(c => c.Getter()) + 2)" class="text-center text-muted py-4">
+                            <i class="bi bi-inbox" style="font-size: 1.5rem;"></i>
+                            <div class="mt-1">No records match the current filters.</div>
+                        </td></tr>
+                    }
+                    else
+                    {
+                        var i = (currentPage - 1) * pageSize;
+                        foreach (var r in filteredData.Skip(i).Take(pageSize))
+                        {
+                            i++;
+                            <tr>
+                                <td class="sticky-col">@i</td>
+                                <td class="text-center">
+                                    <button type="button" class="btn btn-sm btn-soft-primary" style="padding:0.15rem 0.35rem;"
+                                            @onclick="() => ViewAllocationLog(r)" title="View details">
+                                        <i class="bi bi-eye"></i>
+                                    </button>
+                                </td>
+                                @foreach (var col in ColumnToggles.Where(c => c.Getter()))
+                                {
+                                    <td style="white-space: nowrap;">@col.Render(r)</td>
+                                }
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+
+    @if (filteredData.Count > 0)
+    {
+        <div class="card-footer d-flex flex-wrap align-items-center py-2" style="gap: 0.5rem;">
+            <Pager CurrentPage="currentPage" TotalItems="filteredData.Count" PageSize="pageSize" OnPageChanged="GoToPage" />
+        </div>
+    }
+</div>
+
+@* ========== ALLOCATION LOG DETAIL VIEW ========== *@
+<PageDialog Title="Allocation Log Details" Show="showLogDetail" OnCloseDialog="() => showLogDetail = false">
+    @if (selectedLog != null)
+    {
+        <div style="max-width: 900px;">
+            <!-- Header -->
+            <div class="d-flex align-items-center gap-3 pb-3 mb-3" style="border-bottom: 1px solid var(--color-border);">
+                <div style="width:48px;height:48px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:1.3rem;font-weight:700;background:var(--color-primary-soft);color:var(--color-primary);flex-shrink:0;">
+                    <i class="bi bi-clipboard-data"></i>
+                </div>
+                <div>
+                    <h5 class="m-0 fw-bold">@selectedLog.AssetType — @selectedLog.AssetBrand @selectedLog.AssetModel</h5>
+                    <div class="text-muted small">@selectedLog.CompanyCode · Allocation #@selectedLog.Id</div>
+                    <span class="status-chip mt-1 @(selectedLog.ReturnDate == null ? "chip-success" : "chip-secondary")">
+                        @(selectedLog.ReturnDate == null ? "Allocated" : "Returned")
+                    </span>
+                </div>
+            </div>
+
+            <!-- Sections -->
+            <div class="mb-3" style="border-bottom: 1px solid var(--color-border); padding-bottom: 0.6rem;">
+                <div class="text-uppercase small fw-bold mb-2" style="color: var(--color-primary); letter-spacing:0.3px;"><i class="bi bi-laptop me-1"></i>Asset</div>
+                <div class="row g-1">
+                    <div class="col-md-3"><div class="text-muted small text-uppercase" style="font-size:0.7rem;">Type</div><div style="font-size:0.85rem;">@selectedLog.AssetType</div></div>
+                    <div class="col-md-3"><div class="text-muted small text-uppercase" style="font-size:0.7rem;">Brand</div><div style="font-size:0.85rem;">@selectedLog.AssetBrand</div></div>
+                    <div class="col-md-3"><div class="text-muted small text-uppercase" style="font-size:0.7rem;">Model</div><div style="font-size:0.85rem;">@selectedLog.AssetModel</div></div>
+                    <div class="col-md-3"><div class="text-muted small text-uppercase" style="font-size:0.7rem;">Description</div><div style="font-size:0.85rem;">@(string.IsNullOrEmpty(selectedLog.AssetDescription) ? "—" : selectedLog.AssetDescription)</div></div>
+                </div>
+            </div>
+
+            <div class="mb-3" style="border-bottom: 1px solid var(--color-border); padding-bottom: 0.6rem;">
+                <div class="text-uppercase small fw-bold mb-2" style="color: var(--color-primary); letter-spacing:0.3px;"><i class="bi bi-person me-1"></i>Employee</div>
+                <div class="row g-1">
+                    <div class="col-md-4"><div class="text-muted small text-uppercase" style="font-size:0.7rem;">Name</div><div style="font-size:0.85rem;">@selectedLog.EmployeeName</div></div>
+                    <div class="col-md-4"><div class="text-muted small text-uppercase" style="font-size:0.7rem;">Email</div><div style="font-size:0.85rem;">@selectedLog.EmployeeEmail</div></div>
+                    <div class="col-md-4"><div class="text-muted small text-uppercase" style="font-size:0.7rem;">Mobile</div><div style="font-size:0.85rem;">@selectedLog.EmployeeMobileNumber</div></div>
+                    <div class="col-md-4"><div class="text-muted small text-uppercase" style="font-size:0.7rem;">Designation</div><div style="font-size:0.85rem;">@selectedLog.EmployeeDesignation</div></div>
+                    <div class="col-md-4"><div class="text-muted small text-uppercase" style="font-size:0.7rem;">Company</div><div style="font-size:0.85rem;">@selectedLog.EmployeeCompanyCode</div></div>
+                </div>
+            </div>
+
+            <div>
+                <div class="text-uppercase small fw-bold mb-2" style="color: var(--color-primary); letter-spacing:0.3px;"><i class="bi bi-calendar-event me-1"></i>Allocation</div>
+                <div class="row g-1">
+                    <div class="col-md-3"><div class="text-muted small text-uppercase" style="font-size:0.7rem;">Type</div><div style="font-size:0.85rem;">@selectedLog.AllocationType</div></div>
+                    <div class="col-md-3"><div class="text-muted small text-uppercase" style="font-size:0.7rem;">Issue Date</div><div style="font-size:0.85rem;">@selectedLog.IssueDate.ToDisplayDate()</div></div>
+                    <div class="col-md-3"><div class="text-muted small text-uppercase" style="font-size:0.7rem;">Issue Till</div><div style="font-size:0.85rem;">@(selectedLog.IssueTill?.ToDisplayDate() ?? "—")</div></div>
+                    <div class="col-md-3"><div class="text-muted small text-uppercase" style="font-size:0.7rem;">Return Date</div><div style="font-size:0.85rem;">@(selectedLog.ReturnDate?.ToDisplayDate() ?? "—")</div></div>
+                </div>
+            </div>
+        </div>
+    }
+</PageDialog>
+
+<style>
+    .btn-pill {
+        border-radius: 999px;
+        padding: 0.35rem 0.9rem;
+    }
+
+    .table-modern-report thead th {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        background: var(--color-surface-alt) !important;
+        color: var(--color-text) !important;
+        font-size: 0.78rem;
+        text-transform: uppercase;
+        font-weight: 600;
+        white-space: nowrap;
+        padding: 0.5rem 0.65rem !important;
+    }
+
+    .table-modern-report .sticky-col {
+        position: sticky;
+        left: 0;
+        z-index: 3;
+        background: var(--color-surface) !important;
+        font-weight: 600;
+        min-width: 42px;
+    }
+
+    .table-modern-report thead th.sticky-col {
+        z-index: 4;
+        background: var(--color-surface-alt) !important;
+    }
+
+    .table-modern-report td {
+        font-size: 0.82rem;
+        padding: 0.4rem 0.65rem !important;
+    }
+</style>
+
+@code {
+    private List<ClientBreadcrumbItem> breadcrumbItems = new();
+    private List<Company> companies = new();
+    private List<AssetType> assetTypes = new();
+    private List<AllocationLog> fullData = new();
+    private List<AllocationLog> filteredData = new();
+
+    private bool isLoading = true;
+    private bool dataLoaded = false;
+    private bool filtersOpen = false;
+    private bool columnChooserOpen = false;
+    private string searchQuery = "";
+    private int currentPage = 1;
+    private int pageSize = 25;
+    private static readonly int[] PageSizes = { 10, 25, 50, 100 };
+
+    // Filters — default preset is "All" so the full dataset is visible on load;
+    // users can narrow with the preset buttons at the top of the page.
+    private DateTime? currentFrom;
+    private DateTime? currentTo;
+    private string activePreset = "all";
+    private List<string> filterCompanyCodes = new();
+    private List<string> filterAssetTypes = new();
+    private string filterAllocationType = "All";
+    private string filterStatus = "All";
+
+    // ---------- Date presets ----------
+    private record Preset(string Label, Func<(DateTime?, DateTime?)> Resolve);
+
+    private Dictionary<string, Preset> DatePresets => new()
+    {
+        ["7d"] = new("Last 7 days", () => (DateTime.Today.AddDays(-6), DateTime.Today.AddDays(1).AddTicks(-1))),
+        ["30d"] = new("Last 30 days", () => (DateTime.Today.AddDays(-29), DateTime.Today.AddDays(1).AddTicks(-1))),
+        ["90d"] = new("Last 90 days", () => (DateTime.Today.AddDays(-89), DateTime.Today.AddDays(1).AddTicks(-1))),
+        ["month"] = new("This month", () =>
+        {
+            var start = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+            return (start, DateTime.Today.AddDays(1).AddTicks(-1));
+        }),
+        ["year"] = new("This year", () =>
+        {
+            var start = new DateTime(DateTime.Today.Year, 1, 1);
+            return (start, DateTime.Today.AddDays(1).AddTicks(-1));
+        }),
+        ["all"] = new("All", () => (null, null))
+    };
+
+    // ---------- Summary cards ----------
+    private record SummaryCard(string Label, string Value, string Icon, string Tint);
+
+    private List<SummaryCard> SummaryCards { get; set; } = new();
+
+    // ---------- Column toggles ----------
+    private record ColumnToggle(string Key, string Label, Func<bool> Getter, Action<bool> Setter, Func<AllocationLog, string> Render);
+
+    private bool col_company = true, col_assetType = true, col_brand = true, col_model = true;
+    private bool col_empName = true, col_empEmail = false, col_empCompany = false, col_empMobile = false, col_empRole = false;
+    private bool col_allocType = true, col_issueDate = true, col_issueTill = false, col_returnDate = true, col_description = false;
+
+    private List<ColumnToggle> ColumnToggles => new()
+    {
+        new("company", "Company", () => col_company, v => col_company = v, r => r.CompanyCode ?? ""),
+        new("assetType", "Type", () => col_assetType, v => col_assetType = v, r => r.AssetType ?? ""),
+        new("brand", "Brand", () => col_brand, v => col_brand = v, r => r.AssetBrand ?? ""),
+        new("model", "Model", () => col_model, v => col_model = v, r => r.AssetModel ?? ""),
+        new("description", "Description", () => col_description, v => col_description = v, r => r.AssetDescription ?? ""),
+        new("empName", "Employee", () => col_empName, v => col_empName = v, r => r.EmployeeName ?? ""),
+        new("empEmail", "Email", () => col_empEmail, v => col_empEmail = v, r => r.EmployeeEmail ?? ""),
+        new("empMobile", "Mobile", () => col_empMobile, v => col_empMobile = v, r => r.EmployeeMobileNumber ?? ""),
+        new("empRole", "Designation", () => col_empRole, v => col_empRole = v, r => r.EmployeeDesignation ?? ""),
+        new("empCompany", "Emp. Company", () => col_empCompany, v => col_empCompany = v, r => r.EmployeeCompanyCode ?? ""),
+        new("allocType", "Allocation", () => col_allocType, v => col_allocType = v, r => r.AllocationType.ToString()),
+        new("issueDate", "Issued", () => col_issueDate, v => col_issueDate = v, r => r.IssueDate.ToDisplayDate()),
+        new("issueTill", "Till", () => col_issueTill, v => col_issueTill = v, r => r.IssueTill?.ToDisplayDate() ?? ""),
+        new("returnDate", "Returned", () => col_returnDate, v => col_returnDate = v, r => r.ReturnDate?.ToDisplayDate() ?? "")
+    };
+
+    private void SelectAllColumns()
+    {
+        col_company = col_assetType = col_brand = col_model = col_description = true;
+        col_empName = col_empEmail = col_empMobile = col_empRole = col_empCompany = true;
+        col_allocType = col_issueDate = col_issueTill = col_returnDate = true;
+    }
+
+    private void ClearAllColumns()
+    {
+        col_company = col_assetType = col_brand = col_model = col_description = false;
+        col_empName = col_empEmail = col_empMobile = col_empRole = col_empCompany = false;
+        col_allocType = col_issueDate = col_issueTill = col_returnDate = false;
+    }
+
+    // ---------- Lifecycle ----------
+    protected override async Task OnInitializedAsync()
+    {
+        breadcrumbItems = new()
+        {
+            new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+            new ClientBreadcrumbItem { Text = "Reports", Url = "/reports" },
+            new ClientBreadcrumbItem { Text = "Allocation Log", IsActive = true }
+        };
+
+        ApplyPreset("all", refresh: false);
+
+        companies = (await client.GetAllCompany()).ToList();
+        assetTypes = (await client.GetAllAssetType()).ToList();
+        dataLoaded = true;
+
+        await LoadDataAsync();
+    }
+
+    private void OnCompanyFilterChanged(IEnumerable<string> v)
+    {
+        filterCompanyCodes = v?.ToList() ?? new();
+        ApplyFilters();
+    }
+
+    private void OnAssetTypeFilterChanged(IEnumerable<string> v)
+    {
+        filterAssetTypes = v?.ToList() ?? new();
+        ApplyFilters();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        isLoading = true;
+        try
+        {
+            fullData = (await client.GetFilteredAllocationlogs(new AllocationlogReportGenerate()))?.ToList() ?? new();
+        }
+        catch
+        {
+            fullData = new();
+        }
+        ApplyFilters();
+        isLoading = false;
+    }
+
+    // ---------- Filters ----------
+    private void ApplyPreset(string key) => ApplyPreset(key, refresh: true);
+
+    private void ApplyPreset(string key, bool refresh)
+    {
+        activePreset = key;
+        var (from, to) = DatePresets[key].Resolve();
+        currentFrom = from;
+        currentTo = to;
+        if (refresh) ApplyFilters();
+    }
+
+    private void ApplyFilters()
+    {
+        var q = fullData.AsEnumerable();
+
+        if (currentFrom.HasValue) q = q.Where(l => l.IssueDate >= currentFrom.Value);
+        if (currentTo.HasValue) q = q.Where(l => l.IssueDate <= currentTo.Value);
+
+        if (filterCompanyCodes.Count > 0)
+            q = q.Where(l => filterCompanyCodes.Contains(l.CompanyCode ?? ""));
+
+        if (filterAssetTypes.Count > 0)
+            q = q.Where(l => filterAssetTypes.Contains(l.AssetType ?? ""));
+
+        if (filterAllocationType != "All")
+            q = q.Where(l => l.AllocationType.ToString() == filterAllocationType);
+
+        if (filterStatus == "Allocated")
+            q = q.Where(l => l.ReturnDate == null);
+        else if (filterStatus == "Returned")
+            q = q.Where(l => l.ReturnDate != null);
+
+        if (!string.IsNullOrWhiteSpace(searchQuery))
+        {
+            var s = searchQuery.Trim();
+            q = q.Where(l =>
+                (l.CompanyCode ?? "").Contains(s, StringComparison.OrdinalIgnoreCase) ||
+                (l.AssetType ?? "").Contains(s, StringComparison.OrdinalIgnoreCase) ||
+                (l.AssetBrand ?? "").Contains(s, StringComparison.OrdinalIgnoreCase) ||
+                (l.AssetModel ?? "").Contains(s, StringComparison.OrdinalIgnoreCase) ||
+                (l.AssetDescription ?? "").Contains(s, StringComparison.OrdinalIgnoreCase) ||
+                (l.EmployeeName ?? "").Contains(s, StringComparison.OrdinalIgnoreCase) ||
+                (l.EmployeeEmail ?? "").Contains(s, StringComparison.OrdinalIgnoreCase) ||
+                (l.EmployeeCompanyCode ?? "").Contains(s, StringComparison.OrdinalIgnoreCase));
+        }
+
+        filteredData = q.OrderByDescending(l => l.Id).ToList();
+        if (currentPage > TotalPages) currentPage = Math.Max(1, TotalPages);
+        RecalcSummary();
+    }
+
+    private void ClearFilters()
+    {
+        filterCompanyCodes = new();
+        filterAssetTypes = new();
+        filterAllocationType = "All";
+        filterStatus = "All";
+        searchQuery = "";
+        ApplyFilters();
+    }
+
+    private void OnSearch()
+    {
+        currentPage = 1;
+        ApplyFilters();
+    }
+
+    private void OnPageSizeChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var sz))
+        {
+            pageSize = sz;
+            currentPage = 1;
+        }
+    }
+
+    // ---------- Summary ----------
+    private void RecalcSummary()
+    {
+        SummaryCards = new()
+        {
+            new("Total Records", filteredData.Count.ToString("N0"), "bi-clipboard-data", "#4f46e5"),
+            new("Currently Allocated", filteredData.Count(l => l.ReturnDate == null).ToString("N0"), "bi-box-arrow-right", "#10b981"),
+            new("Returned", filteredData.Count(l => l.ReturnDate != null).ToString("N0"), "bi-box-arrow-in-left", "#0ea5e9"),
+            new("Unique Companies", filteredData.Select(l => l.CompanyCode).Where(c => !string.IsNullOrEmpty(c)).Distinct().Count().ToString("N0"), "bi-building", "#f59e0b")
+        };
+    }
+
+    private string FormatRange()
+    {
+        if (currentFrom.HasValue && currentTo.HasValue)
+            return $"📅 {currentFrom.Value.ToDisplayDate()} – {currentTo.Value.ToDisplayDate()}";
+        return "🗓 All time";
+    }
+
+    private string FilterSummary()
+    {
+        var bits = new List<string>();
+        if (filterCompanyCodes.Count > 0) bits.Add($"{filterCompanyCodes.Count} company");
+        if (filterAssetTypes.Count > 0) bits.Add($"{filterAssetTypes.Count} type");
+        if (filterAllocationType != "All") bits.Add(filterAllocationType);
+        if (filterStatus != "All") bits.Add(filterStatus);
+        return bits.Count == 0 ? "no filters active" : "(" + string.Join(" · ", bits) + ")";
+    }
+
+    // ---------- Pagination ----------
+    // The page list and the pager markup live in <Pager>; TotalPages stays because ApplyFilters
+    // has to pull currentPage back into range when a filter shrinks the result set.
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling(filteredData.Count / (double)pageSize));
+
+    private void GoToPage(int p)
+    {
+        if (p < 1 || p > TotalPages) return;
+        currentPage = p;
+    }
+
+    // ---------- Exports ----------
+    private async Task ExportExcel()
+    {
+        // Build the filter model the existing server endpoint understands
+        var m = new AllocationlogReportGenerate
+        {
+            CompanyCode = filterCompanyCodes.Count > 0,
+            CompanyCodeSelected = filterCompanyCodes.Count > 0 ? filterCompanyCodes : null,
+            AssetType = filterAssetTypes.Count > 0,
+            AssetTypeSelected = filterAssetTypes.Count > 0 ? filterAssetTypes : null,
+            AllocationType = filterAllocationType != "All",
+            AllocationTypeSelected = filterAllocationType != "All" ? filterAllocationType : null
+        };
+        foreach (var c in ColumnToggles)
+        {
+            switch (c.Key)
+            {
+                case "company": m.CompanyCode = c.Getter() || m.CompanyCode; break;
+                case "assetType": m.AssetType = c.Getter() || m.AssetType; break;
+                case "brand": m.Brand = c.Getter(); break;
+                case "model": m.Model = c.Getter(); break;
+                case "description": m.Description = c.Getter(); break;
+                case "empName": m.EmployeeName = c.Getter(); break;
+                case "empEmail": m.EmployeeEmail = c.Getter(); break;
+                case "empMobile": m.EmployeeMobileNumber = c.Getter(); break;
+                case "empRole": m.EmployeeDesignation = c.Getter(); break;
+                case "empCompany": m.EmployeeCompanyCode = c.Getter(); break;
+                case "allocType": m.AllocationType = c.Getter() || m.AllocationType; break;
+                case "issueDate": m.IssueDate = c.Getter(); break;
+                case "issueTill": m.IssueTill = c.Getter(); break;
+                case "returnDate": m.ReturnDate = c.Getter(); break;
+            }
+        }
+        if (currentFrom.HasValue && currentTo.HasValue)
+        {
+            m.IssueDate = true;
+            m.IssueDateRangeStart = currentFrom.Value;
+            m.IssueDateRangedEnd = currentTo.Value;
+        }
+
+        var bytes = await client.AllocationlogExportToExcel(m);
+        await JSRuntime.InvokeVoidAsync("downloadFile",
+            $"allocation_log_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            bytes);
+    }
+
+    private async Task ExportCsv()
+    {
+        var selected = ColumnToggles.Where(c => c.Getter()).ToList();
+        var sb = new StringBuilder();
+        sb.AppendLine(string.Join(",", selected.Select(s => EscapeCsv(s.Label))));
+        foreach (var row in filteredData)
+            sb.AppendLine(string.Join(",", selected.Select(s => EscapeCsv(s.Render(row)))));
+
+        var bytes = Encoding.UTF8.GetBytes("\uFEFF" + sb.ToString());
+        await JSRuntime.InvokeVoidAsync("downloadFile",
+            $"allocation_log_{DateTime.Now:yyyyMMdd_HHmmss}.csv",
+            "text/csv;charset=utf-8", bytes);
+    }
+
+    private static string EscapeCsv(string v)
+    {
+        if (string.IsNullOrEmpty(v)) return "";
+        if (v.Contains(',') || v.Contains('"') || v.Contains('\n') || v.Contains('\r'))
+            return "\"" + v.Replace("\"", "\"\"") + "\"";
+        return v;
+    }
+
+    private async Task PrintPdf() => await JSRuntime.InvokeVoidAsync("printDiv", "printContent");
+
+    // ---------- Row detail dialog ----------
+    private bool showLogDetail;
+    private AllocationLog? selectedLog;
+
+    private void ViewAllocationLog(AllocationLog log)
+    {
+        selectedLog = log;
+        showLogDetail = true;
+    }
+}

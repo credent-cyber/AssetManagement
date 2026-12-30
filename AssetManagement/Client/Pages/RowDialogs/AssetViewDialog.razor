@@ -1,0 +1,58 @@
+@using AssetManagement.Dto.Models
+@inherits RowDialogBase<Asset>
+
+@* An asset's details (was AssetViewButton). *@
+<PageDialog Title="Asset Details" Show="@show" OnCloseDialog="CloseAsync">
+    @if (show)
+    {
+        <div class="detail-view" style="text-align:left;">
+            <div class="detail-profile-header mb-3">
+                <div class="detail-avatar" style="background:var(--color-info-soft);color:var(--color-info);overflow:hidden;">
+                    @if (!string.IsNullOrEmpty(Item.ImagePath))
+                    {
+                        <img src="@($"{NavigationManager.BaseUri}AssetsZone/{Item.ImagePath}")" alt="Asset" style="width:100%;height:100%;object-fit:cover;" />
+                    }
+                    else
+                    {
+                        <i class="bi bi-laptop"></i>
+                    }
+                </div>
+                <div>
+                    <h5 class="m-0 fw-bold">@Item.Brand @Item.Model</h5>
+                    <div class="text-muted small">@Item.AssetType · @Item.SubAssetType</div>
+                    <span class="status-chip mt-1 @(Item._AssetStatus == AssetStatus.Active ? "chip-success" : Item._AssetStatus == AssetStatus.Discarded ? "chip-danger" : "chip-secondary")">@Item._AssetStatus</span>
+                </div>
+            </div>
+
+            <div class="detail-section">
+                <div class="detail-section-title"><i class="bi bi-info-circle me-1"></i>Asset Info</div>
+                <div class="row g-2">
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Company</div><div class="detail-field-value">@Item.CompanyCode</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Serial Number</div><div class="detail-field-value">@Item.SerialNumber</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">MAC Address</div><div class="detail-field-value">@Item.MacAddress</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Allocation</div><div class="detail-field-value">@Item.Status</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Acquire Date</div><div class="detail-field-value">@Item.AcquireDate.ToDisplayDate()</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Discard Date</div><div class="detail-field-value">@(Item.DiscardDate.HasValue ? Item.DiscardDate.Value.ToDisplayDate() : "")</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Vendor</div><div class="detail-field-value">@Item.VendorName</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Vendor Contact</div><div class="detail-field-value">@(string.IsNullOrWhiteSpace(Item.VendorContact) ? "—" : Item.VendorContact)</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Warranty</div><div class="detail-field-value">@(Item.HasWarranty ? "Yes" : "No")</div></div></div>
+                    @if (Item.HasWarranty)
+                    {
+                        <div class="col-4"><div class="detail-field"><div class="detail-field-label">Warranty Start</div><div class="detail-field-value">@(Item.WarrantyStartDate?.ToDisplayDate() ?? "—")</div></div></div>
+                        <div class="col-4"><div class="detail-field"><div class="detail-field-label">Warranty End</div><div class="detail-field-value">@(Item.WarrantyEndDate?.ToDisplayDate() ?? "—")</div></div></div>
+                    }
+                    <div class="col-12"><div class="detail-field"><div class="detail-field-label">Description</div><div class="detail-field-value">@Item.Description</div></div></div>
+                </div>
+            </div>
+
+            <div class="detail-section">
+                <div class="detail-section-title"><i class="bi bi-person me-1"></i>Allocated To</div>
+                <div class="row g-2">
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Employee</div><div class="detail-field-value">@(string.IsNullOrEmpty(Item.EmployeeName) ? "Unassigned" : Item.EmployeeName)</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Employee ID</div><div class="detail-field-value">@Item.EmployeeId</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Email</div><div class="detail-field-value">@Item.EmployeeEmail</div></div></div>
+                </div>
+            </div>
+        </div>
+    }
+</PageDialog>

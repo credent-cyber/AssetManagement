@@ -1,0 +1,684 @@
+@page "/role-grants"
+@using AssetManagement.Client.Modules.Security
+@using AssetManagement.Dto.RBAC
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize]
+@inject RoleGrantClient Client
+@inject ILogger<RoleGrantsConfig> Logger
+
+<PageTitle>Roles &amp; Permissions</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="rg-wrap">
+    <div class="rg-head">
+        <div class="rg-titlewrap">
+            <span class="rg-ic"><i class="bi bi-shield-lock"></i></span>
+            <div>
+                <h3 class="rg-title">Roles &amp; permissions</h3>
+                <span class="rg-sub">Choose a role, then grant what it may do and how far each reaches.</span>
+            </div>
+        </div>
+        @if (!denied && dirty)
+        {
+            <div class="rg-savebar">
+                <span class="rg-dirty">Unsaved changes</span>
+                <button class="rg-btn ghost" disabled="@saving" @onclick="Discard">Discard</button>
+                <button class="rg-btn primary" disabled="@saving" @onclick="Save">Save</button>
+            </div>
+        }
+    </div>
+
+    @if (denied)
+    {
+        <div class="rg-note warn">You don't have permission to manage roles.</div>
+    }
+    else if (loading)
+    {
+        <div class="loader-container mt-4"><div class="loader-progress"></div></div>
+    }
+    else
+    {
+        @if (error is not null)
+        {
+            <div class="rg-note err"><span>@error</span><button @onclick="() => error = null">✕</button></div>
+        }
+        @if (savedFlash)
+        {
+            <div class="rg-note ok"><span>Saved.</span><button @onclick="() => savedFlash = false">✕</button></div>
+        }
+
+        <div class="rg-body">
+            <!-- Roles rail -->
+            <aside class="rg-roles">
+                @foreach (var role in roles)
+                {
+                    <button class="rg-role @(role.RoleId == selectedRoleId ? "on" : "")"
+                            @onclick="() => SelectRole(role.RoleId)">
+                        <span class="rg-role-name">@role.RoleName</span>
+                        <span class="rg-role-count">@GrantCount(role)</span>
+                    </button>
+                }
+
+                @if (addingRole)
+                {
+                    <div class="rg-newrole">
+                        <input class="rg-input" placeholder="New role name" @bind="newRoleName"
+                               @bind:event="oninput" @onkeyup="@(e => { if (e.Key == "Enter") _ = CreateRole(); })" />
+                        <div class="rg-newrole-actions">
+                            <button class="rg-btn ghost sm" @onclick="() => addingRole = false">Cancel</button>
+                            <button class="rg-btn primary sm" disabled="@saving" @onclick="CreateRole">Add</button>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <button class="rg-addrole" @onclick="() => { addingRole = true; newRoleName = string.Empty; }">
+                        + New role
+                    </button>
+                }
+            </aside>
+
+            <!-- Permission editor -->
+            <section class="rg-editor">
+                @if (selected is null)
+                {
+                    <div class="rg-empty">Select a role to edit its permissions.</div>
+                }
+                else
+                {
+                    <div class="rg-rolebar">
+                        @if (renaming)
+                        {
+                            <input class="rg-input" style="max-width:260px" @bind="renameTo"
+                                   @bind:event="oninput" @onkeyup="@(e => { if (e.Key == "Enter") _ = SaveRename(); })" />
+                            <button class="rg-btn primary sm" disabled="@saving" @onclick="SaveRename">Save name</button>
+                            <button class="rg-btn ghost sm" @onclick="() => renaming = false">Cancel</button>
+                        }
+                        else
+                        {
+                            <span class="rg-rolename">@selected.RoleName</span>
+
+                            @if (selected.IsProtected)
+                            {
+                                <span class="rg-chip protected" title="Application code matches this role by name, so renaming or deleting it would revoke access no permission can restore">
+                                    <i class="bi bi-lock"></i> name-bound
+                                </span>
+                            }
+                            @if (selected.IsMine)
+                            {
+                                <span class="rg-chip mine" title="You hold this role">yours</span>
+                            }
+                            <span class="rg-chip">@selected.UserCount user@(selected.UserCount == 1 ? "" : "s")</span>
+
+                            @if (!selected.IsProtected)
+                            {
+                                <button class="rg-btn ghost sm" @onclick="StartRename">Rename</button>
+                                <button class="rg-btn danger sm" @onclick="() => confirmingDelete = true">Delete</button>
+                            }
+                        }
+                    </div>
+
+                    @if (confirmingDelete)
+                    {
+                        <div class="rg-confirm">
+                            <div>
+                                <strong>Delete “@selected.RoleName”?</strong>
+                                <span>
+                                    @if (selected.UserCount > 0)
+                                    {
+                                        @($"{selected.UserCount} user(s) hold this role — move them first, or the delete is refused.")
+                                    }
+                                    else
+                                    {
+                                        @("Its permission grants go with it. This cannot be undone.")
+                                    }
+                                </span>
+                            </div>
+                            <div class="rg-confirm-act">
+                                <button class="rg-btn ghost sm" @onclick="() => confirmingDelete = false">Cancel</button>
+                                <button class="rg-btn danger sm" disabled="@saving" @onclick="DeleteRole">Delete role</button>
+                            </div>
+                        </div>
+                    }
+
+                    @if (RecommendedFor(selected) is { } rec)
+                    {
+                        var drift = Drift(rec);
+                        <div class="rg-rec @(drift.Count == 0 ? "same" : "")">
+                            <div class="rg-rec-head">
+                                <i class="bi @(drift.Count == 0 ? "bi-patch-check" : "bi-exclamation-diamond")"></i>
+                                @if (drift.Count == 0)
+                                {
+                                    <span>Matches the recommended permissions for a built-in <strong>@selected.RoleName</strong> role.</span>
+                                }
+                                else
+                                {
+                                    <span>
+                                        <strong>@drift.Count difference@(drift.Count == 1 ? "" : "s")</strong> from the recommended permissions for
+                                        <strong>@selected.RoleName</strong>@(drift.Any(d => d.Kind is "extra" or "wider") ? " — it can do more than the role is meant to" : "").
+                                    </span>
+                                    <button class="rg-linkbtn" @onclick="() => showDrift = !showDrift">@(showDrift ? "Hide" : "Show what differs")</button>
+                                    <button class="rg-btn ghost sm ms-auto" disabled="@saving" @onclick="() => UseRecommended(rec)">Reset to recommended</button>
+                                }
+                            </div>
+                            @if (showDrift && drift.Count > 0)
+                            {
+                                <ul class="rg-rec-list">
+                                    @foreach (var d in drift)
+                                    {
+                                        <li>
+                                            <span class="rg-rec-tag @d.Kind">@d.Tag</span>
+                                            <span class="rg-rec-desc">@d.Description</span>
+                                            <span class="rg-perm-code">@d.Permission</span>
+                                            <span class="rg-rec-detail">@d.Detail</span>
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                        </div>
+                    }
+                    @if (recommendedLoaded && dirty)
+                    {
+                        <div class="rg-note ok"><span>Recommended permissions loaded. Review them below, then Save — nothing changes until you do.</span><button @onclick="() => recommendedLoaded = false">✕</button></div>
+                    }
+
+                    <div class="rg-toolbar">
+                        <input class="rg-search" placeholder="Filter permissions…" @bind="search" @bind:event="oninput" />
+                        <span class="rg-tally">@working.Count granted</span>
+                    </div>
+
+                    @foreach (var group in VisibleGroups())
+                    {
+                        <div class="rg-module">
+                            <div class="rg-module-head">
+                                <span class="rg-module-name">@group.Key</span>
+                                <span class="rg-module-count">@GrantedIn(group) / @group.Count()</span>
+                                <div class="rg-module-bulk">
+                                    <button class="rg-linkbtn" @onclick="() => GrantAll(group)">All</button>
+                                    <span class="rg-sep">·</span>
+                                    <button class="rg-linkbtn" @onclick="() => ClearAll(group)">None</button>
+                                </div>
+                            </div>
+
+                            @foreach (var perm in group)
+                            {
+                                var held = Held(perm.Name);
+                                <div class="rg-perm @(held is not null ? "on" : "")">
+                                    <label class="rg-switch">
+                                        <input type="checkbox" checked="@(held is not null)"
+                                               @onchange="e => Toggle(perm, (bool)e.Value!)" />
+                                        <span class="rg-slider"></span>
+                                    </label>
+
+                                    <div class="rg-perm-text">
+                                        <span class="rg-perm-desc">@perm.Description</span>
+                                        <span class="rg-perm-code">@perm.Name</span>
+                                    </div>
+
+                                    <div class="rg-perm-scope">
+                                        @if (held is not null && perm.Scoped)
+                                        {
+                                            <div class="rg-seg">
+                                                @foreach (var s in Scopes)
+                                                {
+                                                    <button class="rg-seg-btn @(held.Scope == s ? "on" : "")"
+                                                            title="@ScopeHelp(s)"
+                                                            @onclick="() => SetScope(perm.Name, s)">@ScopeShort(s)</button>
+                                                }
+                                            </div>
+                                        }
+                                        else if (held is not null)
+                                        {
+                                            <span class="rg-everywhere">Everywhere</span>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    @if (!VisibleGroups().Any())
+                    {
+                        <div class="rg-empty">No permissions match "@search".</div>
+                    }
+                }
+            </section>
+        </div>
+    }
+</div>
+
+@code {
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Users & Access", Url = "/user-management" },
+        new ClientBreadcrumbItem { Text = "Roles & Permissions", IsActive = true }
+    };
+    private static readonly PermissionScope[] Scopes =
+    {
+        PermissionScope.Self, PermissionScope.Team, PermissionScope.Department,
+        PermissionScope.Company, PermissionScope.All
+    };
+
+    private List<PermissionDescriptor> catalogue = new();
+    private List<RoleGrantsDto> roles = new();
+    private Guid selectedRoleId;
+    private List<GrantDto> working = new();
+    private List<GrantDto> baseline = new();
+
+    private string search = string.Empty;
+    private bool loading = true;
+    private bool saving;
+    private bool denied;
+    private bool savedFlash;
+    private string? error;
+
+    private bool addingRole;
+
+    // The built-in roles' recommended grants, by role name; empty when they could not be loaded,
+    // which only hides the comparison.
+    private Dictionary<string, List<GrantDto>> recommended = new(StringComparer.OrdinalIgnoreCase);
+    private bool showDrift;
+    private bool recommendedLoaded;
+    private string newRoleName = string.Empty;
+
+    private RoleGrantsDto? selected => roles.FirstOrDefault(r => r.RoleId == selectedRoleId);
+
+    private bool dirty =>
+        working.Count != baseline.Count
+        || working.Any(w => baseline.FirstOrDefault(b => b.Permission == w.Permission) is not { } b || b.Scope != w.Scope);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await Client.HasAsync(Permissions.Administration.ManageRoles))
+        {
+            denied = true;
+            loading = false;
+            return;
+        }
+        await Reload();
+    }
+
+    private async Task Reload()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            catalogue = await Client.CatalogueAsync();
+            roles = await Client.AllRolesAsync();
+            try { recommended = new(await Client.RecommendedAsync(), StringComparer.OrdinalIgnoreCase); }
+            catch (Exception ex) { Logger.LogWarning(ex, "Could not load the recommended role permissions."); }
+            if (roles.Count > 0)
+            {
+                if (roles.All(r => r.RoleId != selectedRoleId)) selectedRoleId = roles[0].RoleId;
+                LoadWorking();
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not load roles and permissions.");
+            error = "Roles and permissions could not be loaded.";
+        }
+        loading = false;
+    }
+
+    private void LoadWorking()
+    {
+        baseline = selected!.Grants.Select(g => new GrantDto { Permission = g.Permission, Scope = g.Scope }).ToList();
+        working = baseline.Select(g => new GrantDto { Permission = g.Permission, Scope = g.Scope }).ToList();
+    }
+
+    private void SelectRole(Guid id)
+    {
+        if (id == selectedRoleId) return;
+        selectedRoleId = id;
+        savedFlash = false;
+        error = null;
+        search = string.Empty;
+        showDrift = false;
+        recommendedLoaded = false;
+        LoadWorking();
+    }
+
+    private IEnumerable<IGrouping<string, PermissionDescriptor>> VisibleGroups()
+    {
+        var q = catalogue.AsEnumerable();
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var s = search.Trim();
+            q = q.Where(p =>
+                p.Description.Contains(s, StringComparison.OrdinalIgnoreCase)
+                || p.Name.Contains(s, StringComparison.OrdinalIgnoreCase)
+                || p.Module.Contains(s, StringComparison.OrdinalIgnoreCase));
+        }
+        return q.GroupBy(p => p.Module);
+    }
+
+    private GrantDto? Held(string permission) => working.FirstOrDefault(g => g.Permission == permission);
+
+    private int GrantedIn(IEnumerable<PermissionDescriptor> group) =>
+        group.Count(p => Held(p.Name) is not null);
+
+    private static int GrantCount(RoleGrantsDto role) => role.Grants.Count;
+
+    private void Toggle(PermissionDescriptor perm, bool on)
+    {
+        savedFlash = false;
+        if (on)
+        {
+            if (Held(perm.Name) is null)
+                working.Add(new GrantDto
+                {
+                    Permission = perm.Name,
+                    Scope = perm.Scoped ? PermissionScope.Self : PermissionScope.All
+                });
+        }
+        else
+        {
+            working.RemoveAll(g => g.Permission == perm.Name);
+        }
+    }
+
+    private void SetScope(string permission, PermissionScope scope)
+    {
+        if (Held(permission) is { } g) { g.Scope = scope; savedFlash = false; }
+    }
+
+    private void GrantAll(IEnumerable<PermissionDescriptor> group)
+    {
+        savedFlash = false;
+        foreach (var p in group)
+            if (Held(p.Name) is null)
+                working.Add(new GrantDto { Permission = p.Name, Scope = p.Scoped ? PermissionScope.Self : PermissionScope.All });
+    }
+
+    private void ClearAll(IEnumerable<PermissionDescriptor> group)
+    {
+        savedFlash = false;
+        var names = group.Select(p => p.Name).ToHashSet();
+        working.RemoveAll(g => names.Contains(g.Permission));
+    }
+
+    private void Discard()
+    {
+        LoadWorking();
+        error = null;
+        recommendedLoaded = false;
+    }
+
+    private List<GrantDto>? RecommendedFor(RoleGrantsDto role) =>
+        recommended.TryGetValue(role.RoleName, out var rec) ? rec : null;
+
+    private sealed record DriftRow(string Kind, string Tag, string Permission, string Description, string Detail);
+
+    /// <summary>How the grants being edited differ from the recommended set: held but not
+    /// recommended, recommended but not held, or held at a wider or narrower scope.</summary>
+    private List<DriftRow> Drift(List<GrantDto> rec)
+    {
+        string Describe(string p) => catalogue.FirstOrDefault(d => d.Name == p)?.Description ?? p;
+        var rows = new List<DriftRow>();
+        foreach (var held in working.OrderBy(g => g.Permission))
+        {
+            var want = rec.FirstOrDefault(r => r.Permission == held.Permission);
+            if (want is null)
+                rows.Add(new("extra", "Extra", held.Permission, Describe(held.Permission), $"held at {held.Scope}"));
+            else if (held.Scope > want.Scope)
+                rows.Add(new("wider", "Wider", held.Permission, Describe(held.Permission), $"{held.Scope} — recommended {want.Scope}"));
+            else if (held.Scope < want.Scope)
+                rows.Add(new("narrower", "Narrower", held.Permission, Describe(held.Permission), $"{held.Scope} — recommended {want.Scope}"));
+        }
+        foreach (var want in rec.Where(r => working.All(w => w.Permission != r.Permission)).OrderBy(r => r.Permission))
+            rows.Add(new("missing", "Missing", want.Permission, Describe(want.Permission), $"recommended at {want.Scope}"));
+        // What widens access first: that is what an administrator is looking for.
+        return rows.OrderBy(r => r.Kind switch { "extra" => 0, "wider" => 1, "missing" => 2, _ => 3 }).ToList();
+    }
+
+    /// <summary>
+    /// Puts the recommended set into the editor, unsaved. Saving goes through the same path and
+    /// guards as any other edit, and the audit log records exactly what changed.
+    /// </summary>
+    private void UseRecommended(List<GrantDto> rec)
+    {
+        working = rec.Select(g => new GrantDto { Permission = g.Permission, Scope = g.Scope }).ToList();
+        savedFlash = false;
+        showDrift = false;
+        recommendedLoaded = true;
+        error = null;
+    }
+
+    private async Task Save()
+    {
+        saving = true;
+        error = null;
+        savedFlash = false;
+
+        var failure = await Client.ReplaceAsync(selectedRoleId, working);
+        saving = false;
+
+        if (failure is not null) { error = failure; return; }
+        savedFlash = true;
+        recommendedLoaded = false;
+        await Reload();
+    }
+
+    private bool renaming, confirmingDelete;
+    private string renameTo = string.Empty;
+
+    private void StartRename()
+    {
+        renameTo = selected?.RoleName ?? string.Empty;
+        renaming = true;
+        confirmingDelete = false;
+    }
+
+    private async Task SaveRename()
+    {
+        if (selected is null || string.IsNullOrWhiteSpace(renameTo)) return;
+        saving = true;
+        try
+        {
+            var keep = selected.RoleId;
+            var failure = await Client.RenameRoleAsync(keep, renameTo.Trim());
+            if (failure is not null) { error = failure; return; }
+
+            renaming = false;
+            error = null;
+            await Reload();
+            SelectRole(keep);   // the id survives a rename; only the label changed
+        }
+        finally { saving = false; }
+    }
+
+    private async Task DeleteRole()
+    {
+        if (selected is null) return;
+        saving = true;
+        try
+        {
+            var failure = await Client.DeleteRoleAsync(selected.RoleId);
+            if (failure is not null) { error = failure; confirmingDelete = false; return; }
+
+            confirmingDelete = false;
+            error = null;
+            selectedRoleId = Guid.Empty;   // `selected` is derived from this
+            await Reload();
+        }
+        finally { saving = false; }
+    }
+
+    private async Task CreateRole()
+    {
+        if (string.IsNullOrWhiteSpace(newRoleName)) return;
+        saving = true;
+        error = null;
+
+        var failure = await Client.CreateRoleAsync(newRoleName.Trim());
+        saving = false;
+
+        if (failure is not null) { error = failure; return; }
+
+        var created = newRoleName.Trim();
+        addingRole = false;
+        newRoleName = string.Empty;
+        await Reload();
+        var match = roles.FirstOrDefault(r => string.Equals(r.RoleName, created, StringComparison.OrdinalIgnoreCase));
+        if (match is not null) SelectRole(match.RoleId);
+    }
+
+    private static string ScopeShort(PermissionScope s) => s switch
+    {
+        PermissionScope.Self => "Self",
+        PermissionScope.Team => "Team",
+        PermissionScope.Department => "Dept",
+        PermissionScope.Company => "Co.",
+        PermissionScope.All => "All",
+        _ => s.ToString()
+    };
+
+    private static string ScopeHelp(PermissionScope s) => s switch
+    {
+        PermissionScope.Self => "Their own records only",
+        PermissionScope.Team => "Themselves and everyone reporting under them (whole reporting line)",
+        PermissionScope.Department => "Everyone in their department",
+        PermissionScope.Company => "Everyone in their company",
+        PermissionScope.All => "Every record, all companies",
+        _ => s.ToString()
+    };
+}
+
+<style>
+    .rg-wrap { padding: 4px 2px 20px; }
+    .rg-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }
+    .rg-titlewrap { display:flex; align-items:center; gap:12px; }
+    .rg-ic { width:40px; height:40px; border-radius:11px; background:var(--color-primary-soft); color:var(--color-primary);
+             display:flex; align-items:center; justify-content:center; font-size:18px; }
+    .rg-title { margin:0; font-size:1.2rem; font-weight:800; letter-spacing:-.3px; color:var(--color-text); }
+    .rg-sub { font-size:12.5px; color:var(--color-text-subtle); }
+
+    .rg-savebar { display:flex; align-items:center; gap:8px; }
+    .rg-dirty { font-size:12px; color:var(--color-warning); font-weight:600; }
+
+    .rg-btn { border:1px solid transparent; border-radius:var(--radius); padding:6px 14px; font-size:13px; font-weight:600; cursor:pointer; }
+    .rg-btn.sm { padding:4px 10px; font-size:12px; }
+    .rg-btn.primary { background:var(--color-primary); color:#fff; }
+    .rg-btn.primary:hover { background:var(--color-primary-hover); }
+    .rg-btn.ghost { background:transparent; border-color:var(--color-border-strong); color:inherit; }
+    .rg-btn:disabled { opacity:.5; cursor:default; }
+
+    .rg-note { display:flex; align-items:center; justify-content:space-between; gap:10px; border-radius:var(--radius-lg);
+               padding:9px 13px; margin-bottom:12px; font-size:13px; border:1px solid transparent; }
+    .rg-note button { border:none; background:transparent; cursor:pointer; color:inherit; font-size:13px; }
+    .rg-note.warn { background:var(--color-warning-soft); color:#92400e; border-color:#fde68a; }
+    .rg-note.err { background:var(--color-danger-soft); color:#b91c1c; border-color:#fecaca; }
+    .rg-note.ok { background:var(--color-success-soft); color:#15803d; border-color:#bbf7d0; }
+
+    /* Two panes, two scrollbars.
+       The app's scroll container is .main-body (assets/css/app.css), not this page, so with a single
+       shared scroller the roles rail scrolled away as soon as you moved down the permission list —
+       leaving you editing a long list of toggles with no visible indication of which role you were
+       editing. Bounding the body's height and giving each pane its own overflow keeps the rail put
+       and lets either side scroll independently.
+
+       min-height:0 on the rail is load-bearing: a grid item defaults to min-height:auto, which
+       refuses to shrink below its content, so overflow-y would never engage and the rail would just
+       stretch the row instead of scrolling. */
+    .rg-body { display:grid; grid-template-columns:230px 1fr; gap:16px; align-items:stretch;
+               height:calc(100vh - 215px); min-height:320px; }
+    .rg-roles, .rg-editor { overflow-y:auto; overflow-x:hidden; padding-right:4px; }
+
+    @@media (max-width: 820px) {
+        /* Stacked and narrow: one page scroll beats two competing scrollers in a single column. */
+        .rg-body { grid-template-columns:1fr; height:auto; min-height:0; }
+        .rg-roles, .rg-editor { overflow:visible; }
+    }
+
+    .rg-roles { display:flex; flex-direction:column; gap:5px; min-height:0; }
+    .rg-role { display:flex; align-items:center; justify-content:space-between; gap:8px; text-align:left;
+               border:1px solid var(--color-border); background:var(--color-surface); color:var(--color-text);
+               border-radius:10px; padding:9px 12px; cursor:pointer; box-shadow:var(--shadow-xs);
+               transition:background .12s, border-color .12s; }
+    .rg-role:hover { background:var(--color-surface-alt); }
+    .rg-role.on { border-color:var(--color-primary); background:var(--color-primary-soft); }
+    .rg-role-name { font-weight:600; font-size:13.5px; }
+    .rg-role-count { font-size:11px; color:var(--color-text-subtle); background:var(--color-surface-alt); border-radius:20px; padding:1px 8px; }
+    .rg-addrole { border:1px dashed var(--color-border-strong); background:transparent; color:var(--color-text-muted); border-radius:10px;
+                  padding:8px; cursor:pointer; font-size:12.5px; margin-top:4px; }
+    .rg-addrole:hover { color:var(--color-primary); border-color:var(--color-primary); }
+    .rg-newrole { border:1px solid var(--color-border); border-radius:10px; padding:8px; margin-top:4px; background:var(--color-surface); }
+    .rg-newrole-actions { display:flex; justify-content:flex-end; gap:6px; margin-top:6px; }
+    .rg-input, .rg-search { width:100%; border:1px solid var(--color-border-strong); border-radius:7px; padding:6px 10px;
+                            font-size:13px; background:var(--color-surface); color:var(--color-text); }
+
+    .rg-editor { min-height:200px; }
+    .rg-toolbar { display:flex; align-items:center; gap:12px; margin-bottom:10px; }
+    .rg-toolbar .rg-search { max-width:320px; }
+    .rg-tally { font-size:12px; color:var(--color-text-subtle); white-space:nowrap; }
+    .rg-empty { color:var(--color-text-subtle); font-size:13px; padding:24px 4px; }
+
+    .rg-module { border:1px solid var(--color-border); border-radius:12px; margin-bottom:10px; overflow:hidden; background:var(--color-surface); box-shadow:var(--shadow-xs); }
+    .rg-module-head { display:flex; align-items:center; gap:10px; padding:9px 14px; background:var(--color-surface-alt); }
+    .rg-module-name { font-weight:700; font-size:13px; color:var(--color-text); }
+    .rg-module-count { font-size:11px; color:var(--color-text-subtle); }
+    .rg-module-bulk { margin-left:auto; font-size:12px; }
+    .rg-linkbtn { border:none; background:transparent; color:var(--color-primary); cursor:pointer; font-size:12px; font-weight:600; }
+    .rg-sep { color:var(--color-border-strong); margin:0 2px; }
+
+    .rg-perm { display:flex; align-items:center; gap:12px; padding:9px 14px; border-top:1px solid var(--color-border); }
+    .rg-perm.on { background:var(--color-primary-soft); }
+    .rg-perm-text { display:flex; flex-direction:column; min-width:0; flex:1; }
+    .rg-perm-desc { font-size:13px; color:var(--color-text); }
+    .rg-perm-code { font-size:11px; color:var(--color-text-subtle); font-family:ui-monospace,monospace; }
+    .rg-perm-scope { margin-left:auto; }
+
+    .rg-switch { position:relative; display:inline-block; width:38px; height:22px; flex-shrink:0; }
+    .rg-switch input { opacity:0; width:0; height:0; }
+    .rg-slider { position:absolute; inset:0; background:var(--color-border-strong); border-radius:22px; transition:.15s; }
+    .rg-slider::before { content:""; position:absolute; height:16px; width:16px; left:3px; bottom:3px;
+                         background:#fff; border-radius:50%; transition:.15s; }
+    .rg-switch input:checked + .rg-slider { background:var(--color-primary); }
+    .rg-switch input:checked + .rg-slider::before { transform:translateX(16px); }
+
+    .rg-seg { display:inline-flex; border:1px solid var(--color-border-strong); border-radius:var(--radius); overflow:hidden; }
+    .rg-seg-btn { border:none; background:var(--color-surface); color:var(--color-text-muted); cursor:pointer; font-size:11.5px; font-weight:600;
+                  padding:4px 9px; border-right:1px solid var(--color-border); }
+    .rg-seg-btn:last-child { border-right:none; }
+    .rg-seg-btn.on { background:var(--color-primary); color:#fff; }
+    .rg-everywhere { font-size:11.5px; color:var(--color-text-subtle); font-style:italic; }
+
+    /* Role identity bar: what this role is, who holds it, and what may be done to it. */
+    .rg-rolebar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;
+                  padding-bottom:10px; border-bottom:1px solid var(--color-border); }
+    .rg-rolename { font-size:15px; font-weight:650; color:var(--color-text); }
+    .rg-chip { font-size:10.5px; padding:2px 8px; border-radius:999px;
+               background:var(--color-surface-alt); color:var(--color-text-subtle); white-space:nowrap; }
+    .rg-chip.protected { background:#fef3c7; color:#92400e; }
+    .rg-chip.mine { background:#e0e7ff; color:#3730a3; }
+    body.dark-mode .rg-chip.protected { background:#3a2c10; color:#fcd34d; }
+    body.dark-mode .rg-chip.mine { background:#1e1b4b; color:#a5b4fc; }
+    .rg-btn.danger { background:#fee2e2; color:#991b1b; border-color:#fecaca; }
+    .rg-btn.danger:hover { background:#fecaca; }
+    body.dark-mode .rg-btn.danger { background:#3b1518; color:#fca5a5; border-color:#5b2326; }
+
+    /* Comparison with the built-in role's recommended permissions */
+    .rg-rec { border:1px solid var(--color-warning); background:var(--color-warning-soft); border-radius:var(--radius-lg); padding:10px 14px; margin-bottom:12px; font-size:12.5px; }
+    .rg-rec.same { border-color:var(--color-border); background:var(--color-surface-alt); color:var(--color-text-muted); }
+    .rg-rec-head { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+    .rg-rec-head > i { font-size:16px; color:var(--color-warning); }
+    .rg-rec.same .rg-rec-head > i { color:var(--color-success); }
+    .rg-rec-list { list-style:none; margin:10px 0 0; padding:10px 0 0; border-top:1px solid var(--color-border); display:grid; gap:6px; }
+    .rg-rec-list li { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
+    .rg-rec-desc { font-weight:600; color:var(--color-text); }
+    .rg-rec-detail { color:var(--color-text-muted); margin-left:auto; }
+    .rg-rec-tag { font-size:10.5px; font-weight:700; padding:1px 8px; border-radius:999px; min-width:66px; text-align:center; }
+    .rg-rec-tag.extra, .rg-rec-tag.wider { background:var(--color-danger-soft); color:var(--color-danger); }
+    .rg-rec-tag.missing, .rg-rec-tag.narrower { background:var(--color-info-soft); color:var(--color-info); }
+    .rg-confirm { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:10px;
+                  padding:10px 12px; border-radius:9px; background:#fef2f2; border:1px solid #fecaca; }
+    .rg-confirm strong { display:block; font-size:12.5px; color:#991b1b; }
+    .rg-confirm span { font-size:11.5px; color:#7f1d1d; }
+    .rg-confirm-act { margin-left:auto; display:flex; gap:8px; }
+    body.dark-mode .rg-confirm { background:#2a1416; border-color:#5b2326; }
+    body.dark-mode .rg-confirm strong { color:#fca5a5; }
+    body.dark-mode .rg-confirm span { color:#f3b6b6; }
+</style>

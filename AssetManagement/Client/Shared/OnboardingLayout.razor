@@ -1,0 +1,82 @@
+@using AssetManagement.Client.Services
+@using Microsoft.AspNetCore.Components.Authorization
+@inherits LayoutComponentBase
+@inject NavigationManager navigationManager
+@inject IdentityAuthenticationStateProvider authStateProvider
+@inject IJSRuntime JSRuntime
+
+@* Adaptive layout: authenticated users get full chrome (sidebar + header),
+   anonymous/external users get a bare centered container. *@
+
+@if (isAuthenticated)
+{
+    <div class="page @(DarkMode ? "dark-mode" : "")">
+        <main class="app-shell">
+            <ScrollToTopOnNavigate />
+            <Sidebar IsSidebarCollapsed="@IsSidebarCollapsed" OnClose="CloseSidebar" />
+            <article class="content @(dimensions?.Width > 768 && IsSidebarCollapsed ? "collapsed" : "")" id="content">
+                <Header OnSidebarToggle="ToggleSidebar" OnModeToggle="ToggleMode" />
+                <div class="main-body">
+                    @Body
+                </div>
+            </article>
+        </main>
+    </div>
+}
+else
+{
+    <div class="@(DarkMode ? "dark-mode" : "")">
+        @Body
+    </div>
+}
+
+@code {
+    private bool isAuthenticated;
+    private bool IsSidebarCollapsed;
+    private bool DarkMode;
+    public BrowserDimension dimensions;
+    private BrowserService BS;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var state = await authStateProvider.GetAuthenticationStateAsync();
+            isAuthenticated = state?.User?.Identity?.IsAuthenticated == true;
+        }
+        catch
+        {
+            isAuthenticated = false;
+        }
+
+        var theme = await JSRuntime.InvokeAsync<string>("localStorage.getItem", "theme");
+        DarkMode = theme == "dark";
+        if (DarkMode)
+            await JSRuntime.InvokeVoidAsync("document.body.classList.add", "dark-mode");
+
+        BS = new BrowserService(JSRuntime);
+        dimensions = await BS.GetDimensions();
+        await BS.RegisterResizeListener();
+        BS.DimensionsChanged += (d) => { dimensions = d; InvokeAsync(StateHasChanged); };
+    }
+
+    private void ToggleSidebar() => IsSidebarCollapsed = !IsSidebarCollapsed;
+
+    // Only a phone asks — see MainLayout.CloseSidebar.
+    private void CloseSidebar() => IsSidebarCollapsed = false;
+
+    private async Task ToggleMode()
+    {
+        DarkMode = !DarkMode;
+        if (DarkMode)
+        {
+            await JSRuntime.InvokeVoidAsync("document.body.classList.add", "dark-mode");
+            await JSRuntime.InvokeVoidAsync("localStorage.setItem", "theme", "dark");
+        }
+        else
+        {
+            await JSRuntime.InvokeVoidAsync("document.body.classList.remove", "dark-mode");
+            await JSRuntime.InvokeVoidAsync("localStorage.setItem", "theme", "light");
+        }
+    }
+}

@@ -1,0 +1,143 @@
+@page "/unallocation/{Id:int}"
+@using AssetManagement.Client.Client;
+@using AssetManagement.Client.Shared.Popup
+@using AssetManagement.Dto.Models
+@inject AppClient client
+@inject ILogger<AllocationConfig> logger
+@inject IJSRuntime JSRuntime
+@inject NavigationManager NavigationManager
+@attribute [Authorize]
+
+<PageTitle>@Title</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="container mt-4">
+    <div class="card shadow-sm">
+        <div class="card-body">
+            <h5 class="mb-4 text-center">@Title</h5>
+            @if (loadFailed)
+            {
+                <DataUnavailable />
+            }
+            else if (model == null)
+            {
+                <div class="loader-container mt-4">
+                     <div class="loader-progress"></div>
+                </div>
+
+            }
+            else
+            {
+                <EditForm Model="@model" OnValidSubmit="@OnValidSubmit">
+                    <DataAnnotationsValidator />
+                    <div class="form-group mb-2">
+                        <label class="col-form-label col-md-2 bold-font required-field">Company Code</label>
+                        <div class="col-md-10">
+                            <InputSelect id="CompanyCode" @bind-Value="model.CompanyCode" class="form-control" disabled>
+                                <option>- Select -</option>
+                                @foreach (var c in company)
+                                {
+                                    <option value="@c.CompanyCode">@c.CompanyCode (@c.Name)</option>
+                                }
+                            </InputSelect>
+                        </div>
+
+                        <label class="col-form-label col-md-2 bold-font required-field">Asset</label>
+                        <div class="col-md-4">
+                            <InputSelect id="AssetId" @bind-Value="model.AssetId" class="form-control" disabled>
+                                <option>- Select -</option>
+                                @foreach (var a in asset.Where(o => o.AssetType == model.AssetType && o.CompanyCode == model.CompanyCode))
+                                {
+                                    <option value="@a.Id">@a.Brand (@a.Model)</option>
+                                }
+                            </InputSelect>
+                        </div>
+
+                        <label class="col-form-label col-md-2 bold-font required-field">Employee</label>
+                        <div class="col-md-10">
+                            <InputSelect id="EmployeeName" @bind-Value="model.EmployeeId" class="form-control" disabled>
+                                <option>- Select -</option>
+                                @if (model.CompanyCode != "")
+                                {
+                                    @foreach (var e in employee.Where(o => o.CompanyCode == model.CompanyCode))
+                                    {
+                                        <option value="@e.Id">@e.EmployeeName (@e.CompanyCode)</option>
+                                    }
+                                }
+                            </InputSelect>
+                        </div>
+                    </div>
+                    <div style="text-align:center;" class="mt-4">
+                        <button type="submit" class="btn btn-success col-md-2">Submit</button>
+                        @*<button type="button" class="btn btn-danger col-md-2" @onclick="OnClose">Close</button>*@
+                    </div>
+                </EditForm>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+    private bool show = false;
+    string Message = string.Empty;
+    string MessageBody = "Thank you!";
+    bool IsError = false;
+    bool IsSuccess = false;
+    bool TaskCompleted = false;
+    string Title = "UnAllocate";
+
+    Allocation model = new();
+    List<Company> company = new();
+    List<AssetType> assetType = new();
+    List<Asset> asset = new();
+    List<Employee> employee = new();
+    private List<ClientBreadcrumbItem> breadcrumbItems = new();
+
+    // Set when the reference data could not be fetched. Without it the failure left model null and
+    // the page spun on a load that had already given up.
+    private bool loadFailed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        breadcrumbItems = new List<ClientBreadcrumbItem>
+        {
+            new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+            new ClientBreadcrumbItem { Text = "Allocations", Url = "/allocations" },
+            new ClientBreadcrumbItem { Text = $"Unallocate #{Id}", IsActive = true }
+        };
+
+        // Each of these is behind a permission of its own and throws on a 403. Unhandled in
+        // OnInitializedAsync that lands in blazor-error-ui and kills the app until a reload.
+        try
+        {
+            model = await client.GetAllocationById(Id);
+            company = new List<Company>(await client.GetAllCompany());
+            assetType = new List<AssetType>(await client.GetAllAssetType());
+            employee = new List<Employee>(await client.GetAllEmployee());
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "The unallocate form's reference data could not be loaded.");
+            loadFailed = true;
+        }
+    }
+    protected async Task OnValidSubmit()
+    {
+        Message = string.Empty;
+        MessageBody = "Thank you!";
+        IsError = false;
+        IsSuccess = false;
+        show = true;
+        TaskCompleted = false;
+        try
+        {
+            Message = "Please wait";
+        }
+        catch (Exception ex)
+        {
+
+        }
+    }
+}

@@ -1,0 +1,375 @@
+@page "/attendance/settings"
+@using AssetManagement.Client.Modules.Attendance
+@using AssetManagement.Dto.Modules.Attendance
+@using AssetManagement.Dto.RBAC
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize]
+@inject AttendanceClient Client
+@inject AssetManagement.Client.Modules.Security.RoleGrantClient Grants
+@inject ILogger<AttendanceSettings> Logger
+
+<PageTitle>Attendance Settings</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="as">
+    <div class="as-head">
+        <span class="as-ic"><i class="bi bi-gear-wide-connected"></i></span>
+        <div><h3>Attendance settings</h3><span class="as-sub">Work locations, shifts and who is assigned to them.</span></div>
+    </div>
+
+    @if (loading)
+    {
+        <div class="loader-container mt-4"><div class="loader-progress"></div></div>
+    }
+    else if (!canConfigure)
+    {
+        <div class="as-none"><i class="bi bi-lock"></i> You don't have permission to configure attendance.</div>
+    }
+    else
+    {
+        @if (flash is not null) { <div class="as-note ok"><i class="bi bi-check-circle-fill"></i><span>@flash</span><button @onclick="() => flash = null"><i class="bi bi-x"></i></button></div> }
+        @if (error is not null) { <div class="as-note err"><i class="bi bi-exclamation-triangle"></i><span>@error</span><button @onclick="() => error = null"><i class="bi bi-x"></i></button></div> }
+
+        <div class="as-tabs">
+            <button class="as-tab @(tab == "loc" ? "on" : "")" @onclick='() => tab = "loc"'><i class="bi bi-geo-alt"></i> Locations</button>
+            <button class="as-tab @(tab == "shift" ? "on" : "")" @onclick='() => tab = "shift"'><i class="bi bi-clock"></i> Shifts</button>
+            <button class="as-tab @(tab == "assign" ? "on" : "")" @onclick='() => LoadAssign()'><i class="bi bi-people"></i> Assignments</button>
+            <button class="as-tab @(tab == "periods" ? "on" : "")" @onclick="LoadPeriods"><i class="bi bi-lock"></i> Payroll locks</button>
+        </div>
+
+        @if (tab == "loc")
+        {
+            <div class="as-grid">
+                <div class="in-card">
+                    <div class="in-head"><i class="bi bi-list-ul"></i><h5>Work locations</h5><button class="btn btn-primary btn-sm ms-auto" @onclick="NewLoc"><i class="bi bi-plus-lg"></i> Add</button></div>
+                    <div class="in-body">
+                        @if (locations.Count == 0) { <div class="as-empty">No locations yet.</div> }
+                        else { @foreach (var l in locations) { <button class="as-row @(editLoc?.Id == l.Id ? "sel" : "")" @onclick="() => EditLoc(l)"><i class="bi bi-geo-alt-fill"></i><span class="as-rn">@l.Name</span><span class="as-rm">@l.RadiusMeters m@(l.IsActive ? "" : " · inactive")</span></button> } }
+                    </div>
+                </div>
+                @if (editLoc is not null)
+                {
+                    <div class="in-card"><div class="in-head"><i class="bi bi-pencil-square"></i><h5>@(editLoc.Id == 0 ? "New" : "Edit") location</h5></div>
+                        <div class="in-body as-form">
+                            <div class="as-f f2"><label>Name</label><input class="form-control form-control-sm" @bind="editLoc.Name" /></div>
+                            <div class="as-f f2"><label>Address</label><input class="form-control form-control-sm" @bind="editLoc.Address" /></div>
+                            <div class="as-f"><label>Latitude</label><input type="number" step="any" class="form-control form-control-sm" @bind="editLoc.Latitude" /></div>
+                            <div class="as-f"><label>Longitude</label><input type="number" step="any" class="form-control form-control-sm" @bind="editLoc.Longitude" /></div>
+                            <div class="as-f"><label>Radius (m)</label><input type="number" class="form-control form-control-sm" @bind="editLoc.RadiusMeters" /></div>
+                            <div class="as-f"><label>Company code</label><input class="form-control form-control-sm" @bind="editLoc.CompanyCode" placeholder="(all)" /></div>
+                            <div class="as-f f2"><hr style="margin:6px 0; border-color:var(--color-border);" /><span style="font-size:12px; font-weight:700; color:var(--color-primary);"><i class="bi bi-clock-history"></i> Shift timing overrides (optional — leave blank for company defaults)</span></div>
+                            <div class="as-f"><label>Check-In Time</label><input type="time" class="form-control form-control-sm" @bind="locCheckInTime" /></div>
+                            <div class="as-f"><label>Early Window (min)</label><input type="number" class="form-control form-control-sm" @bind="editLoc.EarlyCheckInWindowMinutes" placeholder="e.g. 120" /></div>
+                            <div class="as-f"><label>Late Cutoff Time</label><input type="time" class="form-control form-control-sm" @bind="locLateCutoffTime" /></div>
+                            <div class="as-f"><label>Half-Day Cutoff</label><input type="time" class="form-control form-control-sm" @bind="locHalfDayEdgeTime" /></div>
+                            <div class="as-f"><label>Check-Out Time</label><input type="time" class="form-control form-control-sm" @bind="locCheckOutTime" /></div>
+                            <label class="as-chk f2"><input type="checkbox" @bind="editLoc.IsActive" /> Active</label>
+                            <div class="as-actions f2"><button class="btn btn-primary btn-sm" @onclick="SaveLoc" disabled="@(_busyKey is not null || busy)">@if (_busyKey == "saveloc") { <span class="btn-dots"><span></span><span></span><span></span></span> } else { <i class="bi bi-check2"></i> <text>Save</text> }</button><button class="btn btn-outline-secondary btn-sm" @onclick="() => editLoc = null">Cancel</button></div>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+        else if (tab == "shift")
+        {
+            <div class="as-grid">
+                <div class="in-card">
+                    <div class="in-head"><i class="bi bi-list-ul"></i><h5>Shifts</h5><button class="btn btn-primary btn-sm ms-auto" @onclick="NewShift"><i class="bi bi-plus-lg"></i> Add</button></div>
+                    <div class="in-body">
+                        @if (shifts.Count == 0) { <div class="as-empty">No shifts yet.</div> }
+                        else { @foreach (var s in shifts) { <button class="as-row @(editShift?.Id == s.Id ? "sel" : "")" @onclick="() => EditShift(s)"><i class="bi bi-clock-fill"></i><span class="as-rn">@s.Name</span><span class="as-rm">@s.StartTime.ToDisplayTime()–@s.EndTime.ToDisplayTime()@(s.IsFlexible ? " · flex" : "")</span></button> } }
+                    </div>
+                </div>
+                @if (editShift is not null)
+                {
+                    <div class="in-card"><div class="in-head"><i class="bi bi-pencil-square"></i><h5>@(editShift.Id == 0 ? "New" : "Edit") shift</h5></div>
+                        <div class="in-body as-form">
+                            <div class="as-f f2"><label>Name</label><input class="form-control form-control-sm" @bind="editShift.Name" /></div>
+                            <div class="as-f"><label>Start</label><input type="time" class="form-control form-control-sm" @bind="shiftStart" /></div>
+                            <div class="as-f"><label>End</label><input type="time" class="form-control form-control-sm" @bind="shiftEnd" /></div>
+                            <div class="as-f"><label>Work minutes/day</label><input type="number" class="form-control form-control-sm" @bind="editShift.WorkMinutes" /></div>
+                            <div class="as-f"><label>Grace (min)</label><input type="number" class="form-control form-control-sm" @bind="editShift.GraceMinutes" /></div>
+                            <div class="as-f"><label>Paid break (min)</label><input type="number" class="form-control form-control-sm" @bind="editShift.PaidBreakMinutes" /></div>
+                            <div class="as-f"><label>Company code</label><input class="form-control form-control-sm" @bind="editShift.CompanyCode" placeholder="(all)" /></div>
+                            <label class="as-chk"><input type="checkbox" @bind="editShift.IsFlexible" /> Flexible</label>
+                            <label class="as-chk"><input type="checkbox" @bind="editShift.IsActive" /> Active</label>
+                            <div class="as-actions f2"><button class="btn btn-primary btn-sm" @onclick="SaveShift" disabled="@(_busyKey is not null || busy)">@if (_busyKey == "saveshift") { <span class="btn-dots"><span></span><span></span><span></span></span> } else { <i class="bi bi-check2"></i> <text>Save</text> }</button><button class="btn btn-outline-secondary btn-sm" @onclick="() => editShift = null">Cancel</button></div>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+        else if (tab == "periods")
+        {
+            <div class="as-grid">
+                <div class="in-card">
+                    <div class="in-head"><i class="bi bi-lock-fill"></i><h5>Lock a month</h5></div>
+                    <div class="in-body as-form">
+                        <div class="as-f"><label>Year</label><input type="number" class="form-control form-control-sm" @bind="lockYear" /></div>
+                        <div class="as-f"><label>Month</label>
+                            <select class="form-select form-select-sm" @bind="lockMonth">
+                                @for (var m = 1; m <= 12; m++) { <option value="@m">@System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.GetMonthName(m)</option> }
+                            </select>
+                        </div>
+                        <div class="as-actions f2">
+                            <button class="btn btn-primary btn-sm" @onclick="LockPeriod" disabled="@(_busyKey is not null || busy)">@if (_busyKey == "lock") { <span class="btn-dots"><span></span><span></span><span></span></span> } else { <i class="bi bi-lock"></i> <text>Lock</text> }</button>
+                            <span class="as-hint">Locking freezes that month — punches and corrections for it are blocked until unlocked.</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="in-card">
+                    <div class="in-head"><i class="bi bi-list-ul"></i><h5>Locked periods</h5></div>
+                    <div class="in-body">
+                        @if (locks.Count == 0) { <div class="as-empty">No locked periods.</div> }
+                        else
+                        {
+                            @foreach (var l in locks)
+                            {
+                                <div class="as-lockrow">
+                                    <span class="as-lockmo">@System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.GetMonthName(l.Month) @l.Year</span>
+                                    <span class="as-lockby">locked @l.LockedAt.ToDayMonth() @(string.IsNullOrEmpty(l.LockedBy) ? "" : $"by {l.LockedBy}")</span>
+                                    <button class="btn btn-sm btn-outline-danger" @onclick="() => UnlockPeriod(l.Year, l.Month)" disabled="@(_busyKey is not null || busy)">@if (_busyKey == $"unlock-{l.Year}-{l.Month}") { <span class="btn-dots"><span></span><span></span><span></span></span> } else { <i class="bi bi-unlock"></i> <text>Unlock</text> }</button>
+                                </div>
+                            }
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="in-card">
+                <div class="in-head"><i class="bi bi-people"></i><h5>Assignments</h5><input class="form-control form-control-sm ms-auto" style="max-width:220px" placeholder="Search…" @bind="aSearch" @bind:after="() => { aPage = 1; return LoadAssign(); }" /></div>
+                <div class="in-body p0">
+                    @if (assignLoading) { <div class="loader-container mt-2 mb-2"><div class="loader-progress"></div></div> }
+                    else
+                    {
+                        <div class="as-scroll">
+                            <table class="as-table">
+                                <thead><tr><th>Employee</th><th>Location</th><th>Shift</th><th>Mode</th><th></th></tr></thead>
+                                <tbody>
+                                    @foreach (var a in assignments)
+                                    {
+                                        <tr>
+                                            <td><span class="as-en">@a.EmployeeName</span><span class="as-ec">@a.EmployeeCode</span></td>
+                                            <td><select class="form-select form-select-sm" @bind="a.WorkLocationId"><option value="">—</option>@foreach (var l in locations) { <option value="@l.Id">@l.Name</option> }</select></td>
+                                            <td><select class="form-select form-select-sm" @bind="a.ShiftId"><option value="">—</option>@foreach (var s in shifts) { <option value="@s.Id">@s.Name</option> }</select></td>
+                                            <td><select class="form-select form-select-sm" @bind="a.WorkMode">@foreach (WorkMode m in Enum.GetValues<WorkMode>()) { <option value="@m">@m</option> }</select></td>
+                                            <td><button class="btn btn-sm btn-primary" @onclick="() => SaveAssign(a)" disabled="@(_busyKey is not null || busy)">@if (_busyKey == $"assign-{a.EmployeeId}") { <span class="btn-dots"><span></span><span></span><span></span></span> } else { <i class="bi bi-check-lg"></i> }</button></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="as-foot"><span>@aTotal employee(s)</span><div class="as-pager"><button class="btn btn-sm btn-outline-secondary" @onclick="() => Page(-1)" disabled="@(aPage <= 1)"><i class="bi bi-chevron-left"></i></button><span>Page @aPage of @Math.Max(1, aTotalPages)</span><button class="btn btn-sm btn-outline-secondary" @onclick="() => Page(1)" disabled="@(aPage >= aTotalPages)"><i class="bi bi-chevron-right"></i></button></div></div>
+                    }
+                </div>
+            </div>
+        }
+    }
+</div>
+
+<style>
+    .as { padding:4px 2px 20px; }
+    .as-head { display:flex; align-items:center; gap:12px; margin-bottom:16px; }
+    .as-ic { width:40px; height:40px; border-radius:11px; background:var(--color-primary-soft); color:var(--color-primary); display:flex; align-items:center; justify-content:center; font-size:18px; }
+    .as-head h3 { margin:0; font-size:1.2rem; font-weight:800; letter-spacing:-.3px; color:var(--color-text); }
+    .as-sub { font-size:12.5px; color:var(--color-text-subtle); }
+    .as-none { color:var(--color-text-subtle); font-size:13px; padding:24px; text-align:center; background:var(--color-surface); border:1px solid var(--color-border); border-radius:14px; }
+    .as-note { display:flex; align-items:center; gap:9px; border-radius:var(--radius-lg); padding:10px 14px; margin-bottom:12px; font-size:13px; }
+    .as-note.ok { background:#dcfce7; color:#15803d; border:1px solid #bbf7d0; } .as-note.err { background:var(--color-danger-soft); color:#b91c1c; border:1px solid #fecaca; }
+    .as-note button { margin-left:auto; border:none; background:transparent; color:inherit; cursor:pointer; }
+    .as-tabs { display:flex; gap:4px; border-bottom:1px solid var(--color-border); margin-bottom:16px; flex-wrap:wrap; }
+    .as-tab { display:inline-flex; align-items:center; gap:7px; border:none; background:transparent; cursor:pointer; font-size:13px; font-weight:600; color:var(--color-text-muted); padding:9px 16px; border-bottom:2px solid transparent; margin-bottom:-1px; }
+    .as-tab.on { color:var(--color-primary); border-bottom-color:var(--color-primary); }
+    .as-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; align-items:start; }
+    @@media (max-width:900px){ .as-grid { grid-template-columns:1fr; } }
+    .in-card { background:var(--color-surface); border:1px solid var(--color-border); border-radius:14px; box-shadow:var(--shadow-xs); overflow:hidden; }
+    .in-head { display:flex; align-items:center; gap:9px; padding:12px 16px; border-bottom:1px solid var(--color-border); }
+    .in-head i { color:var(--color-primary); font-size:15px; } .in-head h5 { margin:0; font-size:14px; font-weight:700; color:var(--color-text); }
+    .ms-auto { margin-left:auto; }
+    .in-body { padding:14px 16px; } .in-body.p0 { padding:0; }
+    .as-empty { color:var(--color-text-subtle); font-size:13px; padding:12px; text-align:center; }
+    .as-row { display:flex; align-items:center; gap:10px; width:100%; text-align:left; border:1px solid transparent; border-radius:10px; background:transparent; padding:9px 10px; cursor:pointer; }
+    .as-row:hover { background:var(--color-surface-alt); } .as-row.sel { border-color:var(--color-primary); background:var(--color-primary-soft); }
+    .as-row i { color:var(--color-primary); } .as-rn { font-size:13.5px; font-weight:600; color:var(--color-text); } .as-rm { margin-left:auto; font-size:11.5px; color:var(--color-text-subtle); }
+    .as-form { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+    .as-f { display:flex; flex-direction:column; gap:5px; } .as-f.f2 { grid-column:1 / -1; }
+    .as-f label { font-size:11.5px; font-weight:600; color:var(--color-text-muted); }
+    .as-chk { display:flex; align-items:center; gap:6px; font-size:12.5px; color:var(--color-text); margin:0; }
+    .as-actions { grid-column:1 / -1; display:flex; gap:8px; }
+    .as-scroll { overflow-x:auto; } .as-table { width:100%; border-collapse:collapse; font-size:12.5px; }
+    .as-table th { text-align:left; background:var(--color-surface-alt); padding:9px 12px; font-size:11px; text-transform:uppercase; letter-spacing:.5px; color:var(--color-text-subtle); border-bottom:1px solid var(--color-border); }
+    .as-table td { padding:7px 12px; border-bottom:1px solid var(--color-border); }
+    .as-en { font-weight:600; color:var(--color-text); display:block; } .as-ec { font-size:11px; color:var(--color-text-subtle); }
+    .as-foot { display:flex; align-items:center; justify-content:space-between; padding:10px 16px; border-top:1px solid var(--color-border); font-size:11.5px; color:var(--color-text-subtle); }
+    .as-pager { display:flex; align-items:center; gap:10px; } .as-pager span { font-size:12px; color:var(--color-text-muted); }
+    .as-hint { font-size:11.5px; color:var(--color-text-subtle); align-self:center; }
+    .as-lockrow { display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid var(--color-border); }
+    .as-lockrow:last-child { border-bottom:none; }
+    .as-lockmo { font-size:13px; font-weight:600; color:var(--color-text); } .as-lockby { font-size:11.5px; color:var(--color-text-subtle); margin-left:auto; margin-right:8px; }
+</style>
+
+@code {
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Attendance", Url = "/attendance" },
+        new ClientBreadcrumbItem { Text = "Attendance Settings", IsActive = true }
+    };
+    private bool loading = true;
+    private bool canConfigure;
+    private bool busy;
+    private string? _busyKey;
+    private string? error;
+    private string? flash;
+    private string tab = "loc";
+
+    private List<WorkLocation> locations = new();
+    private List<Shift> shifts = new();
+    private WorkLocation? editLoc;
+    private Shift? editShift;
+    private TimeOnly shiftStart, shiftEnd;
+    private TimeOnly? locCheckInTime, locLateCutoffTime, locHalfDayEdgeTime, locCheckOutTime;
+
+    private List<AttendanceAssignmentRow> assignments = new();
+    private bool assignLoading;
+    private string aSearch = "";
+    private int aPage = 1, aTotal, aTotalPages = 1;
+
+    private List<AttendancePeriodLockDto> locks = new();
+    private int lockYear = DateTime.Today.Year;
+    private int lockMonth = DateTime.Today.Month;
+
+    private async Task LoadPeriods()
+    {
+        tab = "periods";
+        try { locks = await Client.PeriodLocksAsync(); }
+        catch (Exception ex) { Logger.LogError(ex, "Load periods"); }
+    }
+    private async Task LockPeriod()
+    {
+        error = null; busy = true; _busyKey = "lock";
+        try
+        {
+            var err = await Client.LockPeriodAsync(lockYear, lockMonth);
+            if (err is not null) { error = err; return; }
+            flash = "Period locked."; locks = await Client.PeriodLocksAsync();
+        }
+        finally { busy = false; _busyKey = null; }
+    }
+    private async Task UnlockPeriod(int year, int month)
+    {
+        error = null; busy = true; _busyKey = $"unlock-{year}-{month}";
+        try
+        {
+            var err = await Client.UnlockPeriodAsync(year, month);
+            if (err is not null) { error = err; return; }
+            flash = "Period unlocked."; locks = await Client.PeriodLocksAsync();
+        }
+        finally { busy = false; _busyKey = null; }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var mine = await Grants.MineAsync();
+            canConfigure = mine.ContainsKey(Permissions.Attendance.Configure);
+        }
+        catch { }
+        if (canConfigure)
+        {
+            try { locations = await Client.LocationsAsync(); shifts = await Client.ShiftsAsync(); }
+            catch (Exception ex) { Logger.LogError(ex, "Load config"); }
+        }
+        loading = false;
+    }
+
+    private void NewLoc()
+    {
+        editLoc = new WorkLocation { RadiusMeters = 200, IsActive = true };
+        locCheckInTime = null;
+        locLateCutoffTime = null;
+        locHalfDayEdgeTime = null;
+        locCheckOutTime = null;
+    }
+
+    private void EditLoc(WorkLocation l)
+    {
+        editLoc = new WorkLocation
+        {
+            Id = l.Id,
+            Name = l.Name,
+            Address = l.Address,
+            CompanyCode = l.CompanyCode,
+            Latitude = l.Latitude,
+            Longitude = l.Longitude,
+            RadiusMeters = l.RadiusMeters,
+            IsActive = l.IsActive,
+            IsMainOffice = l.IsMainOffice,
+            CheckInTime = l.CheckInTime,
+            EarlyCheckInWindowMinutes = l.EarlyCheckInWindowMinutes,
+            LateCutoffTime = l.LateCutoffTime,
+            HalfDayEdgeTime = l.HalfDayEdgeTime,
+            CheckOutTime = l.CheckOutTime
+        };
+        locCheckInTime = TimeOnly.TryParse(l.CheckInTime, out var tIn) ? tIn : null;
+        locLateCutoffTime = TimeOnly.TryParse(l.LateCutoffTime, out var tLate) ? tLate : null;
+        locHalfDayEdgeTime = TimeOnly.TryParse(l.HalfDayEdgeTime, out var tHalf) ? tHalf : null;
+        locCheckOutTime = TimeOnly.TryParse(l.CheckOutTime, out var tOut) ? tOut : null;
+    }
+
+    private async Task SaveLoc()
+    {
+        error = null; if (string.IsNullOrWhiteSpace(editLoc!.Name)) { error = "Name is required."; return; }
+        editLoc.CheckInTime = locCheckInTime?.ToString("HH:mm");
+        editLoc.LateCutoffTime = locLateCutoffTime?.ToString("HH:mm");
+        editLoc.HalfDayEdgeTime = locHalfDayEdgeTime?.ToString("HH:mm");
+        editLoc.CheckOutTime = locCheckOutTime?.ToString("HH:mm");
+        busy = true; _busyKey = "saveloc";
+        try
+        {
+            var err = await Client.SaveLocationAsync(editLoc);
+            if (err is not null) { error = err; return; }
+            flash = "Location saved."; editLoc = null; locations = await Client.LocationsAsync();
+        }
+        finally { busy = false; _busyKey = null; }
+    }
+
+    private void NewShift() { editShift = new Shift { WorkMinutes = 510, GraceMinutes = 10, IsActive = true }; shiftStart = new(9, 0); shiftEnd = new(18, 0); }
+    private void EditShift(Shift s) { editShift = new Shift { Id = s.Id, Name = s.Name, CompanyCode = s.CompanyCode, StartTime = s.StartTime, EndTime = s.EndTime, IsFlexible = s.IsFlexible, GraceMinutes = s.GraceMinutes, WorkMinutes = s.WorkMinutes, PaidBreakMinutes = s.PaidBreakMinutes, IsActive = s.IsActive }; shiftStart = s.StartTime; shiftEnd = s.EndTime; }
+    private async Task SaveShift()
+    {
+        error = null; if (string.IsNullOrWhiteSpace(editShift!.Name)) { error = "Name is required."; return; }
+        editShift.StartTime = shiftStart; editShift.EndTime = shiftEnd;
+        busy = true; _busyKey = "saveshift";
+        try
+        {
+            var err = await Client.SaveShiftAsync(editShift);
+            if (err is not null) { error = err; return; }
+            flash = "Shift saved."; editShift = null; shifts = await Client.ShiftsAsync();
+        }
+        finally { busy = false; _busyKey = null; }
+    }
+
+    private async Task LoadAssign()
+    {
+        tab = "assign"; assignLoading = true;
+        try { var p = await Client.AssignmentsAsync(aPage, 25, aSearch); assignments = p.Items; aTotal = p.Total; aTotalPages = Math.Max(1, p.TotalPages); }
+        catch (Exception ex) { Logger.LogError(ex, "Load assignments"); }
+        finally { assignLoading = false; }
+    }
+    private async Task Page(int d) { aPage = Math.Clamp(aPage + d, 1, aTotalPages); await LoadAssign(); }
+    private async Task SaveAssign(AttendanceAssignmentRow a)
+    {
+        error = null; busy = true; _busyKey = $"assign-{a.EmployeeId}";
+        try
+        {
+            var err = await Client.SaveAssignmentAsync(new AttendanceProfileDto { EmployeeId = a.EmployeeId, WorkLocationId = a.WorkLocationId, ShiftId = a.ShiftId, WorkMode = a.WorkMode });
+            if (err is not null) { error = err; return; }
+            flash = $"Saved {a.EmployeeName}.";
+        }
+        finally { busy = false; _busyKey = null; }
+    }
+}

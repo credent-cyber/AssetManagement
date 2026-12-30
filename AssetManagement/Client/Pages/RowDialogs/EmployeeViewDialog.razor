@@ -1,0 +1,130 @@
+@using AssetManagement.Dto.Models
+@inherits RowDialogBase<Employee>
+
+@* An employee's details (was EmployeeViewButton). *@
+<PageDialog Title="Employee Details" Show="@show" OnCloseDialog="CloseAsync">
+    @if (show)
+    {
+        <div class="detail-view" style="text-align: left;">
+            <!-- Profile header -->
+            <div class="detail-profile-header mb-3">
+                <div class="detail-avatar" style="overflow:hidden;">
+                    @if (!string.IsNullOrEmpty(profilePhoto))
+                    {
+                        <img src="@($"{NavigationManager.BaseUri}EmployeesZone/{Uri.EscapeDataString(profilePhoto)}")" alt="Employee Photo" style="width:100%;height:100%;object-fit:cover;" />
+                    }
+                    else
+                    {
+                        @(Item.EmployeeName?.Length > 0 ? Item.EmployeeName[0].ToString().ToUpper() : "?")
+                    }
+                </div>
+                <div>
+                    <h5 class="m-0 fw-bold">@Item.Title @Item.EmployeeName</h5>
+                    <div class="text-muted small">@Item.Designation · @Item.Department · @Item.EmployeeCategory</div>
+                    <span class="status-chip mt-1 @(Item.Status == EmployeeStatus.Permanent || Item.Status == EmployeeStatus.Probation || Item.Status == EmployeeStatus.Temporary ? "chip-success" : Item.Status == EmployeeStatus.Resigned ? "chip-danger" : "chip-primary")">@Item.Status</span>
+                </div>
+            </div>
+
+            <!-- Employment -->
+            <div class="detail-section">
+                <div class="detail-section-title"><i class="bi bi-briefcase me-1"></i>Employment</div>
+                <div class="row g-2">
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Company</div><div class="detail-field-value">@Item.CompanyCode</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Employee ID</div><div class="detail-field-value">@Item.EmployeeId</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Father's Name</div><div class="detail-field-value">@Item.fatherName</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Designation</div><div class="detail-field-value">@Item.Designation</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Department</div><div class="detail-field-value">@Item.Department</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Category</div><div class="detail-field-value">@Item.EmployeeCategory</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Reporting To</div><div class="detail-field-value">@Item.ReportingTo</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Reference</div><div class="detail-field-value">@Item.Reference</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">DOB</div><div class="detail-field-value">@(Item.DateOfBirth != default ? Item.DateOfBirth.ToDisplayDate() : "")</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Join Date</div><div class="detail-field-value">@(Item.DateOfJoin != default ? Item.DateOfJoin.ToDisplayDate() : "")</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Resigned Date</div><div class="detail-field-value">@(Item.ResignedDate.HasValue ? Item.ResignedDate.Value.ToDisplayDate() : "")</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Leaving Date</div><div class="detail-field-value">@(Item.DateOfLeaving != default ? Item.DateOfLeaving.ToDisplayDate() : "")</div></div></div>
+                </div>
+            </div>
+
+            <!-- Contact -->
+            <div class="detail-section">
+                <div class="detail-section-title"><i class="bi bi-telephone me-1"></i>Contact</div>
+                <div class="row g-2">
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Email</div><div class="detail-field-value">@Item.EmailId</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">External Email</div><div class="detail-field-value">@Item.ExternalEmailId</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Mobile</div><div class="detail-field-value">@Item.MobileNumber</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Emergency</div><div class="detail-field-value">@Item.EmergencyContactNumber</div></div></div>
+                </div>
+            </div>
+
+            <!-- Identity -->
+            <div class="detail-section">
+                <div class="detail-section-title"><i class="bi bi-person-vcard me-1"></i>Identity</div>
+                <div class="row g-2">
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Aadhaar</div><div class="detail-field-value">@Item.AadhaarNumber</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">PAN</div><div class="detail-field-value">@Item.PANNumber</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">UAN</div><div class="detail-field-value">@Item.UANNo</div></div></div>
+                </div>
+            </div>
+
+            <!-- Education -->
+            <div class="detail-section">
+                <div class="detail-section-title"><i class="bi bi-mortarboard me-1"></i>Education &amp; Skills</div>
+                <div class="row g-2">
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Qualification</div><div class="detail-field-value">@Item.EmployeeEducation</div></div></div>
+                    <div class="col-8"><div class="detail-field"><div class="detail-field-label">Education Details</div><div class="detail-field-value">@Item.EmployeeEducationDetails</div></div></div>
+                    <div class="col-12"><div class="detail-field"><div class="detail-field-label">Skills</div><div class="detail-field-value">@Item.Skills</div></div></div>
+                </div>
+            </div>
+
+            <!-- Permanent Address -->
+            <div class="detail-section">
+                <div class="detail-section-title"><i class="bi bi-geo-alt me-1"></i>Permanent Address</div>
+                <div class="row g-2">
+                    <div class="col-12"><div class="detail-field"><div class="detail-field-label">Address</div><div class="detail-field-value">@Item.PermanentAddress</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">State</div><div class="detail-field-value">@Item.PState</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Country</div><div class="detail-field-value">@Item.PCountry</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">PIN</div><div class="detail-field-value">@Item.PPin</div></div></div>
+                </div>
+            </div>
+
+            <!-- Current Address -->
+            <div class="detail-section">
+                <div class="detail-section-title"><i class="bi bi-house me-1"></i>Current Address</div>
+                <div class="row g-2">
+                    <div class="col-12"><div class="detail-field"><div class="detail-field-label">Address</div><div class="detail-field-value">@Item.CurrentAddress</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">State</div><div class="detail-field-value">@Item.CState</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Country</div><div class="detail-field-value">@Item.CCountry</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">PIN</div><div class="detail-field-value">@Item.CPin</div></div></div>
+                </div>
+            </div>
+
+            <!-- Bank -->
+            <div class="detail-section">
+                <div class="detail-section-title"><i class="bi bi-bank me-1"></i>Bank Details</div>
+                <div class="row g-2">
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Bank Name</div><div class="detail-field-value">@Item.EmpBankName</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Account Name</div><div class="detail-field-value">@Item.EmpAccountName</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Account Number</div><div class="detail-field-value">@Item.EmpBankAccNumber</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">IFSC</div><div class="detail-field-value">@Item.EmpBankIfsc</div></div></div>
+                </div>
+            </div>
+        </div>
+    }
+</PageDialog>
+
+@code {
+    private string profilePhoto = string.Empty;
+
+    protected override async Task OpenAsync()
+    {
+        try
+        {
+            var files = await client.GetEmployeeFilesById(Item.Id);
+            profilePhoto = files?.ProfilePhotoFile ?? string.Empty;
+        }
+        catch (Exception)
+        {
+            // The photo is decoration; the details still show without it.
+            profilePhoto = string.Empty;
+        }
+    }
+}

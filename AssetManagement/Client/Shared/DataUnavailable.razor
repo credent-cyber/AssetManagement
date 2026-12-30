@@ -1,0 +1,63 @@
+@* The panel a grid or a form shows instead of its data when the server refused the request.
+
+   Every OData fetch goes through GetFromJsonAsync, which throws on any non-2xx — and
+   [RequiresPermission] answers an authenticated caller who fails the policy with 403. Thrown out of
+   OnInitializedAsync or OnParametersSetAsync that lands in blazor-error-ui and the whole app is dead
+   until the user reloads, so every one of those call sites catches and renders this instead.
+
+   Deliberately does not distinguish "you may not" from "it broke": the client cannot tell a 403
+   from a 500 without reading the exception, and a message that guesses wrong is worse than one that
+   says what to do next. *@
+
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<div class="alert alert-warning m-3" role="alert">
+    <div class="d-flex align-items-start gap-2">
+        <i class="bi bi-shield-exclamation fs-5 mt-1"></i>
+        <div class="flex-grow-1">
+            <strong>@Title</strong>
+            <div class="small mt-1">@Message</div>
+            @if (ShowBackButton)
+            {
+                <div class="d-flex flex-wrap gap-2 mt-3">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="GoBackAsync">
+                        <i class="bi bi-arrow-left me-1"></i> Back
+                    </button>
+                    <a href="" class="btn btn-primary btn-sm">
+                        <i class="bi bi-house-door me-1"></i> Dashboard
+                    </a>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public string Title { get; set; } = "This isn't available to you";
+
+    [Parameter]
+    public string Message { get; set; } =
+        "Your access doesn't cover this data, or it couldn't be loaded just now. " +
+        "Refresh to try again, and ask an administrator if it keeps happening.";
+
+    [Parameter]
+    public bool ShowBackButton { get; set; }
+
+    private async Task GoBackAsync()
+    {
+        try
+        {
+            var canGoBack = await JS.InvokeAsync<bool>("eval", "window.history.length > 1");
+            if (canGoBack)
+            {
+                await JS.InvokeVoidAsync("history.back");
+                return;
+            }
+        }
+        catch { }
+
+        Navigation.NavigateTo("");
+    }
+}

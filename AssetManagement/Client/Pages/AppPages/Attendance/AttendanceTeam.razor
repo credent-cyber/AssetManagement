@@ -1,0 +1,1812 @@
+@page "/attendance/team"
+@using AssetManagement.Client.Modules.Attendance
+@using AssetManagement.Dto.Modules.Attendance
+@using AssetManagement.Dto.RBAC
+@using AssetManagement.Client.Modules.Security
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize]
+@inject AttendanceClient Client
+@inject RoleGrantClient Grants
+@inject ILogger<AttendanceTeam> Logger
+
+<PageTitle>Team Attendance</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="at">
+    <div class="at-head">
+        <div class="at-title"><span class="at-ic"><i class="bi bi-people"></i></span><div><h3>Team attendance</h3><span class="at-sub">Who's in today, and pending corrections.</span></div></div>
+        <a href="/attendance" class="btn btn-sm btn-soft-primary"><i class="bi bi-fingerprint"></i> My attendance</a>
+    </div>
+
+    @if (error is not null) { <div class="at-note err"><i class="bi bi-exclamation-triangle"></i><span>@error</span><button @onclick="() => error = null"><i class="bi bi-x"></i></button></div> }
+    @if (denied) { <div class="at-note warn"><i class="bi bi-shield-lock"></i> You don't have permission to view team attendance. This feature is only available for Managers, HR, and Admins.</div> }
+    else
+    {
+        <div class="at-tabs">
+            <button class="at-tab @(tab == "day" ? "on" : "")" @onclick='() => tab = "day"'><i class="bi bi-calendar-day"></i> Attendance</button>
+            <button class="at-tab @(tab == "employee" ? "on" : "")" @onclick="LoadEmployeeDetailTab"><i class="bi bi-person-lines-fill"></i> Employee History</button>
+            <button class="at-tab @(tab == "clientvisit" ? "on" : "")" @onclick="LoadClientVisits"><i class="bi bi-geo-alt"></i> Client Visits @(pendingClientVisits > 0 ? $"({pendingClientVisits})" : "")</button>
+            <button class="at-tab @(tab == "reg" ? "on" : "")" @onclick="LoadRegs"><i class="bi bi-clock-history"></i> Corrections @(pendingRegs > 0 ? $"({pendingRegs})" : "")</button>
+            <button class="at-tab @(tab == "forgive" ? "on" : "")" @onclick="LoadForgiveness"><i class="bi bi-shield-check"></i> Late Forgiveness @(pendingForgiveness > 0 ? $"({pendingForgiveness})" : "")</button>
+            <button class="at-tab @(tab == "blocked" ? "on" : "")" @onclick="LoadBlockedAttempts"><i class="bi bi-geo-alt-fill"></i> Blocked Attempts</button>
+            <button class="at-tab @(tab == "syncfailures" ? "on" : "")" @onclick="LoadSyncFailures"><i class="bi bi-cloud-slash"></i> Sync Telemetry</button>
+            <button class="at-tab @(tab == "muster" ? "on" : "")" @onclick="LoadMuster"><i class="bi bi-table"></i> Register</button>
+        </div>
+
+    @if (tab == "muster")
+    {
+        <div class="in-card">
+            <div class="in-head"><i class="bi bi-table"></i><h5>Attendance register</h5>
+                <div class="at-musterbar ms-auto">
+                    <input type="date" class="form-control form-control-sm" @bind="mFrom" @bind:after="LoadMuster" />
+                    <span>→</span>
+                    <input type="date" class="form-control form-control-sm" @bind="mTo" @bind:after="LoadMuster" />
+                    <input class="form-control form-control-sm" style="max-width:150px" placeholder="Search…" @bind="mSearch" @bind:after="() => { mPage = 1; return LoadMuster(); }" />
+                    <a class="btn btn-sm btn-outline-success" href="@AttendanceClient.MusterExportUrl(DateOnly.FromDateTime(mFrom), DateOnly.FromDateTime(mTo), mSearch)" target="_blank"><i class="bi bi-file-earmark-excel"></i> Export</a>
+                </div>
+            </div>
+            <div class="in-body p0">
+                @if (musterLoading) { <div class="loader-container mt-2 mb-2"><div class="loader-progress"></div></div> }
+                else if (muster is null || muster.Items.Count == 0) { <div class="at-empty">No data for this range.</div> }
+                else
+                {
+                    <div class="at-scroll">
+                        <table class="at-muster">
+                            <thead>
+                                <tr>
+                                    <th class="mst">Employee</th>
+                                    @foreach (var d in muster.Dates) { <th class="mnum" title="@d.ToWeekdayDate()">@d.Day</th> }
+                                    <th class="mnum">P</th><th class="mnum">A</th><th class="mnum">L</th><th class="mnum">OT</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var r in muster.Items)
+                                {
+                                    <tr>
+                                        <td class="mst">
+                                            <span class="at-en">
+                                                @r.EmployeeName
+                                                <button class="btn btn-sm btn-link p-0 ms-1 text-decoration-none text-muted" title="View monthly details" @onclick="() => JumpToEmployeeHistory(r.EmployeeId, r.EmployeeName)" @onclick:stopPropagation="true">
+                                                    <i class="bi bi-box-arrow-up-right" style="font-size:10px;"></i>
+                                                </button>
+                                            </span>
+                                            <span class="at-ec">@r.EmployeeCode</span>
+                                        </td>
+                                        @foreach (var c in r.Cells) { <td class="mnum mcode @CodeClass(c.Code)">@(c.Code == "-" ? "" : c.Code)</td> }
+                                        <td class="mnum">@r.PresentDays.ToString("0.#")</td>
+                                        <td class="mnum">@r.AbsentDays</td>
+                                        <td class="mnum">@r.LeaveDays.ToString("0.#")</td>
+                                        <td class="mnum">@((r.OvertimeMinutes / 60.0).ToString("0.0"))</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="at-foot"><span>@muster.Total employee(s) · P present · A absent · L leave · HD half · H holiday · WO weekly-off</span>
+                        <div class="at-pager"><button class="btn btn-sm btn-outline-secondary" @onclick="() => MusterPage(-1)" disabled="@(mPage <= 1)"><i class="bi bi-chevron-left"></i></button><span>Page @mPage of @Math.Max(1, muster.TotalPages)</span><button class="btn btn-sm btn-outline-secondary" @onclick="() => MusterPage(1)" disabled="@(mPage >= muster.TotalPages)"><i class="bi bi-chevron-right"></i></button></div>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+    else if (tab == "day")
+    {
+        <div class="in-card">
+            <div class="in-head"><i class="bi bi-calendar-day"></i><h5>Attendance</h5>
+                <input type="date" class="form-control form-control-sm" style="width:auto" @bind="date" @bind:after="ReloadDay" />
+            </div>
+            <div class="in-body p0">
+                @* Paged on the server by ListAsync, which neither sorts nor filters — so no column
+                   offers to. A row's punches used to open inline beneath it; the grid cannot host
+                   that Blazor panel, so Details opens it in a dialog instead. *@
+                @if (!dayReady) { <div class="loader-container mt-2 mb-2"><div class="loader-progress"></div></div> }
+                else
+                {
+                <NexGrid @ref="dayGrid"
+                         TItem="AttendanceRow"
+                         Caption="Team attendance"
+                         DataProvider="LoadDayPage"
+                         Columns="dayColumns"
+                         RowKey="r => r.EmployeeId"
+                         Actions="dayActions"
+                         OnAction="HandleDayAction"
+                         PageSize="25"
+                         Flat="true"
+                         SearchPlaceholder="Search employees…"
+                         EmptyText="No employees."
+                         ExportFileName="TeamAttendance"
+                         StorageKey="grid.teamattendance" />
+                }
+            </div>
+        </div>
+    }
+    else if (tab == "forgive")
+    {
+        <div class="in-card">
+            <div class="in-head"><i class="bi bi-shield-check"></i><h5>Late forgiveness requests</h5>
+                <div class="at-seg ms-auto"><button class="@(forgiveFilter == LateForgivenessStatus.Pending ? "on" : "")" @onclick="() => SetForgive(LateForgivenessStatus.Pending)">Pending</button><button class="@(forgiveFilter == null ? "on" : "")" @onclick="() => SetForgive(null)">All</button></div>
+            </div>
+            <div class="in-body">
+                @if (forgiveLoading) { <div class="loader-container mt-2 mb-2"><div class="loader-progress"></div></div> }
+                else if (forgiveRequests.Count == 0) { <div class="at-empty">No late forgiveness requests found.</div> }
+                else
+                {
+                    @foreach (var f in forgiveRequests)
+                    {
+                        <div class="at-reg">
+                            <div class="at-reg-main">
+                                <div class="at-reg-top">
+                                    <span class="at-reg-emp">@f.EmployeeName <span class="at-ec">(@f.EmployeeCode)</span></span>
+                                    <span class="at-badge @ForgiveClass(f.Status)">@f.Status</span>
+                                    @if (f.QuotaExceededForMonth && f.Status == LateForgivenessStatus.Pending)
+                                    {
+                                        <span class="at-badge bg-danger ms-1" title="Forgiveness quota of 1 per month already used for this employee"><i class="bi bi-exclamation-octagon me-1"></i>Quota Used (1/mo)</span>
+                                    }
+                                </div>
+                                <div class="at-reg-meta">Penalized Date: <strong>@f.AttendanceDate.ToDisplayDate()</strong> · Requested: @f.RequestedAt.ToDisplayDateTime() @(f.DecidedByName != null ? $"· Decided by: {f.DecidedByName}" : "")</div>
+                                <div class="at-reg-reason">"@f.Note"</div>
+                                @if (!string.IsNullOrWhiteSpace(f.DecisionNote))
+                                {
+                                    <div class="at-reg-meta text-muted mt-1">Decision Note: @f.DecisionNote</div>
+                                }
+                            </div>
+                            @if (f.CanDecide)
+                            {
+                                <div class="at-reg-act">
+                                    @if (f.QuotaExceededForMonth)
+                                    {
+                                        <button class="btn btn-sm btn-secondary" disabled title="Forgiveness quota of 1 per month already used for this employee"><i class="bi bi-slash-circle"></i> Quota Exceeded</button>
+                                        <button class="btn btn-sm btn-outline-danger" disabled="@(_busyKey is not null)" @onclick="() => DecideForgive(f, false)" title="Reject request">@if (_busyKey == $"forgive-reject-{f.Id}") { <span class="btn-dots"><span></span><span></span><span></span></span> } else { <i class="bi bi-x-lg"></i> <span>Reject</span> }</button>
+                                    }
+                                    else
+                                    {
+                                        <button class="btn btn-sm btn-success" disabled="@(_busyKey is not null)" @onclick="() => DecideForgive(f, true)" title="Approve & Revert Half-Day to Present">@if (_busyKey == $"forgive-approve-{f.Id}") { <span class="btn-dots"><span></span><span></span><span></span></span> } else { <i class="bi bi-check-lg"></i> <span>Approve</span> }</button>
+                                        <button class="btn btn-sm btn-outline-danger" disabled="@(_busyKey is not null)" @onclick="() => DecideForgive(f, false)" title="Reject request">@if (_busyKey == $"forgive-reject-{f.Id}") { <span class="btn-dots"><span></span><span></span><span></span></span> } else { <i class="bi bi-x-lg"></i> <span>Reject</span> }</button>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    }
+    else if (tab == "reg")
+    {
+        <div class="in-card">
+            <div class="in-head">
+                <i class="bi bi-clock-history"></i><h5>Regularization requests</h5>
+                <div class="at-musterbar ms-auto">
+                    <div class="at-seg">
+                        <button class="@(regFilter == RegularizationStatus.Pending ? "on" : "")" @onclick="() => SetReg(RegularizationStatus.Pending)">Pending</button>
+                        <button class="@(regFilter == null ? "on" : "")" @onclick="() => SetReg(null)">All</button>
+                    </div>
+                    <input class="form-control form-control-sm" style="max-width:220px;" placeholder="Search employee, manager…"
+                           @bind="regSearch" @bind:event="oninput" @bind:after="OnRegSearchChanged" />
+                </div>
+            </div>
+
+            @if (regBulkSummary is not null)
+            {
+                <div class="at-note @(regBulkSummary.FailedCount > 0 ? "warn" : "ok") mx-3 mt-3 mb-0">
+                    <i class="bi @(regBulkSummary.FailedCount > 0 ? "bi-exclamation-triangle" : "bi-check-circle")"></i>
+                    <div class="flex-grow-1">
+                        <div>Processed @regBulkSummary.TotalRequested correction(s): <strong>@regBulkSummary.SucceededCount</strong> succeeded, <strong>@regBulkSummary.FailedCount</strong> failed.</div>
+                        @if (regBulkSummary.FailedCount > 0)
+                        {
+                            <ul class="mb-0 mt-1 ps-3" style="font-size:12px;">
+                                @foreach (var f in regBulkSummary.Results.Where(r => !r.Success))
+                                {
+                                    <li>Correction #@f.Id: @f.Error</li>
+                                }
+                            </ul>
+                        }
+                    </div>
+                    <button @onclick="() => regBulkSummary = null"><i class="bi bi-x"></i></button>
+                </div>
+            }
+
+            @if (selectedRegIds.Count > 0)
+            {
+                <div class="at-bulk mx-3 mt-3">
+                    <span><strong>@selectedRegIds.Count</strong> selected</span>
+                    <button class="btn btn-sm btn-success" disabled="@(_busyKey is not null)" @onclick="() => showRegBulkConfirm = true">
+                        <i class="bi bi-check2"></i> Approve selected
+                    </button>
+                    <button class="btn btn-sm btn-outline-danger" disabled="@(_busyKey is not null)" @onclick="OpenRegBulkRejectModal">
+                        <i class="bi bi-x-lg"></i> Reject selected
+                    </button>
+                    <button class="btn btn-sm btn-soft-primary" disabled="@(_busyKey is not null)" @onclick="ClearRegSelection">
+                        Clear
+                    </button>
+                </div>
+            }
+
+            <div class="in-body p0">
+                @if (regLoading) { <div class="loader-container mt-2 mb-2"><div class="loader-progress"></div></div> }
+                else if (FilteredRegs.Count == 0) { <div class="at-empty">Nothing here.</div> }
+                else
+                {
+                    <div class="at-scroll">
+                        <table class="at-table">
+                            <thead>
+                                <tr>
+                                    <th style="width:38px;">
+                                        <input type="checkbox"
+                                               class="form-check-input"
+                                               checked="@AllSelectableRegsChecked"
+                                               disabled="@(!SelectableRegs.Any())"
+                                               title="Select all selectable requests"
+                                               @onchange="ToggleSelectAllRegs" />
+                                    </th>
+                                    <th>Employee</th>
+                                    <th>Reporting Manager</th>
+                                    <th>Date & Times</th>
+                                    <th>Reason</th>
+                                    <th>Status</th>
+                                    <th>Decided By</th>
+                                    <th class="text-end">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var r in FilteredRegs)
+                                {
+                                    var canAct = r.CanDecide;
+                                    var disabledTitle = !canAct
+                                        ? (r.Status != RegularizationStatus.Pending ? "Already decided" : "Cannot decide own request or outside scope")
+                                        : null;
+
+                                    <tr class="@(selectedRegIds.Contains(r.Id) ? "table-active" : "")">
+                                        <td>
+                                            @if (canAct)
+                                            {
+                                                <input type="checkbox"
+                                                       class="form-check-input"
+                                                       checked="@selectedRegIds.Contains(r.Id)"
+                                                       @onchange="e => ToggleRegRow(r.Id, (bool)e.Value!)" />
+                                            }
+                                            else
+                                            {
+                                                <input type="checkbox"
+                                                       class="form-check-input"
+                                                       disabled
+                                                       title="@disabledTitle"
+                                                       style="cursor:not-allowed; opacity:0.4;" />
+                                            }
+                                        </td>
+                                        <td>
+                                            <span class="at-en">@r.EmployeeName</span>
+                                            @if (!string.IsNullOrWhiteSpace(r.Department))
+                                            {
+                                                <span class="at-ec">@r.Department</span>
+                                            }
+                                        </td>
+                                        <td>
+                                            @if (string.IsNullOrWhiteSpace(r.ReportingManagerName))
+                                            {
+                                                <span class="text-muted">—</span>
+                                            }
+                                            else
+                                            {
+                                                <span title="@r.ReportingManagerEmail">@r.ReportingManagerName</span>
+                                            }
+                                            @if (r.IsEscalated)
+                                            {
+                                                <span class="badge bg-warning text-dark ms-1" title="Escalated after 48h">Escalated</span>
+                                            }
+                                        </td>
+                                        <td>
+                                            <div class="fw-semibold">@r.Date.ToDisplayDate()</div>
+                                            <div class="text-muted" style="font-size:11.5px;">
+                                                @(r.RequestedCheckIn?.ToDisplayTime() ?? "—") → @(r.RequestedCheckOut?.ToDisplayTime() ?? "—")
+                                            </div>
+                                        </td>
+                                        <td>
+                                            <span class="at-reg-code">@ReasonLabel(r.ReasonCode)</span>
+                                            <div class="at-reg-reason" title="@r.Reason">"@r.Reason"</div>
+                                        </td>
+                                        <td>
+                                            <span class="at-badge @RegClass(r.Status)">@r.Status</span>
+                                        </td>
+                                        <td>
+                                            @if (!string.IsNullOrWhiteSpace(r.DecidedByName))
+                                            {
+                                                <div>@r.DecidedByName</div>
+                                                @if (r.DecidedAt.HasValue)
+                                                {
+                                                    <div class="text-muted" style="font-size:11px;">@r.DecidedAt.Value.ToDisplayDateTime()</div>
+                                                }
+                                            }
+                                            else
+                                            {
+                                                <span class="text-muted">—</span>
+                                            }
+                                        </td>
+                                        <td class="text-end text-nowrap">
+                                            @if (canAct)
+                                            {
+                                                <button class="btn btn-sm btn-success me-1" disabled="@(_busyKey is not null)" @onclick="() => Decide(r, true)" title="Approve">
+                                                    @if (_busyKey == $"approve-{r.Id}") { <span class="btn-dots"><span></span><span></span><span></span></span> } else { <i class="bi bi-check-lg"></i> }
+                                                </button>
+                                                <button class="btn btn-sm btn-outline-danger" disabled="@(_busyKey is not null)" @onclick="() => Decide(r, false)" title="Reject">
+                                                    @if (_busyKey == $"reject-{r.Id}") { <span class="btn-dots"><span></span><span></span><span></span></span> } else { <i class="bi bi-x-lg"></i> }
+                                                </button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+    else if (tab == "clientvisit")
+    {
+        <div class="in-card">
+            <div class="in-head"><i class="bi bi-geo-alt"></i><h5>Client visit check-in requests</h5>
+                <div class="at-seg ms-auto">
+                    <button class="@(clientVisitFilter == ClientVisitStatus.Pending ? "on" : "")" @onclick="() => SetClientVisitFilter(ClientVisitStatus.Pending)">Pending</button>
+                    <button class="@(clientVisitFilter == ClientVisitStatus.Approved ? "on" : "")" @onclick="() => SetClientVisitFilter(ClientVisitStatus.Approved)">Approved</button>
+                    <button class="@(clientVisitFilter == ClientVisitStatus.Rejected ? "on" : "")" @onclick="() => SetClientVisitFilter(ClientVisitStatus.Rejected)">Rejected</button>
+                    <button class="@(clientVisitFilter is null ? "on" : "")" @onclick="() => SetClientVisitFilter(null)">All</button>
+                </div>
+            </div>
+            <div class="in-body">
+                @if (cvLoading) { <div class="loader-container mt-2 mb-2"><div class="loader-progress"></div></div> }
+                else if (clientVisits.Count == 0) { <div class="at-empty">No client visit requests found.</div> }
+                else
+                {
+                    @foreach (var r in clientVisits)
+                    {
+                        <div class="at-reg">
+                            <div class="at-reg-main">
+                                <div class="at-reg-top">
+                                    <span class="at-reg-emp">@r.EmployeeName</span>
+                                    <span class="at-badge @ClientVisitClass(r.Status)">@r.Status</span>
+                                    <span class="badge bg-light text-dark border" style="font-size:10.5px;">@r.ClientVisitCountThisMonth visit(s) this month</span>
+                                </div>
+                                <div class="at-reg-meta">
+                                    <strong>Client:</strong> @r.ClientName · <strong>Time:</strong> @r.RequestedTime.ToDisplayDateTime()
+                                    @if (!string.IsNullOrEmpty(r.ReverseGeocodedAddress))
+                                    {
+                                        <span> · <i class="bi bi-geo-alt"></i> @r.ReverseGeocodedAddress</span>
+                                    }
+                                </div>
+                                <div class="at-reg-reason">"@r.Reason"</div>
+                            </div>
+                            @if (r.CanDecide && r.Status == ClientVisitStatus.Pending)
+                            {
+                                <div class="at-reg-act">
+                                    <button class="btn btn-sm btn-success" disabled="@(_busyKey is not null)" @onclick="() => DecideClientVisit(r, true)" title="Approve">
+                                        @if (_busyKey == $"cv-approve-{r.Id}") { <span class="btn-dots"><span></span><span></span><span></span></span> } else { <i class="bi bi-check-lg"></i> }
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-danger" disabled="@(_busyKey is not null)" @onclick="() => DecideClientVisit(r, false)" title="Reject">
+                                        @if (_busyKey == $"cv-reject-{r.Id}") { <span class="btn-dots"><span></span><span></span><span></span></span> } else { <i class="bi bi-x-lg"></i> }
+                                    </button>
+                                </div>
+                            }
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    }
+    else if (tab == "blocked")
+    {
+        <div class="in-card">
+            <div class="in-head">
+                <i class="bi bi-geo-alt-fill text-danger"></i><h5>Geofence Blocked Attempts</h5>
+                <div class="at-musterbar ms-auto">
+                    <input type="date" class="form-control form-control-sm" @bind="baFrom" @bind:after="LoadBlockedAttempts" />
+                    <span>→</span>
+                    <input type="date" class="form-control form-control-sm" @bind="baTo" @bind:after="LoadBlockedAttempts" />
+                    <input class="form-control form-control-sm" style="max-width:180px" placeholder="Search employee/office…" @bind="baSearch" @bind:after="LoadBlockedAttempts" />
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="LoadBlockedAttempts" title="Refresh">
+                        <i class="bi bi-arrow-clockwise"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="in-body p0">
+                @if (baLoading) { <div class="loader-container mt-2 mb-2"><div class="loader-progress"></div></div> }
+                else if (blockedAttempts.Count == 0) { <div class="at-empty">No geofence blocked attempts recorded for this date range.</div> }
+                else
+                {
+                    <div class="at-scroll">
+                        <table class="at-table">
+                            <thead>
+                                <tr>
+                                    <th>Employee</th>
+                                    <th>Attempt Time</th>
+                                    <th>Type</th>
+                                    <th>Nearest Office</th>
+                                    <th>Distance</th>
+                                    <th>GPS Accuracy</th>
+                                    <th>Captured Location (Maps)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var b in blockedAttempts)
+                                {
+                                    <tr>
+                                        <td>
+                                            <span class="at-en">
+                                                @b.EmployeeName
+                                                <button class="btn btn-sm btn-link p-0 ms-1 text-decoration-none text-muted" title="View monthly details" @onclick="() => JumpToEmployeeHistory(b.EmployeeId, b.EmployeeName)" @onclick:stopPropagation="true">
+                                                    <i class="bi bi-box-arrow-up-right" style="font-size:10px;"></i>
+                                                </button>
+                                            </span>
+                                            <span class="at-ec">@b.EmployeeCode @(!string.IsNullOrEmpty(b.Department) ? $"· {b.Department}" : "")</span>
+                                        </td>
+                                        <td>
+                                            <div class="fw-semibold">@b.AttemptedAt.ToDisplayDateTime()</div>
+                                        </td>
+                                        <td>
+                                            <span class="badge @(b.AttemptType == AttendanceEventType.CheckIn ? "bg-primary" : "bg-info")" style="font-size:11px;">
+                                                @(b.AttemptType == AttendanceEventType.CheckIn ? "Check In" : "Check Out")
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <div class="fw-semibold">@(b.NearestOfficeName ?? "Assigned Office")</div>
+                                        </td>
+                                        <td>
+                                            <span class="badge bg-danger text-white" style="font-size:11px; font-weight:600;">
+                                                <i class="bi bi-geo-alt"></i> @FormatDistance(b.DistanceMeters)
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <span class="text-muted" style="font-size:11.5px;">
+                                                @(b.AccuracyMeters.HasValue ? $"±{Math.Round(b.AccuracyMeters.Value)} m" : "—")
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <a href="https://www.google.com/maps?q=@(b.Latitude.ToString(System.Globalization.CultureInfo.InvariantCulture)),@(b.Longitude.ToString(System.Globalization.CultureInfo.InvariantCulture))" target="_blank" class="btn btn-sm btn-outline-primary py-0 px-2" style="font-size:11.5px;" title="Open in Google Maps">
+                                                <i class="bi bi-geo-alt-fill text-danger"></i> @b.Latitude.ToString("F5", System.Globalization.CultureInfo.InvariantCulture), @b.Longitude.ToString("F5", System.Globalization.CultureInfo.InvariantCulture)
+                                                <i class="bi bi-box-arrow-up-right ms-1" style="font-size:10px;"></i>
+                                            </a>
+                                            @if (!string.IsNullOrEmpty(b.ClientAddress))
+                                            {
+                                                <div class="text-muted small mt-1" style="font-size:10.5px; max-width:250px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="@b.ClientAddress">
+                                                    @b.ClientAddress
+                                                </div>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="at-foot">
+                        <span>Showing @blockedAttempts.Count blocked attempt(s) · Distance indicates how far outside the office boundary the device was located at punch time.</span>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+    else if (tab == "syncfailures")
+    {
+        <!-- Admin/HR Monitoring Cards (Older than 2h punches + Bundle Adoption) -->
+        <div class="row g-3 mb-3">
+            <div class="col-md-6">
+                <div class="card border-0 shadow-sm p-3 h-100" style="border-radius:10px; background:linear-gradient(135deg, #fff5f5 0%, #ffffff 100%); border-left:4px solid #dc3545 !important;">
+                    <div class="d-flex align-items-center justify-content-between mb-2">
+                        <span class="text-muted small fw-semibold text-uppercase">Unsynced / Quarantined (&gt; 2 Hours)</span>
+                        <span class="badge @((syncMonitoring?.UnsyncedPunchesOlderThan2Hours?.Count ?? 0) > 0 ? "bg-danger" : "bg-success")">
+                            @((syncMonitoring?.UnsyncedPunchesOlderThan2Hours?.Count ?? 0) > 0 ? "Action Needed" : "All Clear")
+                        </span>
+                    </div>
+                    <div class="d-flex align-items-baseline">
+                        <h2 class="mb-0 fw-bold @((syncMonitoring?.UnsyncedPunchesOlderThan2Hours?.Count ?? 0) > 0 ? "text-danger" : "text-success")">
+                            @(syncMonitoring?.UnsyncedPunchesOlderThan2Hours?.Count ?? 0)
+                        </h2>
+                        <span class="ms-2 text-muted small">affected employee(s)</span>
+                    </div>
+                    <div class="small text-muted mt-2">
+                        <i class="bi bi-info-circle me-1"></i>Client-reported punches pending sync or quarantined older than 2 hours.
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="card border-0 shadow-sm p-3 h-100" style="border-radius:10px; background:linear-gradient(135deg, #f0f7ff 0%, #ffffff 100%); border-left:4px solid #0d6efd !important;">
+                    <div class="d-flex align-items-center justify-content-between mb-2">
+                        <span class="text-muted small fw-semibold text-uppercase">Mobile Bundle Adoption</span>
+                        <span class="badge bg-primary" title="Latest bundle ID">Latest: @(syncMonitoring?.LatestBundleId != null && syncMonitoring.LatestBundleId.Length >= 8 ? syncMonitoring.LatestBundleId[..8] : "3a6b1d36")</span>
+                    </div>
+                    <div class="d-flex align-items-baseline">
+                        <h2 class="mb-0 fw-bold @((syncMonitoring?.UsersOnOlderBundleCount ?? 0) > 0 ? "text-warning" : "text-success")">
+                            @(syncMonitoring?.UsersOnOlderBundleCount ?? 0)
+                        </h2>
+                        <span class="ms-2 text-muted small">active user(s) on older bundle</span>
+                    </div>
+                    <div class="small text-muted mt-2">
+                        <span class="text-success fw-semibold"><i class="bi bi-check-circle me-1"></i>@(syncMonitoring?.UsersOnLatestBundleCount ?? 0)</span> on latest bundle · Total active: @(syncMonitoring?.ActiveUsersCount ?? 0)
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        @if ((syncMonitoring?.UnsyncedPunchesOlderThan2Hours?.Count ?? 0) > 0)
+        {
+            <div class="in-card mb-3" style="border:1px solid #f5c2c7; background:#fff8f8;">
+                <div class="in-head py-2 px-3" style="background:#f8d7da; border-bottom:1px solid #f5c2c7;">
+                    <i class="bi bi-exclamation-triangle-fill text-danger me-2"></i>
+                    <h6 class="mb-0 text-danger fw-bold">Unsynced & Quarantined Punches Requiring Attention (> 2 Hours)</h6>
+                    <span class="badge bg-danger ms-2" style="font-size:10.5px;">Client-reported · Not server-verified</span>
+                </div>
+                <div class="in-body p-0">
+                    <div class="at-scroll">
+                        <table class="at-table">
+                            <thead>
+                                <tr>
+                                    <th>Employee</th>
+                                    <th>Action</th>
+                                    <th>Punch Time (Client)</th>
+                                    <th>Status</th>
+                                    <th>Reported Error</th>
+                                    <th>Handset Bundle</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var alert in syncMonitoring!.UnsyncedPunchesOlderThan2Hours)
+                                {
+                                    <tr>
+                                        <td>
+                                            <span class="at-en fw-semibold">@alert.EmployeeName</span>
+                                            <span class="at-ec">@alert.EmployeeCode @(!string.IsNullOrEmpty(alert.Department) ? $"· {alert.Department}" : "")</span>
+                                        </td>
+                                        <td>
+                                            <span class="badge @(alert.Action?.ToLower() == "check-out" ? "bg-info" : "bg-primary")" style="font-size:11px;">
+                                                @(alert.Action ?? "check-out")
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <div class="fw-semibold">@(alert.PunchTime?.ToDisplayDateTime() ?? "—")</div>
+                                            <div class="text-muted small">Reported: @alert.ReportedAt.ToDisplayDateTime()</div>
+                                        </td>
+                                        <td>
+                                            <span class="badge bg-warning text-dark" style="font-size:11px;">@alert.Status</span>
+                                            @if (alert.RetryCount > 0)
+                                            {
+                                                <span class="badge bg-secondary ms-1" style="font-size:10px;">@alert.RetryCount retries</span>
+                                            }
+                                        </td>
+                                        <td>
+                                            <div class="text-danger small" style="max-width:280px; word-break:break-word;">
+                                                @(alert.LastError ?? "Pending sync in client offline queue")
+                                            </div>
+                                        </td>
+                                        <td>
+                                            <span class="text-muted small">
+                                                v@(alert.AppVersion ?? "1.0.0") @(!string.IsNullOrEmpty(alert.BundleId) ? $"· {alert.BundleId[..Math.Min(8, alert.BundleId.Length)]}" : "· embedded")
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <button class="btn btn-sm btn-outline-primary py-0 px-2" style="font-size:11px;" @onclick="() => JumpToEmployeeHistory(alert.EmployeeId, alert.EmployeeName)">
+                                                <i class="bi bi-calendar-check me-1"></i>View Attendance
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        }
+
+        <div class="in-card">
+            <div class="in-head">
+                <i class="bi bi-cloud-slash text-warning"></i><h5>Offline Sync Telemetry Logs</h5>
+                <span class="badge bg-secondary ms-2" style="font-size:10.5px;">Client-reported · Not server-verified</span>
+                <div class="at-musterbar ms-auto">
+                    <input type="date" class="form-control form-control-sm" @bind="sfFrom" @bind:after="LoadSyncFailures" />
+                    <span>→</span>
+                    <input type="date" class="form-control form-control-sm" @bind="sfTo" @bind:after="LoadSyncFailures" />
+                    <input class="form-control form-control-sm" style="max-width:180px" placeholder="Search employee/error…" @bind="sfSearch" @bind:after="LoadSyncFailures" />
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="LoadSyncFailures" title="Refresh">
+                        <i class="bi bi-arrow-clockwise"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="in-body p0">
+                @if (sfLoading) { <div class="loader-container mt-2 mb-2"><div class="loader-progress"></div></div> }
+                else if (syncFailures.Count == 0) { <div class="at-empty">No offline sync failures reported for this date range.</div> }
+                else
+                {
+                    <div class="at-scroll">
+                        <table class="at-table">
+                            <thead>
+                                <tr>
+                                    <th>Employee</th>
+                                    <th>Attempted Time (Client)</th>
+                                    <th>Reported At (Server)</th>
+                                    <th>Action</th>
+                                    <th>Retries</th>
+                                    <th>Last Error</th>
+                                    <th>Location / GPS</th>
+                                    <th>App / Bundle</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var s in syncFailures)
+                                {
+                                    <tr>
+                                        <td>
+                                            <span class="at-en">
+                                                @s.EmployeeName
+                                                <button class="btn btn-sm btn-link p-0 ms-1 text-decoration-none text-muted" title="View monthly details" @onclick="() => JumpToEmployeeHistory(s.EmployeeId, s.EmployeeName)" @onclick:stopPropagation="true">
+                                                    <i class="bi bi-box-arrow-up-right" style="font-size:10px;"></i>
+                                                </button>
+                                            </span>
+                                            <span class="at-ec">@s.EmployeeCode @(!string.IsNullOrEmpty(s.Department) ? $"· {s.Department}" : "")</span>
+                                        </td>
+                                        <td>
+                                            <div class="fw-semibold">
+                                                @(s.AttemptedAt?.ToDisplayDateTime() ?? s.ClientTimestamp?.ToString("dd MMM yyyy, hh:mm tt") ?? "—")
+                                            </div>
+                                        </td>
+                                        <td>
+                                            <div class="text-muted small">@s.ReportedAt.ToDisplayDateTime()</div>
+                                        </td>
+                                        <td>
+                                            <span class="badge @(s.Action?.ToLower() == "check-out" ? "bg-info" : "bg-primary")" style="font-size:11px;">
+                                                @(s.Action ?? "Check In")
+                                            </span>
+                                            @if (s.PhotoAttached)
+                                            {
+                                                <span class="badge bg-secondary ms-1" style="font-size:10px;"><i class="bi bi-camera"></i> Selfie</span>
+                                            }
+                                        </td>
+                                        <td>
+                                            <span class="badge @(s.RetryCount >= 10 ? "bg-danger" : "bg-warning text-dark")" style="font-size:11px;">
+                                                @s.RetryCount retries
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <div class="text-danger small" style="max-width:260px; word-break:break-word;" title="@s.LastError">
+                                                @(s.LastError ?? "Network timeout / unreachable")
+                                            </div>
+                                        </td>
+                                        <td>
+                                            @if (s.Latitude.HasValue && s.Longitude.HasValue && (s.Latitude.Value != 0 || s.Longitude.Value != 0))
+                                            {
+                                                <a href="https://www.google.com/maps?q=@(s.Latitude.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)),@(s.Longitude.Value.ToString(System.Globalization.CultureInfo.InvariantCulture))" target="_blank" class="btn btn-sm btn-outline-primary py-0 px-2" style="font-size:11px;" title="Open in Google Maps">
+                                                    <i class="bi bi-geo-alt-fill text-danger"></i> @s.Latitude.Value.ToString("F5", System.Globalization.CultureInfo.InvariantCulture), @s.Longitude.Value.ToString("F5", System.Globalization.CultureInfo.InvariantCulture)
+                                                    <i class="bi bi-box-arrow-up-right ms-1" style="font-size:9px;"></i>
+                                                </a>
+                                                @if (s.AccuracyMeters.HasValue)
+                                                {
+                                                    <span class="text-muted ms-1 small" style="font-size:10.5px;">(±@Math.Round(s.AccuracyMeters.Value)m)</span>
+                                                }
+                                            }
+                                            else
+                                            {
+                                                <span class="text-muted small">—</span>
+                                            }
+                                        </td>
+                                        <td>
+                                            <span class="badge bg-light text-dark border" style="font-size:10.5px;">
+                                                v@(s.AppVersion ?? "1.0.0") @(!string.IsNullOrEmpty(s.BundleId) ? $"· {s.BundleId[..Math.Min(8, s.BundleId.Length)]}" : "")
+                                            </span>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="at-foot">
+                        <span>Showing @syncFailures.Count telemetry record(s) · Client-reported when connection restored. Does not affect security or fraud flags.</span>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+    else if (tab == "employee")
+    {
+        <div class="in-card">
+            <div class="in-head">
+                <i class="bi bi-person-lines-fill"></i><h5>Employee Monthly Attendance Details</h5>
+                <div class="at-musterbar ms-auto">
+                    <!-- Employee Search / Select -->
+                    <div class="position-relative" style="min-width:220px; max-width:280px;">
+                        <input class="form-control form-control-sm" placeholder="Search employee by name/code…"
+                               @bind="ehSearch" @bind:event="oninput" @bind:after="OnEhSearchInput"
+                               @onfocus="() => showEmpDropdown = true" />
+                        @if (showEmpDropdown && filteredEmployees.Count > 0)
+                        {
+                            <div class="eh-dropdown-menu">
+                                @foreach (var emp in filteredEmployees.Take(15))
+                                {
+                                    <div class="eh-dropdown-item @(selectedEmpId == emp.Id ? "active" : "")"
+                                         @onclick="() => SelectEmployee(emp)">
+                                        <div class="fw-bold">@emp.EmployeeName</div>
+                                        <div class="text-muted small" style="font-size:11px;">@emp.EmployeeCode @(!string.IsNullOrEmpty(emp.Department) ? $"· {emp.Department}" : "")</div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+
+                    <!-- Date Range Pickers -->
+                    <input type="date" class="form-control form-control-sm" @bind="ehFrom" />
+                    <span>→</span>
+                    <input type="date" class="form-control form-control-sm" @bind="ehTo" />
+
+                    <!-- Quick Presets -->
+                    <div class="btn-group btn-group-sm" role="group">
+                        <button type="button" class="btn btn-outline-secondary" @onclick="SetThisMonth">This Month</button>
+                        <button type="button" class="btn btn-outline-secondary" @onclick="SetLastMonth">Last Month</button>
+                        <button type="button" class="btn btn-outline-secondary" @onclick="SetLast30Days">30 Days</button>
+                    </div>
+
+                    <!-- Load Button -->
+                    <button class="btn btn-sm btn-primary" @onclick="() => LoadEmployeeHistory(true)" disabled="@(selectedEmpId == 0 || ehLoading)">
+                        @if (ehLoading) { <span class="spinner-border spinner-border-sm me-1"></span> } else { <i class="bi bi-search me-1"></i> } View Details
+                    </button>
+
+                    @if (selectedEmpId > 0 && ehReport != null)
+                    {
+                        <a class="btn btn-sm btn-outline-success" href="@AttendanceClient.EmployeeHistoryExportUrl(selectedEmpId, DateOnly.FromDateTime(ehFrom), DateOnly.FromDateTime(ehTo))" target="_blank">
+                            <i class="bi bi-file-earmark-excel"></i> Export
+                        </a>
+                    }
+                </div>
+            </div>
+
+            <div class="in-body p-3">
+                @if (ehLoading)
+                {
+                    <div class="loader-container mt-3 mb-3"><div class="loader-progress"></div></div>
+                }
+                else if (selectedEmpId == 0)
+                {
+                    <div class="at-empty text-center py-5">
+                        <i class="bi bi-person-search text-muted" style="font-size:2.5rem;"></i>
+                        <div class="mt-2 fw-semibold">Select an employee to view their detailed attendance</div>
+                        <div class="text-muted small">Search and select an employee above, adjust the date range, and click "View Details" to see complete check-in, check-out, and punch logs.</div>
+                    </div>
+                }
+                else if (ehReport == null || ehReport.Rows.Count == 0)
+                {
+                    <div class="at-empty text-center py-4">
+                        <i class="bi bi-calendar-x text-muted" style="font-size:2rem;"></i>
+                        <div class="mt-2">No attendance records found for <strong>@selectedEmpName</strong> between @DateOnly.FromDateTime(ehFrom).ToDisplayDate() and @DateOnly.FromDateTime(ehTo).ToDisplayDate().</div>
+                    </div>
+                }
+                else
+                {
+                    <!-- Employee Info & KPI summary cards -->
+                    <div class="eh-summary-banner mb-3 p-3 rounded">
+                        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+                            <div class="d-flex align-items-center gap-3">
+                                <div class="eh-avatar"><i class="bi bi-person-fill"></i></div>
+                                <div>
+                                    <h5 class="mb-0 fw-bold">@ehReport.EmployeeName <span class="badge bg-secondary ms-1 fw-normal" style="font-size:12px;">@ehReport.EmployeeCode</span></h5>
+                                    <div class="text-muted small">
+                                        @(!string.IsNullOrEmpty(ehReport.Designation) ? ehReport.Designation : "Employee")
+                                        @(!string.IsNullOrEmpty(ehReport.Department) ? $" · {ehReport.Department}" : "")
+                                        · Range: <strong>@ehReport.From.ToDisplayDate() – @ehReport.To.ToDisplayDate()</strong> (@ehReport.TotalDays days)
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- KPI stats -->
+                        <div class="eh-kpis">
+                            <div class="eh-kpi"><div class="v text-success">@ehReport.PresentDays.ToString("0.#")</div><div class="l">Present</div></div>
+                            <div class="eh-kpi"><div class="v text-danger">@ehReport.AbsentDays</div><div class="l">Absent</div></div>
+                            <div class="eh-kpi"><div class="v text-warning">@ehReport.HalfDays.ToString("0.#")</div><div class="l">Half Day</div></div>
+                            <div class="eh-kpi"><div class="v text-primary">@ehReport.LeaveDays.ToString("0.#")</div><div class="l">On Leave</div></div>
+                            <div class="eh-kpi"><div class="v text-warning">@ehReport.LateCount</div><div class="l">Late Arrivals</div></div>
+                            <div class="eh-kpi"><div class="v text-info">@Hm(ehReport.TotalWorkedMinutes)</div><div class="l">Worked Hours</div></div>
+                            <div class="eh-kpi"><div class="v text-secondary">@Hm(ehReport.TotalOvertimeMinutes)</div><div class="l">Overtime</div></div>
+                        </div>
+                    </div>
+
+                    <!-- Detailed Day Table with Expandable Punch Drilldowns -->
+                    <div class="at-scroll">
+                        <table class="at-table">
+                            <thead>
+                                <tr>
+                                    <th style="width:28px;"></th>
+                                    <th>Date</th>
+                                    <th>Status</th>
+                                    <th>In</th>
+                                    <th>Out</th>
+                                    <th class="ta-c">Break</th>
+                                    <th class="ta-c">Worked</th>
+                                    <th class="ta-c">OT</th>
+                                    @if (isAdminOrHr) { <th style="width:75px;" class="ta-c">Action</th> }
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var h in ehReport.Rows)
+                                {
+                                    <tr class="at-row @(ehOpenDate == h.Date ? "open" : "")" @onclick="() => ToggleEhDetail(h)">
+                                        <td class="at-chev"><i class="bi @(ehOpenDate == h.Date ? "bi-chevron-down" : "bi-chevron-right")"></i></td>
+                                        <td>
+                                            <span class="fw-semibold">@h.Date.ToWeekdayDate()</span>
+                                            @if (h.SecurityFlagCount > 0)
+                                            {
+                                                <span class="at-badge at-flagbadge ms-1" title="@h.SecurityFlagCount punch attempt(s) refused on this date">
+                                                    <i class="bi bi-shield-exclamation me-1"></i>@h.SecurityFlagCount refused
+                                                </span>
+                                            }
+                                        </td>
+                                        <td>
+                                            <span class="at-badge @StatusClass(h.Status)">@StatusText(h.Status)</span>
+                                            @if (h.IsFieldCheckIn) { <span class="at-badge ms-1" style="background:#0284c7 !important; color:#fff !important;" title="Field Visit"><i class="bi bi-geo me-1"></i>Field Visit</span> }
+                                            @if (h.IsWfh && h.CheckInAt != null) { <span class="at-badge ms-1" style="background:#f1f5f9 !important; color:#475569 !important; border:1px solid #cbd5e1;" title="WFH / Remote Check-in"><i class="bi bi-house-door me-1"></i>WFH</span> }
+                                            @if (h.OnBreak) { <span class="at-badge bg-warning ms-1" style="background:#fed7aa !important; color:#c2410c !important;" title="Currently on break"><i class="bi bi-cup-hot me-1"></i>On Break</span> }
+                                            @if (h.LateMinutes > 0 && h.Status != AttendanceStatus.HalfDay) { <span class="at-badge bg-warning ms-1" title="Late arrival">late @h.LateMinutes'</span> }
+                                            @if (!h.GeoVerified && !h.IsFieldCheckIn && !h.IsWfh && h.CheckInAt != null) { <i class="bi bi-geo-alt text-danger ms-1" title="Out of range"></i> }
+                                            @if (!h.TimeVerified && h.CheckInAt != null) { <i class="bi bi-exclamation-triangle text-danger ms-1" title="Device clock unverified"></i> }
+                                            @if (h.AutoClosed) { <i class="bi bi-clock-history text-warning ms-1" title="Auto-closed — review"></i> }
+                                            @if (h.Regularized) { <i class="bi bi-pencil ms-1" title="Regularized"></i> }
+                                        </td>
+                                        <td>@(h.CheckInAt?.ToDisplayTime() ?? "—")</td>
+                                        <td>@(h.CheckOutAt?.ToDisplayTime() ?? "—")</td>
+                                        <td class="ta-c">@(h.BreakMinutes > 0 ? Hm(h.BreakMinutes) : "—")</td>
+                                        <td class="ta-c">@(h.WorkedMinutes > 0 ? Hm(h.WorkedMinutes) : "—")</td>
+                                        <td class="ta-c">@(h.OvertimeMinutes > 0 ? Hm(h.OvertimeMinutes) : "—")</td>
+                                        @if (isAdminOrHr)
+                                        {
+                                            <td class="ta-c" @onclick:stopPropagation="true">
+                                                <button class="btn btn-sm btn-outline-primary py-0 px-2" style="font-size:11.5px; height:24px;" @onclick="() => OpenEditModal(h)" title="Edit Attendance">
+                                                    <i class="bi bi-pencil-square"></i> Edit
+                                                </button>
+                                            </td>
+                                        }
+                                    </tr>
+
+                                    @if (ehOpenDate == h.Date)
+                                    {
+                                        <tr class="at-detailrow">
+                                            <td colspan="@(isAdminOrHr ? 9 : 8)">
+                                                <AttendancePunches Detail="ehDetail" Loading="ehDetailLoading"
+                                                                   DeniedText="Punch details could not be loaded for this date." />
+                                            </td>
+                                        </tr>
+                                    }
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="at-foot">
+                        <span>Showing @ehReport.Rows.Count day(s) from @ehReport.From.ToDisplayDate() to @ehReport.To.ToDisplayDate()</span>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+
+@* A row's punches for the day on screen — what the old table opened inline under the row. *@
+<PageDialog Title="@(detailFor is null ? "Punches" : $"{detailFor.EmployeeName} — {date.ToDisplayDate()}")" Show="@(detailFor is not null)" OnCloseDialog="CloseDetails">
+    @if (detailFor is not null)
+    {
+        <AttendancePunches Detail="detail" Loading="detailLoading"
+                           DeniedText="You do not have access to this employee&#39;s attendance detail." />
+    }
+</PageDialog>
+
+    @if (showEditModal && editingRow is not null)
+    {
+        <div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,0.5); z-index: 1050;">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content border-0 shadow-lg">
+                    <div class="modal-header">
+                        <h5 class="modal-title fs-6 fw-bold"><i class="bi bi-pencil-square me-2 text-primary"></i>Edit Attendance — @editingRow.EmployeeName</h5>
+                        <button type="button" class="btn-close" @onclick="CloseEditModal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="text-muted small mb-3">
+                            Employee: <strong>@editingRow.EmployeeName (@editingRow.EmployeeCode)</strong> · Date: <strong>@date.ToString("yyyy-MM-dd")</strong>
+                        </div>
+
+                        @if (editError is not null)
+                        {
+                            <div class="alert alert-danger py-2 px-3 small mb-3"><i class="bi bi-exclamation-triangle me-1"></i>@editError</div>
+                        }
+
+                        <div class="row g-2 mb-3">
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold">Check-In Time</label>
+                                <input type="time" class="form-control form-control-sm" @bind="editInTime" />
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold">Check-Out Time</label>
+                                <input type="time" class="form-control form-control-sm" @bind="editOutTime" />
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold">Status</label>
+                            <select class="form-select form-select-sm" @bind="editStatus">
+                                <option value="@AttendanceStatus.Present">Present</option>
+                                <option value="@AttendanceStatus.Working">Working (Checked In Only)</option>
+                                <option value="@AttendanceStatus.HalfDay">Half Day</option>
+                                <option value="@AttendanceStatus.Absent">Absent</option>
+                                <option value="@AttendanceStatus.OnLeave">On Leave</option>
+                                <option value="@AttendanceStatus.WeeklyOff">Weekly Off</option>
+                                <option value="@AttendanceStatus.Holiday">Holiday</option>
+                            </select>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold text-danger">Reason for Edit (Required) *</label>
+                            <textarea class="form-control form-control-sm" rows="2" placeholder="Explain why this manual edit is being made..." @bind="editReason"></textarea>
+                        </div>
+
+                        @if (editAuditsLoading)
+                        {
+                            <div class="small text-muted"><span class="spinner-border spinner-border-sm me-1"></span>Loading edit history…</div>
+                        }
+                        else if (editAudits.Count > 0)
+                        {
+                            <div class="mt-3 pt-2 border-top">
+                                <div class="small fw-bold text-secondary mb-2"><i class="bi bi-clock-history me-1"></i>Past Manual Edits for this Date:</div>
+                                <div style="max-height: 120px; overflow-y: auto;">
+                                    @foreach (var a in editAudits)
+                                    {
+                                        <div class="small p-1 mb-1 rounded bg-light border" style="font-size: 11px;">
+                                            <strong>@a.EditedByName</strong> at @a.EditedAt.ToDisplayDateTime(): "@a.Reason"
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+                    <div class="modal-footer py-2">
+                        <button type="button" class="btn btn-sm btn-secondary" @onclick="CloseEditModal">Cancel</button>
+                        <button type="button" class="btn btn-sm btn-primary" @onclick="SaveEdit" disabled="@editSaving">
+                            @if (editSaving) { <span class="spinner-border spinner-border-sm me-1"></span> }
+                            <i class="bi bi-check2 me-1"></i> Save Changes
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (showRegBulkConfirm)
+    {
+        <div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,0.5); z-index: 1050;">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content border-0 shadow-lg">
+                    <div class="modal-header bg-success text-white">
+                        <h5 class="modal-title fs-6 fw-bold"><i class="bi bi-check-circle me-2"></i>Bulk Approve Attendance Corrections</h5>
+                        <button type="button" class="btn-close btn-close-white" @onclick="() => showRegBulkConfirm = false"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="mb-3">
+                            Are you sure you want to approve <strong>@selectedRegIds.Count</strong> selected attendance correction request(s)?
+                        </p>
+                        <textarea class="form-control form-control-sm mb-2" rows="2" placeholder="Approval remark (optional)" @bind="regBulkNote"></textarea>
+                    </div>
+                    <div class="modal-footer py-2">
+                        <button type="button" class="btn btn-sm btn-secondary" disabled="@(_busyKey is not null)" @onclick="() => showRegBulkConfirm = false">Cancel</button>
+                        <button type="button" class="btn btn-sm btn-success" disabled="@(_busyKey is not null)" @onclick="ExecuteRegBulkApprove">
+                            @if (_busyKey == "bulk-approve") { <span class="spinner-border spinner-border-sm me-1"></span> }
+                            Approve @selectedRegIds.Count Request(s)
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (showRegBulkReject)
+    {
+        <div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,0.5); z-index: 1050;">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content border-0 shadow-lg">
+                    <div class="modal-header bg-danger text-white">
+                        <h5 class="modal-title fs-6 fw-bold"><i class="bi bi-x-circle me-2"></i>Bulk Reject Attendance Corrections</h5>
+                        <button type="button" class="btn-close btn-close-white" @onclick="() => showRegBulkReject = false"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="mb-2">
+                            Rejecting <strong>@selectedRegIds.Count</strong> selected attendance correction request(s). Please provide a reason.
+                        </p>
+                        <textarea class="form-control form-control-sm mb-2" rows="3" placeholder="Reason for rejection (required)" @bind="regBulkNote"></textarea>
+                        @if (!string.IsNullOrWhiteSpace(regBulkRejectError))
+                        {
+                            <div class="text-danger small mb-2"><i class="bi bi-exclamation-circle"></i> @regBulkRejectError</div>
+                        }
+                    </div>
+                    <div class="modal-footer py-2">
+                        <button type="button" class="btn btn-sm btn-secondary" disabled="@(_busyKey is not null)" @onclick="() => showRegBulkReject = false">Cancel</button>
+                        <button type="button" class="btn btn-sm btn-danger" disabled="@(_busyKey is not null)" @onclick="ExecuteRegBulkReject">
+                            @if (_busyKey == "bulk-reject") { <span class="spinner-border spinner-border-sm me-1"></span> }
+                            Reject @selectedRegIds.Count Request(s)
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+    }
+</div>
+
+<style>
+    .at { padding:4px 2px 20px; }
+    .at-bulk { display:flex; align-items:center; gap:10px; background:var(--color-primary-soft); border:1px solid var(--color-primary); padding:8px 14px; border-radius:var(--radius); font-size:13px; }
+    .at-note.ok { background:var(--color-success-soft, #ecfdf5); color:#065f46; border:1px solid #a7f3d0; }
+    .at-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }
+    .at-title { display:flex; align-items:center; gap:12px; }
+    .at-ic { width:40px; height:40px; border-radius:11px; background:var(--color-primary-soft); color:var(--color-primary); display:flex; align-items:center; justify-content:center; font-size:18px; }
+    .at-title h3 { margin:0; font-size:1.2rem; font-weight:800; letter-spacing:-.3px; color:var(--color-text); } .at-sub { font-size:12.5px; color:var(--color-text-subtle); }
+    .at-note { display:flex; align-items:center; gap:9px; border-radius:var(--radius-lg); padding:10px 14px; margin-bottom:12px; font-size:13px; }
+    .at-note.err { background:var(--color-danger-soft); color:#b91c1c; border:1px solid #fecaca; } .at-note.warn { background:var(--color-warning-soft); color:#92400e; border:1px solid #fde68a; }
+    .at-note button { margin-left:auto; border:none; background:transparent; color:inherit; cursor:pointer; }
+    .at-tabs { display:flex; gap:4px; border-bottom:1px solid var(--color-border); margin-bottom:16px; }
+    .at-tab { display:inline-flex; align-items:center; gap:7px; border:none; background:transparent; cursor:pointer; font-size:13px; font-weight:600; color:var(--color-text-muted); padding:9px 16px; border-bottom:2px solid transparent; margin-bottom:-1px; }
+    .at-tab.on { color:var(--color-primary); border-bottom-color:var(--color-primary); }
+    .in-card { background:var(--color-surface); border:1px solid var(--color-border); border-radius:14px; box-shadow:var(--shadow-xs); overflow:hidden; }
+    .in-head { display:flex; align-items:center; gap:9px; padding:12px 16px; border-bottom:1px solid var(--color-border); }
+    .in-head i { color:var(--color-primary); font-size:15px; } .in-head h5 { margin:0; font-size:14px; font-weight:700; color:var(--color-text); }
+    .in-body { padding:14px 16px; } .in-body.p0 { padding:0; } .ms-auto { margin-left:auto; }
+    .at-empty { color:var(--color-text-subtle); font-size:13px; padding:14px; text-align:center; }
+    .at-scroll { overflow-x:auto; } .at-table { width:100%; border-collapse:collapse; font-size:12.5px; }
+    .at-table th { text-align:left; background:var(--color-surface-alt); padding:9px 12px; font-size:11px; text-transform:uppercase; letter-spacing:.5px; color:var(--color-text-subtle); border-bottom:1px solid var(--color-border); }
+    .at-table td { padding:8px 12px; border-bottom:1px solid var(--color-border); } .ta-c { text-align:center; font-variant-numeric:tabular-nums; }
+    .at-en { font-weight:600; color:var(--color-text); display:block; } .at-ec { font-size:11px; color:var(--color-text-subtle); }
+    .at-badge { border-radius:99px; font-size:10.5px; font-weight:700; padding:2px 8px; }
+    .at-badge.present { background:#dcfce7; color:#15803d; } .at-badge.working { background:#dbeafe; color:#1e40af; } .at-badge.absent { background:#fee2e2; color:#b91c1c; } .at-badge.none { background:var(--color-surface-alt); color:var(--color-text-muted); } .at-badge.leave { background:#e0e7ff; color:#4338ca; }
+    .at-badge.bg-warning { background:#fef3c7; color:#92400e; } .at-badge.bg-success { background:#dcfce7; color:#15803d; } .at-badge.bg-danger { background:#fee2e2; color:#b91c1c; } .at-badge.bg-secondary { background:var(--color-surface-alt); color:var(--color-text-muted); }
+    .at-foot { display:flex; align-items:center; justify-content:space-between; padding:10px 16px; border-top:1px solid var(--color-border); font-size:11.5px; color:var(--color-text-subtle); }
+    .at-pager { display:flex; align-items:center; gap:10px; } .at-pager span { font-size:12px; color:var(--color-text-muted); }
+    .at-seg { display:inline-flex; border:1px solid var(--color-border-strong); border-radius:9px; overflow:hidden; }
+    .at-seg button { border:none; background:var(--color-surface); color:var(--color-text-muted); font-size:12px; font-weight:600; padding:5px 12px; cursor:pointer; } .at-seg button.on { background:var(--color-primary); color:#fff; }
+    .at-reg { display:flex; align-items:center; gap:12px; padding:11px 0; border-bottom:1px solid var(--color-border); } .at-reg:last-child { border-bottom:none; }
+    .at-reg-main { flex:1; min-width:0; } .at-reg-top { display:flex; align-items:center; gap:8px; } .at-reg-emp { font-size:13.5px; font-weight:600; color:var(--color-text); }
+    .at-reg-meta { font-size:11.5px; color:var(--color-text-subtle); margin-top:2px; } .at-reg-reason { font-size:12px; font-style:italic; color:var(--color-text-muted); margin-top:3px; }
+    .at-reg-act { display:flex; gap:6px; }
+
+    .at-musterbar { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+    /* Bootstrap's .form-control is width:100%: in this wrapping bar each date picker took the bar's
+       whole width and a row of its own. Sized to their content, the controls share a row. */
+    .at-musterbar > .form-control { width:auto; }
+    .at-musterbar span { color:var(--color-text-subtle); }
+    .at-muster { border-collapse:collapse; font-size:11.5px; }
+    .at-muster th, .at-muster td { border:1px solid var(--color-border); padding:4px 6px; text-align:center; white-space:nowrap; }
+    .at-muster thead th { background:var(--color-surface-alt); color:var(--color-text-subtle); font-weight:700; position:sticky; top:0; }
+    .at-muster .mst { text-align:left; position:sticky; left:0; background:var(--color-surface); z-index:1; min-width:150px; }
+    .at-muster thead .mst { z-index:2; }
+    .at-muster .mnum { font-variant-numeric:tabular-nums; }
+    .mcode { font-weight:700; }
+    .mcode.c-p { color:#15803d; } .mcode.c-a { color:#b91c1c; background:#fef2f2; } .mcode.c-l { color:#4338ca; } .mcode.c-hd { color:#92400e; } .mcode.c-h, .mcode.c-wo { color:var(--color-text-subtle); }
+
+    /* Rows open into AttendancePunches; the card styles live in app.css beside it. */
+    .at-row { cursor:pointer; }
+    .at-row:hover, .at-row.open { background:var(--color-surface-alt); }
+    .at-chev { color:var(--color-text-subtle); width:28px; }
+    .at-detailrow > td { background:var(--color-surface-alt); padding:0 !important; border-bottom:1px solid var(--color-border); }
+
+    /* Refused-attempt badge. Its own class rather than an inline !important override of
+       .bg-danger, so the dark palette can be stated instead of fought. */
+    .at-flagbadge { background:#fee2e2; color:#b91c1c; font-size:10px; }
+    body.dark-mode .at-flagbadge { background:#3b1518; color:#fca5a5; }
+
+    .eh-dropdown-menu { position:absolute; top:100%; left:0; right:0; z-index:1050; background:var(--color-surface); border:1px solid var(--color-border); border-radius:8px; box-shadow:var(--shadow-md, 0 4px 12px rgba(0,0,0,0.15)); max-height:240px; overflow-y:auto; margin-top:2px; }
+    .eh-dropdown-item { padding:6px 12px; cursor:pointer; border-bottom:1px solid var(--color-border); font-size:12px; }
+    .eh-dropdown-item:last-child { border-bottom:none; }
+    .eh-dropdown-item:hover, .eh-dropdown-item.active { background:var(--color-surface-alt); }
+    .eh-summary-banner { background:var(--color-surface-alt); border:1px solid var(--color-border); border-radius:12px; }
+    .eh-avatar { width:38px; height:38px; border-radius:50%; background:var(--color-primary-soft); color:var(--color-primary); display:flex; align-items:center; justify-content:center; font-size:18px; }
+    .eh-kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(105px,1fr)); gap:8px; }
+    .eh-kpi { background:var(--color-surface); border:1px solid var(--color-border); border-radius:10px; padding:8px 10px; text-align:center; }
+    .eh-kpi .v { font-size:15px; font-weight:800; font-variant-numeric:tabular-nums; }
+    .eh-kpi .l { font-size:10.5px; color:var(--color-text-subtle); text-transform:uppercase; font-weight:700; margin-top:2px; }
+</style>
+
+@code {
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Attendance", Url = "/attendance" },
+        new ClientBreadcrumbItem { Text = "Team Attendance", IsActive = true }
+    };
+    [CascadingParameter] private Task<AuthenticationState> AuthStateTask { get; set; } = default!;
+
+    private string tab = "day";
+    private bool denied;
+    private string? error;
+    private int pendingRegs;
+    private int pendingForgiveness;
+    private int pendingClientVisits;
+    private string? _busyKey;
+    private bool isAdminOrHr;
+
+    private DateTime date = DateTime.Today;
+
+    // The day grid. Rendered once the role check has run, because whether Edit is offered is part
+    // of the actions it is created with.
+    private NexGrid<AttendanceRow>? dayGrid;
+    private bool dayReady;
+    private IReadOnlyList<NexGridAction<AttendanceRow>> dayActions = Array.Empty<NexGridAction<AttendanceRow>>();
+
+    private static readonly IReadOnlyList<NexGridColumn<AttendanceRow>> dayColumns = new NexGridColumn<AttendanceRow>[]
+    {
+        new("Employee", r => r.EmployeeName) { MinWidth = 170, Sortable = false },
+        new("Code", r => r.EmployeeCode) { Width = 100, Sortable = false },
+        new("Status", r => StatusText(r.Status)) { Kind = NexGridCellKind.Badge, BadgeClass = r => "at-badge " + StatusClass(r.Status), Sortable = false },
+        new("Flags", r => Flags(r)) { MinWidth = 170, Sortable = false },
+        new("In", r => r.CheckInAt) { Display = r => r.CheckInAt?.ToDisplayTime() ?? "—", Sortable = false },
+        new("Out", r => r.CheckOutAt) { Display = r => r.CheckOutAt?.ToDisplayTime() ?? "—", Sortable = false },
+        new("Break", r => r.BreakMinutes) { Display = r => r.BreakMinutes > 0 ? Hm(r.BreakMinutes) : "—", Align = NexGridAlign.Center, Sortable = false },
+        new("Worked", r => r.WorkedMinutes) { Display = r => r.WorkedMinutes > 0 ? Hm(r.WorkedMinutes) : "—", Align = NexGridAlign.Center, Sortable = false },
+        new("OT", r => r.OvertimeMinutes) { Display = r => r.OvertimeMinutes > 0 ? Hm(r.OvertimeMinutes) : "—", Align = NexGridAlign.Center, Sortable = false },
+    };
+
+    // The badges and icons the old Status cell stacked up, as words: they now also search and export.
+    private static string Flags(AttendanceRow r)
+    {
+        var flags = new List<string>();
+        if (r.SecurityFlagCount > 0) flags.Add($"{r.SecurityFlagCount} refused");
+        if (r.IsFieldCheckIn) flags.Add("Field visit");
+        if (r.IsWfh) flags.Add("WFH");
+        if (r.OnBreak) flags.Add("On break");
+        if (r.LateMinutes > 0) flags.Add($"Late {r.LateMinutes}'");
+        if (!r.GeoVerified && !r.IsFieldCheckIn && !r.IsWfh) flags.Add("Out of range");
+        if (!r.TimeVerified) flags.Add("Clock unverified");
+        if (r.AutoClosed) flags.Add("Auto-closed");
+        if (r.Regularized) flags.Add("Regularized");
+        return string.Join(" · ", flags);
+    }
+
+    // The punches behind one row, shown in a dialog.
+    private AttendanceRow? detailFor;
+    private AttendanceDayDetailDto? detail;
+    private bool detailLoading;
+
+    // --- Admin Direct Attendance Edit modal state ---
+    private bool showEditModal;
+    private AttendanceRow? editingRow;
+    private TimeOnly? editInTime;
+    private TimeOnly? editOutTime;
+    private AttendanceStatus editStatus = AttendanceStatus.Present;
+    private string editReason = "";
+    private string? editError;
+    private bool editSaving;
+    private bool editAuditsLoading;
+    private List<AttendanceEditAuditView> editAudits = new();
+
+    private async Task OpenEditModal(AttendanceRow r)
+    {
+        editingRow = r;
+        date = r.Date.ToDateTime(TimeOnly.MinValue);
+        editInTime = r.CheckInAt != null ? TimeOnly.FromDateTime(r.CheckInAt.Value.ToLocalTime()) : null;
+        editOutTime = r.CheckOutAt != null ? TimeOnly.FromDateTime(r.CheckOutAt.Value.ToLocalTime()) : null;
+        editStatus = r.Status;
+        editReason = "";
+        editError = null;
+        showEditModal = true;
+        editAuditsLoading = true;
+        editAudits = new();
+        try
+        {
+            editAudits = await Client.GetDayAuditsAsync(r.EmployeeId, r.Date);
+        }
+        catch { }
+        finally
+        {
+            editAuditsLoading = false;
+        }
+    }
+
+    private void CloseEditModal()
+    {
+        showEditModal = false;
+        editingRow = null;
+        editError = null;
+    }
+
+    private async Task SaveEdit()
+    {
+        if (editingRow is null) return;
+        if (string.IsNullOrWhiteSpace(editReason))
+        {
+            editError = "A reason is required for manual attendance edits.";
+            return;
+        }
+
+        editSaving = true;
+        editError = null;
+        try
+        {
+            DateTime? inDt = editInTime.HasValue ? date.Date + editInTime.Value.ToTimeSpan() : null;
+            DateTime? outDt = editOutTime.HasValue ? date.Date + editOutTime.Value.ToTimeSpan() : null;
+
+            var err = await Client.AdminEditDayAsync(editingRow.EmployeeId, new AdminAttendanceEditDto
+            {
+                Date = DateOnly.FromDateTime(date),
+                CheckInAt = inDt,
+                CheckOutAt = outDt,
+                Status = editStatus,
+                Reason = editReason.Trim()
+            });
+
+            if (err is not null)
+            {
+                editError = err;
+                return;
+            }
+
+            showEditModal = false;
+            if (tab == "employee")
+                await LoadEmployeeHistory(false);
+            else if (dayGrid is not null)
+                await dayGrid.RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            editError = ex.Message;
+        }
+        finally
+        {
+            editSaving = false;
+        }
+    }
+
+    private async Task OpenDetails(AttendanceRow r)
+    {
+        detailFor = r;
+        detail = null;
+        detailLoading = true;
+
+        // The date the grid is showing, not today: a row on a past day must fetch that day.
+        try { detail = await Client.DayDetailAsync(r.EmployeeId, DateOnly.FromDateTime(date)); }
+        catch (Exception ex) { Logger.LogError(ex, "Load day detail"); }   // null shows the refusal text
+        finally { detailLoading = false; }
+    }
+
+    private void CloseDetails() { detailFor = null; detail = null; }
+
+
+
+    private RegularizationStatus? regFilter = RegularizationStatus.Pending;
+    private bool regLoading;
+    private List<RegularizationView> regs = new();
+
+    private HashSet<int> selectedRegIds = new();
+    private string regSearch = "";
+    private string? regBulkNote;
+    private string? regBulkRejectError;
+    private BulkRegularizationResultDto? regBulkSummary;
+    private bool showRegBulkConfirm;
+    private bool showRegBulkReject;
+
+    private List<RegularizationView> FilteredRegs
+    {
+        get
+        {
+            var q = regs.AsEnumerable();
+            if (!string.IsNullOrWhiteSpace(regSearch))
+            {
+                var term = regSearch.Trim();
+                q = q.Where(r => (r.EmployeeName?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
+                              || (r.Department?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
+                              || (r.ReportingManagerName?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
+                              || (r.Reason?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false));
+            }
+            return q.ToList();
+        }
+    }
+
+    private List<RegularizationView> SelectableRegs => FilteredRegs.Where(r => r.CanDecide).ToList();
+
+    private bool AllSelectableRegsChecked
+    {
+        get
+        {
+            var sel = SelectableRegs;
+            return sel.Count > 0 && sel.All(r => selectedRegIds.Contains(r.Id));
+        }
+    }
+
+    private void ToggleSelectAllRegs(ChangeEventArgs e)
+    {
+        var isChecked = (bool)(e.Value ?? false);
+        if (isChecked)
+        {
+            foreach (var r in SelectableRegs)
+            {
+                selectedRegIds.Add(r.Id);
+            }
+        }
+        else
+        {
+            foreach (var r in SelectableRegs)
+            {
+                selectedRegIds.Remove(r.Id);
+            }
+        }
+    }
+
+    private void ToggleRegRow(int id, bool isChecked)
+    {
+        if (isChecked) selectedRegIds.Add(id);
+        else selectedRegIds.Remove(id);
+    }
+
+    private void ClearRegSelection()
+    {
+        selectedRegIds.Clear();
+    }
+
+    private void OpenRegBulkRejectModal()
+    {
+        regBulkNote = "";
+        regBulkRejectError = null;
+        showRegBulkReject = true;
+    }
+
+    private async Task ExecuteRegBulkApprove()
+    {
+        if (selectedRegIds.Count == 0) return;
+        _busyKey = "bulk-approve";
+        showRegBulkConfirm = false;
+        try
+        {
+            var (res, err) = await Client.BulkDecideRegularizationsAsync(selectedRegIds.ToList(), true, string.IsNullOrWhiteSpace(regBulkNote) ? null : regBulkNote.Trim());
+            if (err is not null)
+            {
+                regBulkSummary = new BulkRegularizationResultDto
+                {
+                    TotalRequested = selectedRegIds.Count,
+                    FailedCount = selectedRegIds.Count,
+                    Results = selectedRegIds.Select(id => new BulkRegularizationItemResult { Id = id, Success = false, Error = err }).ToList()
+                };
+                return;
+            }
+            if (res is not null)
+            {
+                regBulkSummary = res;
+                var succeededIds = res.Results.Where(r => r.Success).Select(r => r.Id).ToHashSet();
+                selectedRegIds.RemoveWhere(id => succeededIds.Contains(id));
+            }
+            await LoadRegs();
+            pendingRegs = (await Client.RegularizationsAsync(RegularizationStatus.Pending)).Count(x => x.CanDecide);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Bulk approve regularizations failed");
+        }
+        finally
+        {
+            _busyKey = null;
+            regBulkNote = null;
+        }
+    }
+
+    private async Task ExecuteRegBulkReject()
+    {
+        if (selectedRegIds.Count == 0) return;
+        if (string.IsNullOrWhiteSpace(regBulkNote))
+        {
+            regBulkRejectError = "A reason is required to reject attendance corrections.";
+            return;
+        }
+        _busyKey = "bulk-reject";
+        regBulkRejectError = null;
+        showRegBulkReject = false;
+        try
+        {
+            var (res, err) = await Client.BulkDecideRegularizationsAsync(selectedRegIds.ToList(), false, regBulkNote.Trim());
+            if (err is not null)
+            {
+                regBulkSummary = new BulkRegularizationResultDto
+                {
+                    TotalRequested = selectedRegIds.Count,
+                    FailedCount = selectedRegIds.Count,
+                    Results = selectedRegIds.Select(id => new BulkRegularizationItemResult { Id = id, Success = false, Error = err }).ToList()
+                };
+                return;
+            }
+            if (res is not null)
+            {
+                regBulkSummary = res;
+                var succeededIds = res.Results.Where(r => r.Success).Select(r => r.Id).ToHashSet();
+                selectedRegIds.RemoveWhere(id => succeededIds.Contains(id));
+            }
+            await LoadRegs();
+            pendingRegs = (await Client.RegularizationsAsync(RegularizationStatus.Pending)).Count(x => x.CanDecide);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Bulk reject regularizations failed");
+        }
+        finally
+        {
+            _busyKey = null;
+            regBulkNote = null;
+        }
+    }
+
+    private ClientVisitStatus? clientVisitFilter = ClientVisitStatus.Pending;
+    private bool cvLoading;
+    private List<ClientVisitViewDto> clientVisits = new();
+
+    private LateForgivenessStatus? forgiveFilter = LateForgivenessStatus.Pending;
+    private bool forgiveLoading;
+    private List<LateForgivenessView> forgiveRequests = new();
+
+    private MusterReport? muster;
+    private bool musterLoading;
+    private DateTime mFrom = DateTime.Today.AddDays(-6);
+    private DateTime mTo = DateTime.Today;
+    private string mSearch = "";
+    private int mPage = 1;
+
+    private async Task LoadMuster()
+    {
+        tab = "muster"; musterLoading = true;
+        try { muster = await Client.MusterAsync(DateOnly.FromDateTime(mFrom), DateOnly.FromDateTime(mTo), mPage, 25, mSearch); }
+        catch (Exception ex) { Logger.LogError(ex, "Load muster"); }
+        finally { musterLoading = false; }
+    }
+    private async Task MusterPage(int d) { mPage = Math.Clamp(mPage + d, 1, muster?.TotalPages ?? 1); await LoadMuster(); }
+    private static string CodeClass(string code) => code switch { "P" => "c-p", "A" => "c-a", "L" => "c-l", "HD" => "c-hd", "H" => "c-h", "WO" => "c-wo", _ => "" };
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            if (AuthStateTask != null)
+            {
+                var authState = await AuthStateTask;
+                var user = authState.User;
+                if (user?.Identity?.IsAuthenticated == true)
+                {
+                    isAdminOrHr = user.IsInRole("Admin") || user.IsInRole("SuperAdmin") || user.IsInRole("Administrator") || user.IsInRole("HR");
+                }
+            }
+
+            await Grants.MineAsync();
+            var canViewTeam = isAdminOrHr || Grants.Has(Permissions.Attendance.View, PermissionScope.Team);
+            if (!canViewTeam)
+            {
+                denied = true;
+                return;
+            }
+        }
+        catch { }
+
+        // "history" is the link beside each name in the old table: this person's month, in the
+        // Employee History tab.
+        dayActions = isAdminOrHr
+            ? new NexGridAction<AttendanceRow>[]
+              {
+                  new("details", "Punches", "bi bi-list-ul") { CssClass = "btn-outline-primary" },
+                  new("history", "View monthly details", "bi bi-box-arrow-up-right") { CssClass = "btn-outline-secondary" },
+                  new("edit", "Edit attendance", "bi bi-pencil-square") { CssClass = "btn-outline-warning" },
+              }
+            : new NexGridAction<AttendanceRow>[]
+              {
+                  new("details", "Punches", "bi bi-list-ul") { CssClass = "btn-outline-primary" },
+                  new("history", "View monthly details", "bi bi-box-arrow-up-right") { CssClass = "btn-outline-secondary" },
+              };
+        dayReady = true;
+        try { pendingRegs = (await Client.RegularizationsAsync(RegularizationStatus.Pending)).Count(r => r.CanDecide); } catch { }
+        try { pendingForgiveness = (await Client.LateForgivenessRequestsAsync(LateForgivenessStatus.Pending)).Count(f => f.CanDecide); } catch { }
+        try { pendingClientVisits = (await Client.ClientVisitRequestsAsync(ClientVisitStatus.Pending)).Count(c => c.CanDecide); } catch { }
+    }
+
+    private async Task<NexGridPage<AttendanceRow>> LoadDayPage(NexGridQuery query, CancellationToken cancellationToken)
+    {
+        var p = await Client.ListAsync(DateOnly.FromDateTime(date), query.Page, query.PageSize, query.Q ?? "");
+        return new NexGridPage<AttendanceRow>(p.Items, p.Total);
+    }
+
+    private Task ReloadDay() => dayGrid?.FirstPageAsync() ?? Task.CompletedTask;
+
+    private async Task HandleDayAction(NexGridActionArgs<AttendanceRow> args)
+    {
+        if (args.Key == "edit") await OpenEditModal(args.Item);
+        else if (args.Key == "history") await JumpToEmployeeHistory(args.Item.EmployeeId, args.Item.EmployeeName);
+        else await OpenDetails(args.Item);
+    }
+
+    private CancellationTokenSource? _regSearchCts;
+    private async Task OnRegSearchChanged()
+    {
+        selectedRegIds.Clear();
+        _regSearchCts?.Cancel();
+        _regSearchCts = new CancellationTokenSource();
+        var token = _regSearchCts.Token;
+        try
+        {
+            await Task.Delay(300, token);
+            await LoadRegs();
+        }
+        catch (TaskCanceledException) { }
+    }
+
+    private async Task LoadRegs()
+    {
+        tab = "reg"; regLoading = true;
+        try
+        {
+            var search = (!string.IsNullOrWhiteSpace(regSearch) && regSearch.Trim().Length >= 2) ? regSearch.Trim() : null;
+            regs = await Client.RegularizationsAsync(regFilter, search);
+        }
+        catch (Exception ex) { Logger.LogError(ex, "Load regs"); }
+        finally { regLoading = false; }
+    }
+    private async Task SetReg(RegularizationStatus? s) { regFilter = s; selectedRegIds.Clear(); regBulkSummary = null; await LoadRegs(); }
+
+    private async Task LoadForgiveness()
+    {
+        tab = "forgive"; forgiveLoading = true;
+        try { forgiveRequests = await Client.LateForgivenessRequestsAsync(forgiveFilter); }
+        catch (Exception ex) { Logger.LogError(ex, "Load forgiveness requests"); }
+        finally { forgiveLoading = false; }
+    }
+    private async Task SetForgive(LateForgivenessStatus? s) { forgiveFilter = s; await LoadForgiveness(); }
+
+    private async Task DecideForgive(LateForgivenessView f, bool approve)
+    {
+        _busyKey = approve ? $"forgive-approve-{f.Id}" : $"forgive-reject-{f.Id}";
+        error = null;
+        try
+        {
+            var err = await Client.DecideLateForgivenessAsync(f.Id, approve, null);
+            if (err is not null) { error = err; return; }
+            await LoadForgiveness();
+            pendingForgiveness = (await Client.LateForgivenessRequestsAsync(LateForgivenessStatus.Pending)).Count(x => x.CanDecide);
+        }
+        finally { _busyKey = null; }
+    }
+
+    private async Task Decide(RegularizationView r, bool approve)
+    {
+        _busyKey = approve ? $"approve-{r.Id}" : $"reject-{r.Id}";
+        error = null;
+        try
+        {
+            var err = await Client.DecideAsync(r.Id, approve, null);
+            if (err is not null) { error = err; return; }
+            selectedRegIds.Remove(r.Id);
+            await LoadRegs();
+            pendingRegs = (await Client.RegularizationsAsync(RegularizationStatus.Pending)).Count(x => x.CanDecide);
+        }
+        finally { _busyKey = null; }
+    }
+
+    private async Task LoadClientVisits()
+    {
+        tab = "clientvisit"; cvLoading = true;
+        try { clientVisits = await Client.ClientVisitRequestsAsync(clientVisitFilter); }
+        catch (Exception ex) { Logger.LogError(ex, "Load client visits"); }
+        finally { cvLoading = false; }
+    }
+    private async Task SetClientVisitFilter(ClientVisitStatus? s) { clientVisitFilter = s; await LoadClientVisits(); }
+
+    private async Task DecideClientVisit(ClientVisitViewDto r, bool approve)
+    {
+        _busyKey = approve ? $"cv-approve-{r.Id}" : $"cv-reject-{r.Id}";
+        error = null;
+        try
+        {
+            var err = await Client.DecideClientVisitAsync(r.Id, approve, null);
+            if (err is not null) { error = err; return; }
+            await LoadClientVisits();
+            pendingClientVisits = (await Client.ClientVisitRequestsAsync(ClientVisitStatus.Pending)).Count(x => x.CanDecide);
+        }
+        finally { _busyKey = null; }
+    }
+
+    private static string Hm(int m) => $"{m / 60}h {m % 60:00}m";
+    private static string StatusClass(AttendanceStatus s) => s switch { AttendanceStatus.Present => "present", AttendanceStatus.Working => "working", AttendanceStatus.Absent => "absent", AttendanceStatus.OnLeave => "leave", AttendanceStatus.PendingApproval => "bg-warning", _ => "none" };
+    private static string StatusText(AttendanceStatus s) => s switch { AttendanceStatus.NotMarked => "Not marked", AttendanceStatus.OnLeave => "On leave", AttendanceStatus.HalfDay => "Half day", AttendanceStatus.WeeklyOff => "Weekly off", AttendanceStatus.PendingApproval => "Pending Approval", _ => s.ToString() };
+    private static string RegClass(RegularizationStatus s) => s switch { RegularizationStatus.Approved => "bg-success", RegularizationStatus.Pending => "bg-warning", RegularizationStatus.Rejected => "bg-danger", _ => "bg-secondary" };
+    private static string ForgiveClass(LateForgivenessStatus s) => s switch { LateForgivenessStatus.Approved => "bg-success", LateForgivenessStatus.Pending => "bg-warning", LateForgivenessStatus.Rejected => "bg-danger", _ => "bg-secondary" };
+    private static string ClientVisitClass(ClientVisitStatus s) => s switch { ClientVisitStatus.Approved => "bg-success", ClientVisitStatus.Pending => "bg-warning", ClientVisitStatus.Rejected => "bg-danger", ClientVisitStatus.TimedOut => "bg-secondary", _ => "bg-secondary" };
+    private static string ReasonLabel(string code) => AttendanceClient.ReasonCodes.FirstOrDefault(r => r.Code == code).Label ?? code;
+
+    private static string FormatDistance(double? meters)
+    {
+        if (!meters.HasValue) return "—";
+        if (meters.Value >= 1000)
+            return $"{(meters.Value / 1000.0):0.0} km away";
+        return $"{Math.Round(meters.Value)} m away";
+    }
+
+    public static (DateTime From, DateTime To) DefaultBlockedAttemptsRange(DateTime today)
+        => (today.Date.AddDays(-6), today.Date);
+
+    // --- Blocked Attempts tab state & methods ---
+    private List<GeofenceBlockedAttemptViewDto> blockedAttempts = new();
+    private bool baLoading;
+    private DateTime baFrom = DefaultBlockedAttemptsRange(DateTime.Today).From;
+    private DateTime baTo = DefaultBlockedAttemptsRange(DateTime.Today).To;
+    private string baSearch = "";
+
+    private async Task LoadBlockedAttempts()
+    {
+        tab = "blocked";
+        baLoading = true;
+        try
+        {
+            blockedAttempts = await Client.GetGeofenceBlockedAttemptsAsync(
+                DateOnly.FromDateTime(baFrom), DateOnly.FromDateTime(baTo), search: baSearch);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load blocked attempts");
+            error = "Could not load geofence blocked attempts.";
+        }
+        finally
+        {
+            baLoading = false;
+        }
+    }
+
+    // --- Sync Telemetry tab state & methods ---
+    private List<AttendanceSyncFailureLogViewDto> syncFailures = new();
+    private SyncMonitoringSummaryDto? syncMonitoring;
+    private bool sfLoading;
+    private DateTime sfFrom = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime sfTo = DateTime.Today;
+    private string sfSearch = "";
+
+    private async Task LoadSyncFailures()
+    {
+        tab = "syncfailures";
+        sfLoading = true;
+        try
+        {
+            var monitoringTask = Client.GetSyncMonitoringSummaryAsync();
+            var logsTask = Client.GetSyncFailureLogsAsync(
+                DateOnly.FromDateTime(sfFrom), DateOnly.FromDateTime(sfTo), search: sfSearch);
+            await Task.WhenAll(monitoringTask, logsTask);
+            syncMonitoring = await monitoringTask;
+            syncFailures = await logsTask;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load sync telemetry logs");
+            error = "Could not load sync telemetry logs.";
+        }
+        finally
+        {
+            sfLoading = false;
+        }
+    }
+
+    // --- Employee Detailed History tab state & methods ---
+    private List<EmployeeLookupDto> ehEmployees = new();
+    private List<EmployeeLookupDto> filteredEmployees = new();
+    private int selectedEmpId;
+    private string selectedEmpName = "";
+    private string ehSearch = "";
+    private bool showEmpDropdown;
+    private DateTime ehFrom = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime ehTo = DateTime.Today;
+    private EmployeeAttendanceHistoryResultDto? ehReport;
+    private bool ehLoading;
+    private DateOnly? ehOpenDate;
+    private AttendanceDayDetailDto? ehDetail;
+    private bool ehDetailLoading;
+
+    private async Task LoadEmployeeDetailTab()
+    {
+        tab = "employee";
+        if (ehEmployees.Count == 0)
+        {
+            try
+            {
+                ehEmployees = await Client.EmployeesLookupAsync();
+                filteredEmployees = ehEmployees;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError(ex, "Failed to load employees lookup");
+            }
+        }
+    }
+
+    private void OnEhSearchInput()
+    {
+        showEmpDropdown = true;
+        if (string.IsNullOrWhiteSpace(ehSearch))
+        {
+            filteredEmployees = ehEmployees;
+        }
+        else
+        {
+            var s = ehSearch.Trim();
+            filteredEmployees = ehEmployees.Where(e =>
+                e.EmployeeName.Contains(s, StringComparison.OrdinalIgnoreCase) ||
+                e.EmployeeCode.Contains(s, StringComparison.OrdinalIgnoreCase) ||
+                (e.Department != null && e.Department.Contains(s, StringComparison.OrdinalIgnoreCase))
+            ).ToList();
+        }
+    }
+
+    private async Task SelectEmployee(EmployeeLookupDto emp)
+    {
+        selectedEmpId = emp.Id;
+        selectedEmpName = emp.EmployeeName;
+        ehSearch = $"{emp.EmployeeName} ({emp.EmployeeCode})";
+        showEmpDropdown = false;
+        await LoadEmployeeHistory(true);
+    }
+
+    private async Task JumpToEmployeeHistory(int empId, string empName)
+    {
+        await LoadEmployeeDetailTab();
+        selectedEmpId = empId;
+        selectedEmpName = empName;
+        var emp = ehEmployees.FirstOrDefault(e => e.Id == empId);
+        ehSearch = emp != null ? $"{emp.EmployeeName} ({emp.EmployeeCode})" : empName;
+        showEmpDropdown = false;
+        await LoadEmployeeHistory(true);
+    }
+
+    private void SetThisMonth()
+    {
+        ehFrom = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+        ehTo = DateTime.Today;
+    }
+
+    private void SetLastMonth()
+    {
+        var prev = DateTime.Today.AddMonths(-1);
+        ehFrom = new DateTime(prev.Year, prev.Month, 1);
+        ehTo = ehFrom.AddMonths(1).AddDays(-1);
+    }
+
+    private void SetLast30Days()
+    {
+        ehTo = DateTime.Today;
+        ehFrom = DateTime.Today.AddDays(-29);
+    }
+
+    private async Task LoadEmployeeHistory(bool resetDetail = true)
+    {
+        if (selectedEmpId == 0) return;
+        ehLoading = true;
+        if (resetDetail)
+        {
+            ehOpenDate = null;
+            ehDetail = null;
+        }
+        try
+        {
+            ehReport = await Client.EmployeeHistoryAsync(selectedEmpId, DateOnly.FromDateTime(ehFrom), DateOnly.FromDateTime(ehTo));
+            if (ehReport != null && string.IsNullOrEmpty(selectedEmpName))
+            {
+                selectedEmpName = ehReport.EmployeeName;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load employee history for {EmpId}", selectedEmpId);
+            error = "Could not load employee attendance history.";
+        }
+        finally
+        {
+            ehLoading = false;
+        }
+    }
+
+    private async Task ToggleEhDetail(AttendanceRow h)
+    {
+        if (ehOpenDate == h.Date)
+        {
+            ehOpenDate = null;
+            ehDetail = null;
+            return;
+        }
+
+        ehOpenDate = h.Date;
+        ehDetail = null;
+        ehDetailLoading = true;
+        ehDetail = await Client.DayDetailAsync(h.EmployeeId, h.Date);
+        ehDetailLoading = false;
+    }
+}

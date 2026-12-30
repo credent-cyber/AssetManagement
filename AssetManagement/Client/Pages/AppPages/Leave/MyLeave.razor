@@ -1,0 +1,705 @@
+@page "/leave"
+@using AssetManagement.Client.Modules.Leave
+@using AssetManagement.Dto.Modules.Leave
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize]
+@inject LeaveClient Client
+@inject ILogger<MyLeave> Logger
+@inject NavigationManager Navigation
+
+<PageTitle>My Leave</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="lms">
+    <div class="lms-hero">
+        <div class="lms-hero-left">
+            <span class="lms-hero-ic"><i class="bi bi-calendar2-check"></i></span>
+            <div class="lms-hero-txt">
+                <h3>My leave</h3>
+                <span>Apply for time off and track your balance.</span>
+            </div>
+        </div>
+        <div class="lms-hero-right">
+            @if (overview is not null)
+            {
+                <span class="lms-role @RoleClass(overview.RoleLabel)"><i class="bi bi-person-badge"></i> @overview.RoleLabel</span>
+            }
+            @if (overview?.IsApprover == true || overview?.CanConfigure == true)
+            {
+                <a href="/leave/approvals" class="lms-hero-btn"><i class="bi bi-inbox"></i> Approvals</a>
+            }
+        </div>
+    </div>
+
+    @if (!loading && overview is not null)
+    {
+        <div class="lms-dash">
+            @if (overview.Linked)
+            {
+                <a href="#lms-balances" class="lms-stat">
+                    <span class="lms-stat-ic" style="--c:var(--color-primary)"><i class="bi bi-wallet2"></i></span>
+                    <div><div class="lms-stat-n">@overview.Available.ToString("0.#")</div><div class="lms-stat-l">Days available</div></div>
+                    <i class="bi bi-chevron-right lms-stat-go"></i>
+                </a>
+                <a href="#lms-requests" class="lms-stat">
+                    <span class="lms-stat-ic" style="--c:var(--color-warning)"><i class="bi bi-hourglass-split"></i></span>
+                    <div><div class="lms-stat-n">@overview.PendingCount</div><div class="lms-stat-l">My pending</div></div>
+                    <i class="bi bi-chevron-right lms-stat-go"></i>
+                </a>
+                <a href="#lms-requests" class="lms-stat">
+                    <span class="lms-stat-ic" style="--c:#0ea5e9"><i class="bi bi-calendar2-check"></i></span>
+                    <div><div class="lms-stat-n">@overview.TakenThisYear.ToString("0.#")</div><div class="lms-stat-l">Taken this year</div></div>
+                    <i class="bi bi-chevron-right lms-stat-go"></i>
+                </a>
+                <a href="#lms-calendar" class="lms-stat">
+                    <span class="lms-stat-ic" style="--c:#8b5cf6"><i class="bi bi-airplane"></i></span>
+                    <div><div class="lms-stat-n">@(overview.NextLeave is DateOnly d ? d.ToDayMonth() : "—")</div><div class="lms-stat-l">Next leave</div></div>
+                    <i class="bi bi-chevron-right lms-stat-go"></i>
+                </a>
+            }
+            @if (overview.IsApprover || overview.CanConfigure)
+            {
+                <button type="button" class="lms-stat" @onclick='() => Navigation.NavigateTo("/leave/approvals")'>
+                    <span class="lms-stat-ic" style="--c:var(--color-danger)"><i class="bi bi-inbox"></i></span>
+                    <div><div class="lms-stat-n">@overview.PendingApprovals</div><div class="lms-stat-l">Awaiting approval</div></div>
+                    <i class="bi bi-chevron-right lms-stat-go"></i>
+                </button>
+                <button type="button" class="lms-stat" @onclick="ShowOnLeaveToday">
+                    <span class="lms-stat-ic" style="--c:#16a34a"><i class="bi bi-person-walking"></i></span>
+                    <div><div class="lms-stat-n">@overview.OnLeaveToday</div><div class="lms-stat-l">On leave today</div></div>
+                    <i class="bi bi-chevron-right lms-stat-go"></i>
+                </button>
+                <button type="button" class="lms-stat" @onclick="NavTeam">
+                    <span class="lms-stat-ic" style="--c:var(--color-text-muted)"><i class="bi bi-people"></i></span>
+                    <div><div class="lms-stat-n">@overview.TeamCount</div><div class="lms-stat-l">@(overview.CanConfigure ? "Employees" : "Team")</div></div>
+                    <i class="bi bi-chevron-right lms-stat-go"></i>
+                </button>
+            }
+        </div>
+    }
+
+    @if (showToday)
+    {
+        <div class="lms-backdrop" @onclick="() => showToday = false">
+            <div class="lms-modal" @onclick:stopPropagation="true">
+                <div class="lms-modal-head">
+                    <i class="bi bi-person-walking"></i>
+                    <span>On leave today</span>
+                    <button class="lms-modal-x" @onclick="() => showToday = false"><i class="bi bi-x-lg"></i></button>
+                </div>
+                <div class="lms-modal-body">
+                    @if (todayLoading)
+                    {
+                        <div class="loader-container"><div class="loader-progress"></div></div>
+                    }
+                    else if (todayList.Count == 0)
+                    {
+                        <div class="lms-empty">No one is on leave today.</div>
+                    }
+                    else
+                    {
+                        @foreach (var r in todayList)
+                        {
+                            <div class="lms-today-row">
+                                <span class="lms-req-swatch" style="background:@r.LeaveTypeColor"></span>
+                                <div class="lms-today-main">
+                                    <span class="lms-today-name">@r.EmployeeName</span>
+                                    <span class="lms-today-meta">@r.LeaveTypeName · @Span(r)</span>
+                                </div>
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+        </div>
+    }
+    @if (showCompOffModal)
+    {
+        <div class="lms-backdrop" @onclick="() => showCompOffModal = false">
+            <div class="lms-modal" style="max-width: 600px;" @onclick:stopPropagation="true">
+                <div class="lms-modal-head">
+                    <i class="bi bi-gift text-success"></i>
+                    <span>Comp-Off Credits & Expiry</span>
+                    <button class="lms-modal-x" @onclick="() => showCompOffModal = false"><i class="bi bi-x-lg"></i></button>
+                </div>
+                <div class="lms-modal-body">
+                    @if (compOffSummary is null)
+                    {
+                        <div class="loader-container"><div class="loader-progress"></div></div>
+                    }
+                    else
+                    {
+                        @if (!string.IsNullOrWhiteSpace(compOffSummary.ExpiringSoonAlert))
+                        {
+                            <div class="alert alert-warning py-2 px-3 mb-3 d-flex align-items-center gap-2" style="font-size:12.5px;">
+                                <i class="bi bi-exclamation-triangle-fill"></i>
+                                <span><b>Expiring Soon:</b> @compOffSummary.ExpiringSoonAlert</span>
+                            </div>
+                        }
+
+                        <div class="row g-2 mb-3 text-center">
+                            <div class="col-4">
+                                <div class="p-2 border rounded bg-light">
+                                    <div class="text-muted small">Available</div>
+                                    <div class="fw-bold text-success fs-5">@compOffSummary.AvailableBalance.ToString("0.#")</div>
+                                </div>
+                            </div>
+                            <div class="col-4">
+                                <div class="p-2 border rounded bg-light">
+                                    <div class="text-muted small">Pending</div>
+                                    <div class="fw-bold text-warning fs-5">@compOffSummary.PendingBalance.ToString("0.#")</div>
+                                </div>
+                            </div>
+                            <div class="col-4">
+                                <div class="p-2 border rounded bg-light">
+                                    <div class="text-muted small">Total Earned</div>
+                                    <div class="fw-bold text-primary fs-5">@compOffSummary.TotalEarned.ToString("0.#")</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <h6 class="fw-bold mb-2 fs-6">Earning & Expiry History</h6>
+                        @if (compOffSummary.Credits.Count == 0)
+                        {
+                            <div class="text-muted small text-center py-3">No Comp-Off credits earned yet. Working on holidays or weekly offs will earn you Comp-Off credits automatically.</div>
+                        }
+                        else
+                        {
+                            <div class="table-responsive">
+                                <table class="table table-sm align-middle" style="font-size:12.5px;">
+                                    <thead>
+                                        <tr class="table-light">
+                                            <th>Earned Date</th>
+                                            <th>Credit</th>
+                                            <th>Used</th>
+                                            <th>Expiry Date</th>
+                                            <th>Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var c in compOffSummary.Credits)
+                                        {
+                                            <tr>
+                                                <td>@c.EarnedDate.ToDisplayDate()</td>
+                                                <td><span class="badge bg-success">+@c.Amount.ToString("0.#")</span></td>
+                                                <td>@c.UsedAmount.ToString("0.#")</td>
+                                                <td>
+                                                    @c.ExpiryDate.ToDisplayDate()
+                                                    @if (!c.IsExpired && c.DaysUntilExpiry <= 14 && c.DaysUntilExpiry >= 0)
+                                                    {
+                                                        <span class="text-danger small ms-1">(@c.DaysUntilExpiry d left)</span>
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (c.IsExpired)
+                                                    {
+                                                        <span class="badge bg-secondary">Expired</span>
+                                                    }
+                                                    else if (c.IsUsed)
+                                                    {
+                                                        <span class="badge bg-info text-dark">Consumed</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <span class="badge bg-success">Active</span>
+                                                    }
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (notLinked)
+    {
+        <div class="lms-note info"><i class="bi bi-info-circle"></i> Your account isn't linked to an employee record, so it can't use leave. Ask HR to link it.</div>
+    }
+    else if (loading)
+    {
+        <div class="loader-container mt-4"><div class="loader-progress"></div></div>
+    }
+    else
+    {
+        @if (error is not null)
+        {
+            <div class="lms-note err"><i class="bi bi-exclamation-triangle"></i><span>@error</span><button @onclick="() => error = null"><i class="bi bi-x"></i></button></div>
+        }
+
+        <div class="lms-ribbon" id="lms-balances">
+            @foreach (var b in balances.Where(b => b.IsQuotaBased))
+            {
+                var isComp = b.LeaveTypeName.Contains("Comp", StringComparison.OrdinalIgnoreCase);
+                <div class="lms-bal" style="--acc:@b.LeaveTypeColor; cursor:@(isComp ? "pointer" : "default")" @onclick="() => { if (isComp) ShowCompOffModal(); }">
+                    <div class="lms-bal-top">
+                        <span class="lms-bal-name">
+                            @b.LeaveTypeName
+                            @if (isComp)
+                            {
+                                <i class="bi bi-info-circle ms-1" style="font-size:11px; opacity:0.8;" title="Click to view 60-day expiry and earning history"></i>
+                            }
+                        </span>
+                        <span class="lms-bal-avail">@b.Available.ToString("0.#")<small>/ @((b.AnnualEntitled + b.CarryForward).ToString("0.#"))</small></span>
+                    </div>
+                    <div class="split-track"><div class="split-fill" style="width:@Pct(b)%; background:@b.LeaveTypeColor"></div></div>
+                    <div class="lms-bal-foot">
+                        <span>@b.Approved.ToString("0.#") taken</span>
+                        @if (b.CarryForward > 0)
+                        {
+                            <span class="lms-bal-cf">+@b.CarryForward.ToString("0.#") carried</span>
+                        }
+                        @if (b.Pending > 0)
+                        {
+                            <span class="lms-bal-pend">@b.Pending.ToString("0.#") pending</span>
+                        }
+                        @if (isComp && compOffSummary?.ExpiringSoonAlert is not null)
+                        {
+                            <span class="badge bg-warning text-dark ms-auto" style="font-size:10px;">Expiring soon</span>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+
+        <div class="lms-cols">
+            <!-- Apply -->
+            <div class="in-card">
+                <div class="in-head"><i class="bi bi-pencil-square"></i><h5>Apply for leave</h5></div>
+                <div class="in-body">
+                    <EditForm Model="form" OnValidSubmit="Submit">
+                        <div class="lms-field">
+                            <label>Leave type</label>
+                            <select class="form-select form-select-sm" @bind="form.LeaveTypeId">
+                                @foreach (var t in types)
+                                {
+                                    <option value="@t.Id">@t.Name</option>
+                                }
+                            </select>
+                            @{ var sel = balances.FirstOrDefault(b => b.LeaveTypeId == form.LeaveTypeId); }
+                            @if (sel is not null)
+                            {
+                                @* On this form the number that matters is what a new request may draw
+                                   on, which is the balance less anything already awaiting approval.
+                                   Showing Available here would offer days the server then refuses. *@
+                                <div class="lms-remain"><i class="bi bi-wallet2"></i> <b>@sel.Spendable.ToString("0.#")</b> day(s) of @sel.LeaveTypeName available@if (sel.Pending > 0) { <span class="lms-remain-note"> — @sel.Pending.ToString("0.#") day(s) awaiting approval</span> }</div>
+                            }
+                        </div>
+
+                        <div class="lms-field">
+                            <label>Duration</label>
+                            <div class="lms-seg">
+                                <button type="button" class="@(mode == "range" ? "on" : "")" @onclick='() => mode = "range"'>Full days</button>
+                                <button type="button" class="@(mode == "half" ? "on" : "")" @onclick='() => mode = "half"'>Half day</button>
+                            </div>
+                        </div>
+
+                        @if (mode == "half")
+                        {
+                            <div class="lms-field">
+                                <label>Date</label>
+                                <input type="date" class="form-control form-control-sm" @bind="singleDate" />
+                            </div>
+                            <div class="lms-field">
+                                <label>Which half</label>
+                                <div class="lms-seg">
+                                    <button type="button" class="@(halfPart == DayPart.FirstHalf ? "on" : "")" @onclick="() => halfPart = DayPart.FirstHalf">Morning</button>
+                                    <button type="button" class="@(halfPart == DayPart.SecondHalf ? "on" : "")" @onclick="() => halfPart = DayPart.SecondHalf">Afternoon</button>
+                                </div>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="row g-2">
+                                <div class="col-6 lms-field">
+                                    <label>From</label>
+                                    <input type="date" class="form-control form-control-sm" @bind="fromDate" />
+                                </div>
+                                <div class="col-6 lms-field">
+                                    <label>To</label>
+                                    <input type="date" class="form-control form-control-sm" @bind="toDate" />
+                                </div>
+                            </div>
+                        }
+
+                        <div class="lms-field">
+                            <label>Reason</label>
+                            <InputTextArea class="form-control form-control-sm" rows="2" @bind-Value="form.Reason" />
+                        </div>
+
+                        <div class="lms-field">
+                            <label>Attachment <span class="lms-opt">optional — PDF, image or Word, max 2 MB</span></label>
+                            @if (!string.IsNullOrEmpty(form.AttachmentFileName))
+                            {
+                                <div class="lms-attach ok">
+                                    <i class="bi bi-paperclip"></i><span>@form.AttachmentFileName</span>
+                                    <button type="button" @onclick="ClearAttachment" title="Remove"><i class="bi bi-x"></i></button>
+                                </div>
+                            }
+                            else
+                            {
+                                <InputFile OnChange="OnAttachment" class="form-control form-control-sm"
+                                           accept=".pdf,.jpg,.jpeg,.png,.docx" disabled="@attachBusy" />
+                                @if (attachBusy)
+                                {
+                                    <div class="lms-attach"><span class="spinner-border spinner-border-sm"></span> Uploading…</div>
+                                }
+                            }
+                        </div>
+
+                        <button type="submit" class="btn btn-primary btn-sm w-100" disabled="@(submitting || attachBusy)">
+                            <i class="bi bi-send"></i> Submit request
+                        </button>
+                    </EditForm>
+                </div>
+            </div>
+
+            <!-- Calendar -->
+            <div class="in-card" id="lms-calendar">
+                <div class="in-head"><i class="bi bi-calendar3"></i><h5>Calendar</h5></div>
+                <div class="in-body">
+                    <LeaveCalendar RefreshToken="refreshToken" />
+                </div>
+            </div>
+
+            <!-- Requests -->
+            <div class="in-card" id="lms-requests">
+                <div class="in-head"><i class="bi bi-list-check"></i><h5>My requests</h5></div>
+                <div class="in-body lms-reqs">
+                    @if (requests.Count == 0)
+                    {
+                        <div class="lms-empty">No requests yet.</div>
+                    }
+                    else
+                    {
+                        @foreach (var r in requests)
+                        {
+                            <div class="lms-req">
+                                <span class="lms-req-swatch" style="background:@r.LeaveTypeColor"></span>
+                                <div class="lms-req-main">
+                                    <div class="lms-req-top">
+                                        <span class="lms-req-type">@r.LeaveTypeName</span>
+                                        <span class="badge @StatusClass(r.Status)">@r.Status</span>
+                                    </div>
+                                    <div class="lms-req-meta">@Span(r) · @r.TotalDays.ToString("0.#") day(s)</div>
+                                    @if (!string.IsNullOrWhiteSpace(r.AttachmentPath))
+                                    {
+                                        <a class="lms-req-file" href="/@r.AttachmentPath" target="_blank" rel="noopener"><i class="bi bi-paperclip"></i> @(r.AttachmentFileName ?? "Attachment")</a>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(r.DecisionNote))
+                                    {
+                                        <div class="lms-req-note">"@r.DecisionNote" — @r.DecidedByName</div>
+                                    }
+                                    @if (r.Status == LeaveStatus.Pending || (r.Status == LeaveStatus.Approved && r.StartDate > Today))
+                                    {
+                                        <button class="lms-cancel" @onclick="() => Cancel(r.Id)"><i class="bi bi-x-circle"></i> Cancel</button>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+<style>
+    .lms { padding: 4px 2px 20px; }
+
+    .lms-hero { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }
+    .lms-hero-left { display:flex; align-items:center; gap:12px; }
+    .lms-hero-ic { width:40px; height:40px; border-radius:11px; background:var(--color-primary-soft); color:var(--color-primary);
+        display:flex; align-items:center; justify-content:center; font-size:18px; flex-shrink:0; }
+    .lms-hero-txt h3 { margin:0; font-size:1.2rem; font-weight:800; letter-spacing:-.3px; color:var(--color-text); }
+    .lms-hero-txt span { font-size:12.5px; color:var(--color-text-subtle); }
+    .lms-hero-right { display:flex; align-items:center; gap:14px; }
+    .lms-hero-stat { text-align:right; line-height:1.05; }
+    .lms-hero-stat .n { display:block; font-size:19px; font-weight:800; color:var(--color-primary); font-variant-numeric:tabular-nums; }
+    .lms-hero-stat .l { font-size:10.5px; color:var(--color-text-subtle); }
+    .lms-hero-btn { display:inline-flex; align-items:center; gap:6px; background:var(--color-primary); color:#fff;
+        border-radius:8px; padding:8px 14px; font-size:12.5px; font-weight:600; text-decoration:none; white-space:nowrap;
+        transition:filter .12s; }
+    .lms-hero-btn:hover { filter:brightness(.93); color:#fff; }
+    .lms-role { display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; padding:4px 10px; border-radius:99px;
+        background:var(--color-primary-soft); color:var(--color-primary); white-space:nowrap; }
+    .lms-role.role-manager { background:#fef3c7; color:#92400e; }
+    .lms-role.role-admin { background:#ede9fe; color:#6d28d9; }
+
+    .lms-dash { display:grid; grid-template-columns:repeat(auto-fit,minmax(148px,1fr)); gap:12px; margin-bottom:16px; }
+    .lms-stat { display:flex; align-items:center; gap:11px; background:var(--color-surface); border:1px solid var(--color-border);
+        border-radius:13px; box-shadow:var(--shadow-xs); padding:11px 14px; text-align:left; width:100%; cursor:pointer;
+        text-decoration:none; color:inherit; transition:border-color .12s, box-shadow .12s, transform .12s; }
+    .lms-stat:hover { border-color:var(--color-primary); box-shadow:var(--shadow-sm); transform:translateY(-1px); }
+    .lms-stat-ic { width:36px; height:36px; border-radius:10px; flex-shrink:0; display:flex; align-items:center; justify-content:center;
+        font-size:16px; color:var(--c); background:var(--color-surface-alt); }
+    .lms-stat-n { font-size:18px; font-weight:800; color:var(--color-text); line-height:1.15; font-variant-numeric:tabular-nums; }
+    .lms-stat-l { font-size:11px; color:var(--color-text-subtle); }
+    .lms-stat-go { margin-left:auto; color:var(--color-text-subtle); font-size:12px; opacity:0; transition:opacity .12s; }
+    .lms-stat:hover .lms-stat-go { opacity:1; }
+
+    .lms-backdrop { position:fixed; inset:0; background:rgba(15,23,42,.55); backdrop-filter:blur(3px);
+        display:flex; align-items:center; justify-content:center; z-index:1200; }
+    .lms-modal { width:420px; max-width:94vw; max-height:80vh; overflow:hidden; display:flex; flex-direction:column;
+        background:var(--color-surface); border-radius:16px; box-shadow:var(--shadow-lg); border:1px solid var(--color-border); }
+    .lms-modal-head { display:flex; align-items:center; gap:9px; padding:13px 18px; border-bottom:1px solid var(--color-border); }
+    .lms-modal-head > i { color:#16a34a; font-size:16px; }
+    .lms-modal-head > span { font-size:14px; font-weight:700; color:var(--color-text); }
+    .lms-modal-x { margin-left:auto; border:none; background:transparent; color:var(--color-text-subtle); cursor:pointer; font-size:14px; }
+    .lms-modal-body { padding:12px 18px 16px; overflow-y:auto; }
+    .lms-today-row { display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid var(--color-border); }
+    .lms-today-row:last-child { border-bottom:none; }
+    .lms-today-main { display:flex; flex-direction:column; }
+    .lms-today-name { font-size:13px; font-weight:600; color:var(--color-text); }
+    .lms-today-meta { font-size:11.5px; color:var(--color-text-subtle); }
+
+    .lms-note { display:flex; align-items:center; gap:9px; border-radius:var(--radius-lg); padding:10px 14px;
+        margin-bottom:14px; font-size:13px; border:1px solid transparent; }
+    .lms-note.info { background:var(--color-info-soft); color:#0369a1; border-color:#bae6fd; }
+    .lms-note.err { background:var(--color-danger-soft); color:#b91c1c; border-color:#fecaca; }
+    .lms-note button { margin-left:auto; border:none; background:transparent; color:inherit; cursor:pointer; }
+
+    .lms-ribbon { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin-bottom:16px; }
+    .lms-bal { background:var(--color-surface); border:1px solid var(--color-border); border-left:3px solid var(--acc);
+        border-radius:var(--radius-lg); box-shadow:var(--shadow-xs); padding:12px 14px; }
+    .lms-bal-top { display:flex; align-items:baseline; justify-content:space-between; margin-bottom:8px; }
+    .lms-bal-name { font-size:12.5px; font-weight:600; color:var(--color-text); }
+    .lms-bal-avail { font-size:19px; font-weight:800; color:var(--color-text); font-variant-numeric:tabular-nums; }
+    .lms-bal-avail small { font-size:11px; font-weight:500; color:var(--color-text-subtle); margin-left:2px; }
+    .split-track { height:7px; border-radius:99px; background:var(--color-surface-alt); overflow:hidden; }
+    .split-fill { height:100%; border-radius:99px; transition:width .6s ease; }
+    .lms-bal-foot { display:flex; gap:10px; justify-content:space-between; margin-top:7px; font-size:11px; color:var(--color-text-subtle); }
+    .lms-bal-pend { color:var(--color-warning); font-weight:600; }
+    .lms-bal-cf { color:var(--color-primary); font-weight:600; }
+
+    .lms-remain { margin-top:6px; font-size:11.5px; color:var(--color-text-muted); }
+    .lms-remain b { color:var(--color-text); }
+    .lms-remain-note { opacity:.85; }
+    .lms-opt { font-weight:400; color:var(--color-text-subtle); font-size:.72rem; }
+    .lms-attach { display:flex; align-items:center; gap:7px; margin-top:6px; font-size:12px; color:var(--color-text-muted); }
+    .lms-attach.ok { background:var(--color-surface-alt); border:1px solid var(--color-border); border-radius:8px; padding:6px 10px; color:var(--color-text); }
+    .lms-attach.ok span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .lms-attach.ok button { border:none; background:transparent; color:var(--color-text-subtle); cursor:pointer; }
+    .lms-req-file { display:inline-flex; align-items:center; gap:4px; font-size:11.5px; color:var(--color-primary); text-decoration:none; margin-top:3px; }
+    .lms-req-file:hover { text-decoration:underline; }
+
+    .lms-cols { display:grid; grid-template-columns:minmax(0,0.95fr) minmax(0,1fr) minmax(0,1fr); gap:14px; align-items:start; }
+    @@media (max-width: 1100px) { .lms-cols { grid-template-columns:1fr; } }
+
+    .in-card { background:var(--color-surface); border:1px solid var(--color-border); border-radius:14px;
+        box-shadow:var(--shadow-xs); overflow:hidden; }
+    .in-head { display:flex; align-items:center; gap:9px; padding:12px 16px; border-bottom:1px solid var(--color-border); }
+    .in-head i { color:var(--color-primary); font-size:15px; }
+    .in-head h5 { margin:0; font-size:14px; font-weight:700; color:var(--color-text); }
+    .in-body { padding:14px 16px; }
+
+    .lms-field { margin-bottom:11px; }
+    .lms-field > label { display:block; font-size:.78rem; font-weight:500; color:var(--color-text-muted); margin-bottom:.2rem; }
+
+    .lms-seg { display:inline-flex; width:100%; border:1px solid var(--color-border-strong); border-radius:var(--radius); overflow:hidden; }
+    .lms-seg button { flex:1; border:none; background:var(--color-surface); color:var(--color-text-muted); cursor:pointer;
+        font-size:12.5px; font-weight:600; padding:6px 10px; border-right:1px solid var(--color-border); }
+    .lms-seg button:last-child { border-right:none; }
+    .lms-seg button.on { background:var(--color-primary); color:#fff; }
+
+    .lms-reqs { max-height:420px; overflow-y:auto; }
+    .lms-empty { color:var(--color-text-subtle); font-size:13px; padding:16px 2px; text-align:center; }
+    .lms-req { display:flex; gap:10px; padding:10px 0; border-bottom:1px solid var(--color-border); }
+    .lms-req:last-child { border-bottom:none; }
+    .lms-req-swatch { width:4px; border-radius:3px; flex-shrink:0; align-self:stretch; }
+    .lms-req-main { flex:1; min-width:0; }
+    .lms-req-top { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+    .lms-req-type { font-size:13px; font-weight:600; color:var(--color-text); }
+    .lms-req-meta { font-size:11.5px; color:var(--color-text-subtle); margin-top:2px; }
+    .lms-req-note { font-size:11.5px; font-style:italic; color:var(--color-text-muted); margin-top:3px; }
+    .lms-cancel { border:none; background:transparent; color:var(--color-danger); cursor:pointer; font-size:11.5px;
+        font-weight:600; padding:3px 0 0; display:inline-flex; align-items:center; gap:4px; }
+
+    .badge { border-radius:999px; font-weight:500; }
+</style>
+
+@code {
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Leave", Url = "/leave" },
+        new ClientBreadcrumbItem { Text = "My Leave", IsActive = true }
+    };
+    private bool loading = true;
+    private bool notLinked;
+    private bool submitting;
+    private bool attachBusy;
+    private string? error;
+    private int refreshToken;
+
+    private List<LeaveBalanceView> balances = new();
+    private List<LeaveRequestView> requests = new();
+    private List<LeaveType> types = new();
+    private LeaveOverviewDto? overview;
+
+    private bool showToday;
+    private bool todayLoading;
+    private List<LeaveRequestView> todayList = new();
+
+    private async Task ShowOnLeaveToday()
+    {
+        showToday = true;
+        todayLoading = true;
+        try { todayList = await Client.OnLeaveTodayAsync(); }
+        catch (Exception ex) { Logger.LogError(ex, "On leave today"); todayList = new(); }
+        finally { todayLoading = false; }
+    }
+
+    private void NavTeam() =>
+        Navigation.NavigateTo(overview?.CanConfigure == true ? "/leave/settings" : "/leave/approvals");
+
+    private static string RoleClass(string role) => role switch
+    {
+        "Administrator" => "role-admin",
+        "Manager" => "role-manager",
+        _ => ""
+    };
+
+    private CompOffSummaryDto? compOffSummary;
+    private bool showCompOffModal;
+
+    private ApplyLeaveDto form = new();
+    private string mode = "range";
+    private DayPart halfPart = DayPart.FirstHalf;
+    private DateTime fromDate = DateTime.Today;
+    private DateTime toDate = DateTime.Today;
+    private DateTime singleDate = DateTime.Today;
+
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.Today);
+
+    private decimal TotalAvailable() => balances.Where(b => b.IsQuotaBased).Sum(b => b.Available);
+
+    private static double Pct(LeaveBalanceView b)
+    {
+        var total = b.AnnualEntitled + b.CarryForward;
+        return total <= 0 ? 0 : Math.Clamp((double)(b.Available / total) * 100, 0, 100);
+    }
+
+    private async Task ShowCompOffModal()
+    {
+        showCompOffModal = true;
+        if (compOffSummary is null)
+        {
+            compOffSummary = await Client.CompOffSummaryAsync();
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        types = await Client.TypesAsync();
+        if (types.Count > 0) form.LeaveTypeId = types[0].Id;
+        await Reload();
+    }
+
+    private async Task Reload()
+    {
+        loading = true;
+        try
+        {
+            overview = await Client.OverviewAsync();
+
+            var mine = await Client.MyAsync();
+            if (mine is null) { notLinked = true; return; }
+            notLinked = false;
+            balances = mine.Balances;
+            requests = mine.Requests;
+            compOffSummary = await Client.CompOffSummaryAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not load my leave.");
+            error = "Your leave could not be loaded.";
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task Submit()
+    {
+        error = null;
+        submitting = true;
+
+        if (mode == "half")
+        {
+            form.StartDate = form.EndDate = DateOnly.FromDateTime(singleDate);
+            form.StartPart = form.EndPart = halfPart;
+        }
+        else
+        {
+            form.StartDate = DateOnly.FromDateTime(fromDate);
+            form.EndDate = DateOnly.FromDateTime(toDate);
+            form.StartPart = form.EndPart = DayPart.Full;
+        }
+
+        var (ok, failure) = await Client.ApplyAsync(form);
+        submitting = false;
+
+        if (!ok) { error = failure; return; }
+
+        form = new ApplyLeaveDto { LeaveTypeId = types.FirstOrDefault()?.Id ?? 0, Reason = "" };
+        refreshToken++;   // nudges the calendar to reload
+        await Reload();
+    }
+
+    private async Task OnAttachment(InputFileChangeEventArgs e)
+    {
+        error = null;
+        var file = e.File;
+        if (file is null) return;
+        if (file.Size > 2 * 1024 * 1024) { error = "The file is larger than the 2 MB limit."; return; }
+
+        attachBusy = true;
+        try
+        {
+            var (name, path, err) = await Client.UploadAttachmentAsync(file);
+            if (err is not null) { error = err; return; }
+            form.AttachmentFileName = name;
+            form.AttachmentPath = path;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Attachment upload failed.");
+            error = "The attachment could not be uploaded.";
+        }
+        finally { attachBusy = false; }
+    }
+
+    private void ClearAttachment()
+    {
+        form.AttachmentFileName = null;
+        form.AttachmentPath = null;
+    }
+
+    private async Task Cancel(int id)
+    {
+        error = null;
+        var failure = await Client.CancelAsync(id);
+        if (failure is not null) { error = failure; return; }
+        refreshToken++;
+        await Reload();
+    }
+
+    private static string Span(LeaveRequestView r) =>
+        r.StartDate == r.EndDate
+            ? r.StartDate.ToDayMonth()
+            : $"{r.StartDate.ToDayMonth()} – {r.EndDate.ToDayMonth()}";
+
+    private static string StatusClass(LeaveStatus s) => s switch
+    {
+        LeaveStatus.Approved => "bg-success",
+        LeaveStatus.Pending => "bg-warning text-dark",
+        LeaveStatus.Rejected => "bg-danger",
+        _ => "bg-secondary"
+    };
+}

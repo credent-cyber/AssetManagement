@@ -1,0 +1,180 @@
+@using AssetManagement.Dto.Modules.Attendance
+@using AssetManagement.Client.Modules.Attendance
+
+@*
+    The punches behind one attendance day: what was recorded at each one, rather than the
+    totals the surrounding table already shows.
+
+    Shared by the team screen and an employee's own screen so both say the same thing about
+    the same punch. They reached this content by different routes — a manager opens a row in
+    the team list, an employee opens a day in their own history — and when the markup lived
+    in only one of them, the other could show the totals but never the evidence.
+*@
+
+@if (Loading)
+{
+    <div class="ap-msg"><span class="spinner-border spinner-border-sm me-2"></span>Loading punches…</div>
+}
+else if (Detail is null)
+{
+    <div class="ap-msg">@(DeniedText ?? "That day could not be loaded.")</div>
+}
+else if (Detail.Timeline.Count == 0 && Detail.Rejected.Count == 0)
+{
+    <div class="ap-msg">No punches were recorded on @Detail.Date.ToDisplayDate().</div>
+}
+else
+{
+    <div class="ap-wrap">
+        @foreach (var e in Detail.Timeline)
+        {
+            <div class="ap-punch">
+                @if (!string.IsNullOrEmpty(e.PhotoPath))
+                {
+                    <a href="@AttendanceClient.PhotoUrl(e.PhotoPath)" target="_blank" rel="noopener" class="ap-photo" @onclick:stopPropagation="true">
+                        <img src="@AttendanceClient.PhotoUrl(e.PhotoPath)" alt="Photo captured at @e.At.ToDisplayTime()" loading="lazy" />
+                    </a>
+                }
+                else
+                {
+                    <div class="ap-photo none" title="No photo was captured with this punch"><i class="bi bi-camera-video-off"></i></div>
+                }
+
+                <div class="ap-body">
+                    <div class="ap-top">
+                        <span class="ap-type">@PunchLabel(e.Type)</span>
+                        <span class="ap-time">@e.At.ToDisplayTime()</span>
+                    </div>
+
+                    <div class="ap-where">
+                        <i class="bi bi-geo-alt"></i>
+                        @if (!string.IsNullOrWhiteSpace(e.LocationName))
+                        {
+                            <span class="ap-loc">@e.LocationName</span>
+                        }
+                        else if (Detail.WorkMode == WorkMode.Remote)
+                        {
+                            <span class="ap-loc muted">WFH / Remote</span>
+                        }
+                        else
+                        {
+                            <span class="ap-loc muted">no configured location matched</span>
+                        }
+                        @if (AttendanceClient.MapUrl(e.Latitude, e.Longitude) is string map)
+                        {
+                            <a href="@map" target="_blank" rel="noopener" class="ap-map" @onclick:stopPropagation="true">@e.Latitude.ToString("0.00000"), @e.Longitude.ToString("0.00000") <i class="bi bi-box-arrow-up-right"></i></a>
+                        }
+                        else
+                        {
+                            <span class="ap-map muted">no coordinates recorded</span>
+                        }
+                    </div>
+
+                    <div class="ap-flags">
+                        @if (e.IsFieldPunch || (Detail.IsFieldEmployee && !e.GeoVerified))
+                        {
+                            <span class="ap-fl field" style="background:#e0f2fe; color:#0369a1; font-weight:600;"><i class="bi bi-geo"></i> Field Visit</span>
+                        }
+                        else if (Detail.WorkMode == WorkMode.Remote && !e.GeoVerified)
+                        {
+                            <span class="ap-fl wfh" style="background:#f1f5f9; color:#475569; font-weight:600; border:1px solid #cbd5e1;"><i class="bi bi-house-door me-1"></i>WFH — Remote Check-in (not geo-verified by design)</span>
+                        }
+                        else if (e.GeoVerified)
+                        {
+                            <span class="ap-fl ok"><i class="bi bi-check2"></i> inside the fence</span>
+                        }
+                        else
+                        {
+                            <span class="ap-fl bad"><i class="bi bi-geo-alt"></i> outside the fence</span>
+                        }
+                        @if (!e.TimeVerified)
+                        {
+                            <span class="ap-fl bad"><i class="bi bi-exclamation-triangle"></i> device clock not verified</span>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(e.Note))
+                        {
+                            <span class="ap-fl note" style="max-width:100%; overflow:hidden; text-overflow:ellipsis;" title="Reason: @e.Note"><i class="bi bi-chat-left-text me-1"></i>Reason: @e.Note</span>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+
+        @if (Detail.Rejected.Count > 0)
+        {
+            <div class="ap-rejected">
+                <div class="ap-rejected-h"><i class="bi bi-shield-exclamation"></i> Refused attempts on this day (@Detail.Rejected.Count)</div>
+                @foreach (var f in Detail.Rejected)
+                {
+                    <div class="ap-rej">
+                        <span class="ap-rej-time">@f.AttemptedAt.ToDisplayTime()</span>
+                        @if (f.Reason == "Low GPS Accuracy")
+                        {
+                            <span class="ap-rej-reason" style="background:#f1f5f9; color:#475569; padding:2px 8px; border-radius:6px; font-weight:500; border:1px solid #cbd5e1;"><i class="bi bi-info-circle me-1"></i>Low GPS Accuracy</span>
+                        }
+                        else if (f.Reason == "Mock Location Detected" || f.Reason.Contains("Mock", StringComparison.OrdinalIgnoreCase))
+                        {
+                            <span class="ap-rej-reason" style="background:#fee2e2; color:#991b1b; padding:2px 8px; border-radius:6px; font-weight:700; border:1px solid #fca5a5;"><i class="bi bi-shield-slash me-1"></i>Mock Location Detected</span>
+                        }
+                        else
+                        {
+                            <span class="ap-rej-reason">@f.Reason</span>
+                        }
+                        @if (!string.IsNullOrEmpty(f.Details) && f.Reason == "Low GPS Accuracy")
+                        {
+                            <span class="text-muted" style="font-size:11px; margin-left:2px;">(@f.Details)</span>
+                        }
+                        @if (f.DistanceMeters is double d)
+                        {
+                            <span class="ap-rej-dist">@d.ToString("0") m away</span>
+                        }
+                        @if (AttendanceClient.MapUrl(f.Latitude, f.Longitude) is string rmap)
+                        {
+                            <a href="@rmap" target="_blank" rel="noopener" @onclick:stopPropagation="true">map <i class="bi bi-box-arrow-up-right"></i></a>
+                        }
+                    </div>
+                }
+            </div>
+        }
+
+        @if (Detail.Audits.Count > 0)
+        {
+            <div class="ap-audits mt-3 p-3 rounded" style="background: var(--color-surface-alt, #f8fafc); border: 1px solid var(--color-border, #e2e8f0);">
+                <div class="fw-bold mb-2 small text-primary"><i class="bi bi-clock-history me-1"></i> Admin Edit History (@Detail.Audits.Count)</div>
+                @foreach (var a in Detail.Audits)
+                {
+                    <div class="border-bottom pb-2 mb-2" style="font-size: 12px;">
+                        <div class="d-flex justify-content-between text-muted mb-1">
+                            <span><strong>@a.EditedByName</strong> edited this day</span>
+                            <span>@a.EditedAt.ToDisplayDateTime()</span>
+                        </div>
+                        <div class="d-flex flex-wrap gap-2 mb-1">
+                            <span class="badge bg-secondary">Old: @(a.OldCheckInAt?.ToDisplayTime() ?? "—") → @(a.OldCheckOutAt?.ToDisplayTime() ?? "—") (@a.OldStatus)</span>
+                            <span><i class="bi bi-arrow-right"></i></span>
+                            <span class="badge bg-primary">New: @(a.NewCheckInAt?.ToDisplayTime() ?? "—") → @(a.NewCheckOutAt?.ToDisplayTime() ?? "—") (@a.NewStatus)</span>
+                        </div>
+                        <div class="text-secondary fst-italic">"Reason: @a.Reason"</div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public AttendanceDayDetailDto? Detail { get; set; }
+    [Parameter] public bool Loading { get; set; }
+
+    /// <summary>What to say when Detail is null. The team screen means "outside your scope";
+    /// an employee reading their own day means something went wrong.</summary>
+    [Parameter] public string? DeniedText { get; set; }
+
+    private static string PunchLabel(AttendanceEventType t) => t switch
+    {
+        AttendanceEventType.CheckIn => "Checked in",
+        AttendanceEventType.CheckOut => "Checked out",
+        AttendanceEventType.BreakStart => "Break started",
+        AttendanceEventType.BreakEnd => "Break ended",
+        _ => t.ToString()
+    };
+}

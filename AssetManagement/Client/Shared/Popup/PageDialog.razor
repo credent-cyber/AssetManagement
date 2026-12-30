@@ -1,0 +1,28 @@
+@if (Show)
+{
+    <div class="dialog-container" style="font-size: 12px;">
+        <div class="card" style="width: min(75vw, 1100px); min-width: min(25vw, 320px); max-height: 90vh; display: flex; flex-direction: column; box-shadow: var(--shadow-lg);">
+            <div class="card-header" style="padding: 10px 14px; display: flex; align-items: center; flex-shrink: 0;">
+                <h6 class="m-0">@Title</h6>
+                <a @onclick="Close" title="Close" class="dialog-close-btn ms-auto">
+                    <i class="bi bi-x-lg" aria-hidden="true"></i>
+                </a>
+            </div>
+            <div class="card-body p-3" style="overflow-y: auto; flex: 1; scrollbar-width: thin;">
+                @ChildContent
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public RenderFragment ChildContent { get; set; }
+    [Parameter] public bool Show { get; set; }
+    [Parameter] public string Title { get; set; }
+    [Parameter] public EventCallback<bool> OnCloseDialog { get; set; }
+
+    private async Task Close()
+    {
+        await OnCloseDialog.InvokeAsync(false);
+    }
+}

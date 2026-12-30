@@ -1,0 +1,1146 @@
+@page "/master-config"
+@using AssetManagement.Client.Client
+@using AssetManagement.Client.Shared
+@using AssetManagement.Dto.Models
+@using Microsoft.AspNetCore.Authorization
+@inject HttpClient Http
+@inject IJSRuntime JSRuntime
+@attribute [Authorize]
+
+<Breadcrumb Items="breadcrumbItems" />
+
+<style>
+    .mc-hero {
+        position: relative;
+        overflow: hidden;
+        border-radius: 16px;
+        padding: 26px 28px;
+        margin-bottom: 24px;
+        color: #fff;
+        background: linear-gradient(120deg, var(--color-primary) 0%, #6d5ef0 55%, #8b5cf6 100%);
+        box-shadow: var(--shadow-md);
+    }
+
+        .mc-hero::after {
+            content: "";
+            position: absolute;
+            right: -60px;
+            top: -60px;
+            width: 220px;
+            height: 220px;
+            background: rgba(255, 255, 255, 0.12);
+            border-radius: 50%;
+        }
+
+        .mc-hero::before {
+            content: "";
+            position: absolute;
+            right: 70px;
+            bottom: -90px;
+            width: 180px;
+            height: 180px;
+            background: rgba(255, 255, 255, 0.08);
+            border-radius: 50%;
+        }
+
+    .mc-hero-inner {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 18px;
+    }
+
+    .mc-hero-icon {
+        width: 54px;
+        height: 54px;
+        border-radius: 14px;
+        background: rgba(255, 255, 255, 0.18);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 26px;
+        flex-shrink: 0;
+    }
+
+    .mc-hero h4 {
+        font-weight: 700;
+        margin: 0;
+        letter-spacing: 0.2px;
+    }
+
+    .mc-hero p {
+        margin: 2px 0 0;
+        font-size: 13px;
+        color: rgba(255, 255, 255, 0.85);
+    }
+
+    .mc-hero-stat {
+        text-align: center;
+        padding: 0 14px;
+    }
+
+        .mc-hero-stat .num {
+            font-size: 24px;
+            font-weight: 700;
+            line-height: 1;
+        }
+
+        .mc-hero-stat .lbl {
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.6px;
+            color: rgba(255, 255, 255, 0.8);
+            margin-top: 4px;
+        }
+
+    .mc-hero-divider {
+        width: 1px;
+        align-self: stretch;
+        background: rgba(255, 255, 255, 0.25);
+    }
+
+    /* ---- Left category navigation ---- */
+    .mc-nav {
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        border-radius: 14px;
+        padding: 10px;
+        box-shadow: var(--shadow-xs);
+    }
+
+    @@media (min-width: 992px) {
+        /* Measured from the top of the page area, which scrolls below the header rather than
+           under it — so no header height in the offset. */
+        .mc-nav {
+            position: sticky;
+            top: 12px;
+            z-index: 10;
+        }
+    }
+
+    .mc-nav-title {
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.6px;
+        color: var(--color-text-subtle);
+        padding: 8px 10px 10px;
+    }
+
+    .mc-nav-item {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        border: 1px solid transparent;
+        background: transparent;
+        border-radius: 10px;
+        padding: 11px 12px;
+        margin-bottom: 4px;
+        cursor: pointer;
+        text-align: left;
+        transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+
+        .mc-nav-item:hover {
+            background: var(--color-surface-alt);
+        }
+
+        .mc-nav-item.active {
+            background: var(--color-primary-soft);
+            border-color: var(--color-primary-soft-border);
+        }
+
+    .mc-nav-icon {
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 17px;
+        color: #fff;
+        flex-shrink: 0;
+    }
+
+    .mc-nav-text {
+        flex: 1;
+        min-width: 0;
+    }
+
+    /* Block, not inline: these are span elements, and overflow/text-overflow do nothing on an inline box,
+       so the nowrap description ran out of the text column and under the count badge. */
+    .mc-nav-name {
+        display: block;
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--color-text);
+        line-height: 1.2;
+    }
+
+    .mc-nav-desc {
+        display: block;
+        font-size: 11.5px;
+        color: var(--color-text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .mc-nav-count {
+        min-width: 26px;
+        height: 22px;
+        padding: 0 7px;
+        border-radius: 999px;
+        background: var(--color-surface-alt);
+        color: var(--color-text-muted);
+        font-size: 12px;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .mc-nav-item.active .mc-nav-count {
+        background: var(--color-primary);
+        color: #fff;
+    }
+
+    /* ---- Right panel ---- */
+    .mc-panel {
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        border-radius: 14px;
+        box-shadow: var(--shadow-xs);
+        overflow: hidden;
+    }
+
+    .mc-panel-head {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 18px 20px;
+        border-bottom: 1px solid var(--color-border);
+    }
+
+    .mc-panel-icon {
+        width: 44px;
+        height: 44px;
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 20px;
+        color: #fff;
+        flex-shrink: 0;
+    }
+
+    .mc-panel-title {
+        font-size: 17px;
+        font-weight: 700;
+        color: var(--color-text);
+        margin: 0;
+        line-height: 1.2;
+    }
+
+    .mc-panel-sub {
+        font-size: 12.5px;
+        color: var(--color-text-muted);
+        margin: 0;
+    }
+
+    .mc-toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding: 14px 20px;
+        background: var(--color-surface-alt);
+        border-bottom: 1px solid var(--color-border);
+    }
+
+    .mc-search {
+        position: relative;
+        flex: 1;
+        min-width: 220px;
+        max-width: 380px;
+    }
+
+        .mc-search i {
+            position: absolute;
+            left: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--color-text-subtle);
+            font-size: 14px;
+        }
+
+        .mc-search input {
+            width: 100%;
+            padding: 9px 12px 9px 34px;
+            border-radius: 9px;
+            border: 1px solid var(--color-border);
+            background: var(--color-surface);
+            color: var(--color-text);
+            font-size: 13.5px;
+            outline: none;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+
+            .mc-search input:focus {
+                border-color: var(--color-primary);
+                box-shadow: var(--focus-ring);
+            }
+
+    .mc-add-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        border: none;
+        background: var(--color-primary);
+        color: #fff;
+        font-size: 13.5px;
+        font-weight: 600;
+        padding: 9px 16px;
+        border-radius: 9px;
+        cursor: pointer;
+        white-space: nowrap;
+        box-shadow: var(--shadow-xs);
+        transition: background-color 0.15s ease, transform 0.05s ease;
+    }
+
+        .mc-add-btn:hover {
+            background: var(--color-primary-hover);
+        }
+
+        .mc-add-btn:active {
+            transform: translateY(1px);
+        }
+
+    /* ---- Table ---- */
+    .mc-table {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+        font-size: 13.5px;
+    }
+
+        .mc-table thead th {
+            text-align: left;
+            padding: 12px 20px;
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: var(--color-text-subtle);
+            background: var(--color-surface);
+            border-bottom: 1px solid var(--color-border);
+            white-space: nowrap;
+        }
+
+        .mc-table tbody td {
+            padding: 12px 20px;
+            border-bottom: 1px solid var(--color-border);
+            color: var(--color-text);
+            vertical-align: middle;
+        }
+
+        .mc-table tbody tr:last-child td {
+            border-bottom: none;
+        }
+
+        .mc-table tbody tr {
+            transition: background-color 0.12s ease;
+        }
+
+            .mc-table tbody tr:hover {
+                background: var(--color-surface-alt);
+            }
+
+    .mc-cell-name {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        font-weight: 600;
+    }
+
+    .mc-cell-avatar {
+        width: 32px;
+        height: 32px;
+        border-radius: 9px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 14px;
+        color: #fff;
+        flex-shrink: 0;
+    }
+
+    .mc-id {
+        font-variant-numeric: tabular-nums;
+        color: var(--color-text-subtle);
+        font-size: 12.5px;
+        font-weight: 600;
+    }
+
+    .mc-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 600;
+        background: var(--color-primary-soft);
+        color: var(--color-primary);
+        border: 1px solid var(--color-primary-soft-border);
+    }
+
+    .mc-pill-muted {
+        background: var(--color-surface-alt);
+        color: var(--color-text-muted);
+        border: 1px solid var(--color-border);
+    }
+
+    .mc-actions {
+        display: flex;
+        gap: 8px;
+    }
+
+    .mc-icon-btn {
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid var(--color-border);
+        background: var(--color-surface);
+        cursor: pointer;
+        font-size: 14px;
+        transition: all 0.15s ease;
+    }
+
+    .mc-icon-btn.edit {
+        color: var(--color-primary);
+    }
+
+        .mc-icon-btn.edit:hover {
+            background: var(--color-primary-soft);
+            border-color: var(--color-primary-soft-border);
+        }
+
+    .mc-icon-btn.del {
+        color: var(--color-danger);
+    }
+
+        .mc-icon-btn.del:hover {
+            background: var(--color-danger-soft);
+            border-color: var(--color-danger);
+        }
+
+    .mc-empty {
+        text-align: center;
+        padding: 46px 20px;
+        color: var(--color-text-muted);
+    }
+
+        .mc-empty i {
+            font-size: 34px;
+            color: var(--color-text-subtle);
+            display: block;
+            margin-bottom: 10px;
+        }
+
+    .mc-empty .t {
+        font-weight: 600;
+        color: var(--color-text);
+        font-size: 14px;
+    }
+
+    .mc-empty .s {
+        font-size: 12.5px;
+        margin-top: 3px;
+    }
+
+    /* ---- Alert toast ---- */
+    .mc-alert {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 16px;
+        border-radius: 11px;
+        margin-bottom: 18px;
+        font-size: 13.5px;
+        font-weight: 500;
+        border: 1px solid transparent;
+    }
+
+        .mc-alert.ok {
+            background: var(--color-success-soft);
+            color: var(--color-success);
+            border-color: var(--color-success);
+        }
+
+        .mc-alert.err {
+            background: var(--color-danger-soft);
+            color: var(--color-danger);
+            border-color: var(--color-danger);
+        }
+
+    /* ---- Modal ---- */
+    .mc-modal-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 1080;
+        background: rgba(15, 23, 42, 0.55);
+        backdrop-filter: blur(2px);
+        display: flex;
+        align-items: flex-start;
+        justify-content: center;
+        padding-top: 90px;
+    }
+
+    .mc-modal {
+        width: 100%;
+        max-width: 480px;
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        border-radius: 16px;
+        box-shadow: var(--shadow-lg);
+        overflow: hidden;
+        animation: mc-modal-in 0.14s ease-out;
+    }
+
+    @@keyframes mc-modal-in {
+        from { opacity: 0; transform: translateY(-10px); }
+        to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .mc-modal-head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 18px 20px;
+        border-bottom: 1px solid var(--color-border);
+    }
+
+    .mc-modal-icon {
+        width: 40px;
+        height: 40px;
+        border-radius: 11px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 18px;
+        color: #fff;
+        flex-shrink: 0;
+    }
+
+    .mc-modal-title {
+        font-size: 16px;
+        font-weight: 700;
+        color: var(--color-text);
+        margin: 0;
+    }
+
+    .mc-modal-sub {
+        font-size: 12px;
+        color: var(--color-text-muted);
+        margin: 0;
+    }
+
+    .mc-modal-close {
+        margin-left: auto;
+        border: none;
+        background: transparent;
+        color: var(--color-text-muted);
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+        cursor: pointer;
+        font-size: 15px;
+    }
+
+        .mc-modal-close:hover {
+            background: var(--color-surface-alt);
+            color: var(--color-text);
+        }
+
+    .mc-modal-body {
+        padding: 20px;
+    }
+
+    .mc-field {
+        margin-bottom: 16px;
+    }
+
+        .mc-field:last-child {
+            margin-bottom: 0;
+        }
+
+        .mc-field label {
+            display: block;
+            font-size: 12.5px;
+            font-weight: 600;
+            color: var(--color-text);
+            margin-bottom: 6px;
+        }
+
+        .mc-field input,
+        .mc-field select {
+            width: 100%;
+            padding: 10px 12px;
+            border-radius: 9px;
+            border: 1px solid var(--color-border);
+            background: var(--color-surface);
+            color: var(--color-text);
+            font-size: 13.5px;
+            outline: none;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+
+            .mc-field input:focus,
+            .mc-field select:focus {
+                border-color: var(--color-primary);
+                box-shadow: var(--focus-ring);
+            }
+
+    .mc-modal-foot {
+        display: flex;
+        justify-content: flex-end;
+        gap: 10px;
+        padding: 16px 20px;
+        background: var(--color-surface-alt);
+        border-top: 1px solid var(--color-border);
+    }
+
+    .mc-btn-ghost {
+        border: 1px solid var(--color-border);
+        background: var(--color-surface);
+        color: var(--color-text);
+        padding: 9px 16px;
+        border-radius: 9px;
+        font-size: 13.5px;
+        font-weight: 600;
+        cursor: pointer;
+    }
+
+        .mc-btn-ghost:hover {
+            background: var(--color-surface-alt);
+        }
+
+    .mc-btn-primary {
+        border: none;
+        background: var(--color-primary);
+        color: #fff;
+        padding: 9px 18px;
+        border-radius: 9px;
+        font-size: 13.5px;
+        font-weight: 600;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+    }
+
+        .mc-btn-primary:hover {
+            background: var(--color-primary-hover);
+        }
+
+        .mc-btn-primary:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+</style>
+
+@{
+    var tab = Tabs.First(t => t.Key == ActiveTab);
+}
+
+<!-- Hero header -->
+<div class="mc-hero">
+    <div class="mc-hero-inner">
+        <div class="d-flex align-items-center gap-3">
+            <div class="mc-hero-icon"><i class="bi bi-sliders2"></i></div>
+            <div>
+                <h4>System Masters Management</h4>
+                <p>Configure designations, departments, skills, and asset categories from one place.</p>
+            </div>
+        </div>
+        <div class="d-flex align-items-center">
+            <div class="mc-hero-stat">
+                <div class="num">@TotalRecords</div>
+                <div class="lbl">Total Records</div>
+            </div>
+            <div class="mc-hero-divider"></div>
+            <div class="mc-hero-stat">
+                <div class="num">@Tabs.Count</div>
+                <div class="lbl">Master Types</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(alertMsg))
+{
+    <div class="mc-alert @(alertIsError ? "err" : "ok")">
+        <i class="bi @(alertIsError ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill")"></i>
+        <span>@alertMsg</span>
+    </div>
+}
+
+<div class="row g-4">
+    <!-- Category navigation -->
+    <div class="col-12 col-lg-4 col-xl-3">
+        <div class="mc-nav">
+            <div class="mc-nav-title">Master Categories</div>
+            @foreach (var t in Tabs)
+            {
+                <button class="mc-nav-item @(ActiveTab == t.Key ? "active" : "")" @onclick="() => SetTab(t.Key)">
+                    <span class="mc-nav-icon" style="background:@t.Accent;"><i class="bi @t.Icon"></i></span>
+                    <span class="mc-nav-text">
+                        <span class="mc-nav-name">@t.Title</span>
+                        <span class="mc-nav-desc">@t.Desc</span>
+                    </span>
+                    <span class="mc-nav-count">@CountFor(t.Key)</span>
+                </button>
+            }
+        </div>
+    </div>
+
+    <!-- Content panel -->
+    <div class="col-12 col-lg-8 col-xl-9">
+        <div class="mc-panel">
+            <div class="mc-panel-head">
+                <div class="mc-panel-icon" style="background:@tab.Accent;"><i class="bi @tab.Icon"></i></div>
+                <div>
+                    <h5 class="mc-panel-title">@tab.Title</h5>
+                    <p class="mc-panel-sub">@tab.Desc</p>
+                </div>
+            </div>
+
+            <div class="mc-toolbar" style="justify-content:flex-end;">
+                <button class="mc-add-btn" @onclick="OpenAddModal">
+                    <i class="bi bi-plus-lg"></i> Add @tab.Singular
+                </button>
+            </div>
+
+            @* One grid per tab. The grid brings its own search, sort, paging and export, so the page's
+               search box is gone. Loading shows the spinner only the first time: after a save or a
+               delete the grid stays mounted and just takes the new list, keeping its page and search. *@
+            @if (loading && !loadedOnce)
+            {
+                <div class="d-flex justify-content-center my-5 py-4">
+                    <div class="loader-progress"></div>
+                </div>
+            }
+            else if (ActiveTab == "designations")
+            {
+                <NexGrid TItem="DesignationDTO" Caption="Designations" Items="designations" Columns="designationColumns"
+                         RowKey="d => d.Id" Actions="Row<DesignationDTO>.Actions" OnAction="a => OnRowAction(a.Key, a.Item, a.Item.Id)"
+                         SearchPlaceholder="Search designations…" EmptyText="No designations yet." ExportFileName="Designations"
+                         Flat="true" StorageKey="grid.master.designations" />
+            }
+            else if (ActiveTab == "departments")
+            {
+                <NexGrid TItem="Department" Caption="Departments" Items="departments" Columns="departmentColumns"
+                         RowKey="d => d.Id" Actions="Row<Department>.Actions" OnAction="a => OnRowAction(a.Key, a.Item, a.Item.Id)"
+                         SearchPlaceholder="Search departments…" EmptyText="No departments yet." ExportFileName="Departments"
+                         Flat="true" StorageKey="grid.master.departments" />
+            }
+            else if (ActiveTab == "skills")
+            {
+                <NexGrid TItem="EmployeeSkills" Caption="Skills" Items="skills" Columns="skillColumns"
+                         RowKey="s => s.Id" Actions="Row<EmployeeSkills>.Actions" OnAction="a => OnRowAction(a.Key, a.Item, a.Item.Id)"
+                         SearchPlaceholder="Search skills…" EmptyText="No skills yet." ExportFileName="Skills"
+                         Flat="true" StorageKey="grid.master.skills" />
+            }
+            else if (ActiveTab == "asset-types")
+            {
+                <NexGrid TItem="AssetType" Caption="Asset types" Items="assetTypes" Columns="assetTypeColumns"
+                         RowKey="t => t.Id" Actions="Row<AssetType>.Actions" OnAction="a => OnRowAction(a.Key, a.Item, a.Item.Id)"
+                         SearchPlaceholder="Search asset types…" EmptyText="No asset types yet." ExportFileName="AssetTypes"
+                         Flat="true" StorageKey="grid.master.assettypes" />
+            }
+            else if (ActiveTab == "sub-assets")
+            {
+                <NexGrid TItem="SubAsset" Caption="Sub assets" Items="subAssets" Columns="subAssetColumns"
+                         RowKey="s => s.Id" Actions="Row<SubAsset>.Actions" OnAction="a => OnRowAction(a.Key, a.Item, a.Item.Id)"
+                         SearchPlaceholder="Search sub assets…" EmptyText="No sub assets yet." ExportFileName="SubAssets"
+                         Flat="true" StorageKey="grid.master.subassets" />
+            }
+        </div>
+    </div>
+</div>
+
+<!-- Modal Dialog -->
+@if (showModal)
+{
+    <div class="mc-modal-overlay" @onclick="() => showModal = false">
+        <div class="mc-modal" @onclick:stopPropagation="true">
+            <div class="mc-modal-head">
+                <div class="mc-modal-icon" style="background:@tab.Accent;"><i class="bi @tab.Icon"></i></div>
+                <div>
+                    <h5 class="mc-modal-title">@(modalIsEdit ? "Edit" : "Add") @tab.Singular</h5>
+                    <p class="mc-modal-sub">@(modalIsEdit ? "Update the details below." : "Fill in the details to create a new record.")</p>
+                </div>
+                <button type="button" class="mc-modal-close" @onclick="() => showModal = false"><i class="bi bi-x-lg"></i></button>
+            </div>
+            <div class="mc-modal-body">
+                @if (ActiveTab == "designations")
+                {
+                    <div class="mc-field">
+                        <label>Designation Name</label>
+                        <input @bind="designationModel.Designation" placeholder="e.g. Software Engineer" />
+                    </div>
+                }
+                else if (ActiveTab == "departments")
+                {
+                    <div class="mc-field">
+                        <label>Department Name</label>
+                        <input @bind="departmentModel.Name" placeholder="e.g. Marketing" />
+                    </div>
+                }
+                else if (ActiveTab == "skills")
+                {
+                    <div class="mc-field">
+                        <label>Skill Name</label>
+                        <input @bind="skillModel.Skill" placeholder="e.g. C# Coding" />
+                    </div>
+                }
+                else if (ActiveTab == "asset-types")
+                {
+                    <div class="mc-field">
+                        <label>Asset Type Name</label>
+                        <input @bind="assetTypeModel.Name" placeholder="e.g. Laptops" />
+                    </div>
+                }
+                else if (ActiveTab == "sub-assets")
+                {
+                    <div class="mc-field">
+                        <label>Parent Asset Type</label>
+                        <select @bind="subAssetModel.AssetTypeId">
+                            <option value="0">- Select Parent Type -</option>
+                            @foreach (var at in assetTypes)
+                            {
+                                <option value="@at.Id">@at.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="mc-field">
+                        <label>Sub Asset Type Name</label>
+                        <input @bind="subAssetModel.Name" placeholder="e.g. MacBook Pro 16" />
+                    </div>
+                    <div class="mc-field">
+                        <label>Model Number/Code</label>
+                        <input type="number" @bind="subAssetModel.Number" placeholder="e.g. 1" />
+                    </div>
+                }
+            </div>
+            <div class="mc-modal-foot">
+                <button class="mc-btn-ghost" @onclick="() => showModal = false">Cancel</button>
+                <button class="mc-btn-primary" disabled="@saving" @onclick="SaveModel">
+                    <i class="bi @(saving ? "bi-arrow-repeat" : "bi-check-lg")"></i>
+                    @(saving ? "Saving..." : "Save Changes")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Master Config", IsActive = true }
+    };
+
+    private record MasterTab(string Key, string Title, string Singular, string Icon, string Accent, string Desc);
+
+    private readonly List<MasterTab> Tabs = new()
+    {
+        new("designations", "Designations", "Designation", "bi-briefcase", "var(--icon-1)", "Job titles & roles"),
+        new("departments", "Departments", "Department", "bi-building", "var(--icon-2)", "Organizational units"),
+        new("skills", "Skills", "Skill", "bi-stars", "var(--icon-3)", "Employee competencies"),
+        new("asset-types", "Asset Types", "Asset Type", "bi-pc-display", "var(--icon-4)", "Categories of assets"),
+        new("sub-assets", "Sub Asset Types", "Sub Asset Type", "bi-diagram-3", "var(--icon-6)", "Models under asset types"),
+    };
+
+    private string ActiveTab = "designations";
+    private bool loading = true;
+    private bool loadedOnce;
+    private bool saving = false;
+    private bool showModal = false;
+    private bool modalIsEdit = false;
+
+    private string alertMsg = string.Empty;
+    private bool alertIsError = false;
+
+    // Lists
+    private List<DesignationDTO> designations = new();
+    private List<Department> departments = new();
+    private List<EmployeeSkills> skills = new();
+    private List<AssetType> assetTypes = new();
+    private List<SubAsset> subAssets = new();
+
+    // Models for editing
+    private DesignationDTO designationModel = new();
+    private Department departmentModel = new();
+    private EmployeeSkills skillModel = new();
+    private AssetType assetTypeModel = new();
+    private SubAsset subAssetModel = new();
+
+    private int TotalRecords => designations.Count + departments.Count + skills.Count + assetTypes.Count + subAssets.Count;
+
+    private int CountFor(string key) => key switch
+    {
+        "designations" => designations.Count,
+        "departments" => departments.Count,
+        "skills" => skills.Count,
+        "asset-types" => assetTypes.Count,
+        "sub-assets" => subAssets.Count,
+        _ => 0
+    };
+
+    // --- grids ------------------------------------------------------------------------------
+
+    private static readonly IReadOnlyList<NexGridColumn<DesignationDTO>> designationColumns = new NexGridColumn<DesignationDTO>[]
+    {
+        new("ID", d => d.Id) { Width = 90 },
+        new("Designation", d => d.Designation) { MinWidth = 220 },
+    };
+
+    private static readonly IReadOnlyList<NexGridColumn<Department>> departmentColumns = new NexGridColumn<Department>[]
+    {
+        new("ID", d => d.Id) { Width = 90 },
+        new("Department", d => d.Name) { MinWidth = 220 },
+    };
+
+    private static readonly IReadOnlyList<NexGridColumn<EmployeeSkills>> skillColumns = new NexGridColumn<EmployeeSkills>[]
+    {
+        new("ID", s => s.Id) { Width = 90 },
+        new("Skill", s => s.Skill) { MinWidth = 220 },
+    };
+
+    private static readonly IReadOnlyList<NexGridColumn<AssetType>> assetTypeColumns = new NexGridColumn<AssetType>[]
+    {
+        new("ID", t => t.Id) { Width = 90 },
+        new("Asset Type", t => t.Name) { MinWidth = 220 },
+        new("Sub Assets", t => t.SubAssets == null ? 0 : t.SubAssets.Count) { Display = t => $"{t.SubAssets?.Count ?? 0} sub-types", Align = NexGridAlign.Center },
+    };
+
+    // Instance, not static: the parent's name is looked up in this page's own asset-type list.
+    private IReadOnlyList<NexGridColumn<SubAsset>> subAssetColumns = Array.Empty<NexGridColumn<SubAsset>>();
+
+    // Every master list has the same two row actions, one list per row type. They route through
+    // the page's existing edit modal and delete, which already know the active tab.
+    private static class Row<T>
+    {
+        public static readonly IReadOnlyList<NexGridAction<T>> Actions = new NexGridAction<T>[]
+        {
+            new("edit", "Edit", "bi bi-pencil") { CssClass = "btn-outline-primary" },
+            new("delete", "Delete", "bi bi-trash") { CssClass = "btn-outline-danger" },
+        };
+    }
+
+    private async Task OnRowAction(string key, object item, int id)
+    {
+        if (key == "edit") OpenEditModal(item);
+        else if (key == "delete") await DeleteItem(id);
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        subAssetColumns = new NexGridColumn<SubAsset>[]
+        {
+            new("ID", s => s.Id) { Width = 90 },
+            new("Sub Asset", s => s.Name) { MinWidth = 200 },
+            new("Parent Asset Type", s => ParentName(s.AssetTypeId)),
+            new("Model No./Code", s => s.Number),
+        };
+        await LoadData();
+    }
+
+    private string ParentName(int assetTypeId) => assetTypes.FirstOrDefault(a => a.Id == assetTypeId)?.Name ?? "Unknown";
+
+    private async Task LoadData()
+    {
+        loading = true;
+        alertMsg = string.Empty;
+        try
+        {
+            designations = await Http.GetFromJsonAsync<List<DesignationDTO>>("api/master/designations") ?? new();
+            departments = await Http.GetFromJsonAsync<List<Department>>("api/master/departments") ?? new();
+            skills = await Http.GetFromJsonAsync<List<EmployeeSkills>>("api/master/skills") ?? new();
+            assetTypes = await Http.GetFromJsonAsync<List<AssetType>>("api/master/asset-types") ?? new();
+            subAssets = await Http.GetFromJsonAsync<List<SubAsset>>("api/master/sub-assets") ?? new();
+        }
+        catch (Exception ex)
+        {
+            alertMsg = $"Failed to load data: {ex.Message}";
+            alertIsError = true;
+        }
+        finally
+        {
+            loading = false;
+            loadedOnce = true;
+        }
+    }
+
+    private void SetTab(string tab)
+    {
+        ActiveTab = tab;
+        alertMsg = string.Empty;
+    }
+
+    private void OpenAddModal()
+    {
+        modalIsEdit = false;
+        showModal = true;
+        alertMsg = string.Empty;
+
+        // Reset models
+        designationModel = new();
+        departmentModel = new();
+        skillModel = new();
+        assetTypeModel = new();
+        subAssetModel = new() { AssetTypeId = assetTypes.FirstOrDefault()?.Id ?? 0 };
+    }
+
+    private void OpenEditModal(object item)
+    {
+        modalIsEdit = true;
+        showModal = true;
+        alertMsg = string.Empty;
+
+        if (item is DesignationDTO d)
+        {
+            designationModel = new DesignationDTO { Id = d.Id, Designation = d.Designation };
+        }
+        else if (item is Department dept)
+        {
+            departmentModel = new Department { Id = dept.Id, Name = dept.Name };
+        }
+        else if (item is EmployeeSkills s)
+        {
+            skillModel = new EmployeeSkills { Id = s.Id, Skill = s.Skill };
+        }
+        else if (item is AssetType at)
+        {
+            assetTypeModel = new AssetType { Id = at.Id, Name = at.Name };
+        }
+        else if (item is SubAsset sa)
+        {
+            subAssetModel = new SubAsset { Id = sa.Id, Name = sa.Name, AssetTypeId = sa.AssetTypeId, Number = sa.Number };
+        }
+    }
+
+    private async Task SaveModel()
+    {
+        saving = true;
+        alertMsg = string.Empty;
+        try
+        {
+            HttpResponseMessage response;
+            if (ActiveTab == "designations")
+            {
+                if (string.IsNullOrWhiteSpace(designationModel.Designation)) throw new Exception("Name cannot be empty.");
+                response = await Http.PostAsJsonAsync("api/master/designations", designationModel);
+            }
+            else if (ActiveTab == "departments")
+            {
+                if (string.IsNullOrWhiteSpace(departmentModel.Name)) throw new Exception("Name cannot be empty.");
+                response = await Http.PostAsJsonAsync("api/master/departments", departmentModel);
+            }
+            else if (ActiveTab == "skills")
+            {
+                if (string.IsNullOrWhiteSpace(skillModel.Skill)) throw new Exception("Name cannot be empty.");
+                response = await Http.PostAsJsonAsync("api/master/skills", skillModel);
+            }
+            else if (ActiveTab == "asset-types")
+            {
+                if (string.IsNullOrWhiteSpace(assetTypeModel.Name)) throw new Exception("Name cannot be empty.");
+                response = await Http.PostAsJsonAsync("api/master/asset-types", assetTypeModel);
+            }
+            else // sub-assets
+            {
+                if (subAssetModel.AssetTypeId <= 0) throw new Exception("Please select a parent Asset Type.");
+                if (string.IsNullOrWhiteSpace(subAssetModel.Name)) throw new Exception("Name cannot be empty.");
+                response = await Http.PostAsJsonAsync("api/master/sub-assets", subAssetModel);
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                var errorMsg = await response.Content.ReadAsStringAsync();
+                throw new Exception(!string.IsNullOrWhiteSpace(errorMsg) ? errorMsg : $"API returned error code {response.StatusCode}");
+            }
+
+            showModal = false;
+            alertMsg = "Master record saved successfully.";
+            alertIsError = false;
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            alertMsg = $"Error saving record: {ex.Message}";
+            alertIsError = true;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private async Task DeleteItem(int id)
+    {
+        bool confirmed = await JSRuntime.InvokeAsync<bool>("confirm", $"Are you sure you want to delete this master record?");
+        if (!confirmed) return;
+
+        loading = true;
+        alertMsg = string.Empty;
+        try
+        {
+            HttpResponseMessage response;
+            if (ActiveTab == "designations")
+            {
+                response = await Http.DeleteAsync($"api/master/designations/{id}");
+            }
+            else if (ActiveTab == "departments")
+            {
+                response = await Http.DeleteAsync($"api/master/departments/{id}");
+            }
+            else if (ActiveTab == "skills")
+            {
+                response = await Http.DeleteAsync($"api/master/skills/{id}");
+            }
+            else if (ActiveTab == "asset-types")
+            {
+                response = await Http.DeleteAsync($"api/master/asset-types/{id}");
+            }
+            else
+            {
+                response = await Http.DeleteAsync($"api/master/sub-assets/{id}");
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new Exception($"API returned error code {response.StatusCode}");
+            }
+
+            alertMsg = "Master record deleted successfully.";
+            alertIsError = false;
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            alertMsg = $"Error deleting record: {ex.Message}";
+            alertIsError = true;
+            loading = false;
+        }
+    }
+}

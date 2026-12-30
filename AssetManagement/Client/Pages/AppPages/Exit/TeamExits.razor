@@ -1,0 +1,538 @@
+@page "/exit/team"
+@using AssetManagement.Client.Modules.Exit
+@using AssetManagement.Client.Modules.Security
+@using AssetManagement.Dto.Models
+@using AssetManagement.Dto.Modules.Exit
+@using Microsoft.AspNetCore.SignalR.Client
+@inject ExitClient Exit
+@inject RoleGrantClient Grants
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+@attribute [Authorize]
+
+<PageTitle>Team Exit Reviews &amp; Approvals</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="pg-head">
+    <div class="pg-head-l">
+        <span class="pg-head-ic"><i class="bi bi-people-fill"></i></span>
+        <div class="pg-head-t">
+            <h3>Team Exit Reviews &amp; Approvals</h3>
+            <span class="pg-head-sub">Review resignation requests from your team, approve last working dates, and oversee clearance progress.</span>
+        </div>
+    </div>
+    <div class="pg-head-actions">
+        <button class="btn btn-sm btn-outline-secondary" @onclick="LoadAsync" title="Refresh">
+            <i class="bi bi-arrow-clockwise me-1"></i> Refresh
+        </button>
+    </div>
+</div>
+
+@if (loading)
+{
+    <div class="loader-container" style="min-height: 250px;"><div class="loader-progress"></div></div>
+}
+else if (accessDenied)
+{
+    <DataUnavailable Title="You do not have access to this page"
+                     Message="Team Exits is available only to managers with reporting staff, HR, and administrators."
+                     ShowBackButton="true" />
+}
+else
+{
+    <!-- KPI Strip -->
+    <div class="team-kpis">
+        <div class="team-kpi @(pendingCount > 0 ? "alert-kpi" : "")">
+            <span class="team-kpi-ic amber"><i class="bi bi-hourglass-split"></i></span>
+            <div>
+                <div class="team-kpi-v">@pendingCount</div>
+                <div class="team-kpi-l">Awaiting Your Review</div>
+            </div>
+        </div>
+        <div class="team-kpi">
+            <span class="team-kpi-ic blue"><i class="bi bi-arrow-repeat"></i></span>
+            <div>
+                <div class="team-kpi-v">@inClearanceCount</div>
+                <div class="team-kpi-l">In Clearance</div>
+            </div>
+        </div>
+        <div class="team-kpi">
+            <span class="team-kpi-ic purple"><i class="bi bi-person-check-fill"></i></span>
+            <div>
+                <div class="team-kpi-v">@relievedCount</div>
+                <div class="team-kpi-l">Relieved / Completed</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Team Exits List Card -->
+    <div class="team-exit-card">
+        <div class="team-toolbar">
+            <div class="team-status-chips">
+                <button class="@(statusFilter == null ? "on" : "")" @onclick="() => FilterByStatus(null)">
+                    All (@teamCases.Count)
+                </button>
+                <button class="@(statusFilter == ExitStatus.Submitted ? "on" : "")" @onclick="() => FilterByStatus(ExitStatus.Submitted)">
+                    Awaiting Review (@pendingCount)
+                </button>
+                <button class="@(statusFilter == ExitStatus.InClearance ? "on" : "")" @onclick="() => FilterByStatus(ExitStatus.InClearance)">
+                    In Clearance (@inClearanceCount)
+                </button>
+                <button class="@(statusFilter == ExitStatus.Relieved ? "on" : "")" @onclick="() => FilterByStatus(ExitStatus.Relieved)">
+                    Relieved (@relievedCount)
+                </button>
+            </div>
+
+            <div class="team-search-wrap">
+                <i class="bi bi-search search-ic"></i>
+                <input type="text" class="form-control form-control-sm team-search" placeholder="Search team member..."
+                       @bind="searchQuery" @bind:event="oninput" />
+            </div>
+        </div>
+
+        @if (!FilteredCases.Any())
+        {
+            <div class="team-empty-state">
+                <i class="bi bi-check2-circle empty-ic text-success"></i>
+                <h5 class="fw-semibold text-dark">No exit requests found</h5>
+                <p class="text-muted small">No active or historical resignation requests match the selected criteria for your reporting line.</p>
+            </div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table team-table align-middle">
+                    <thead>
+                        <tr>
+                            <th>Team Member</th>
+                            <th>Reason</th>
+                            <th>Submitted</th>
+                            <th>Requested LWD</th>
+                            <th>Approved LWD</th>
+                            <th>Status</th>
+                            <th>Clearance Progress</th>
+                            <th class="text-end">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var c in FilteredCases)
+                        {
+                            var progress = c.TotalItemsCount > 0 ? (int)Math.Round((double)c.ClearedItemsCount / c.TotalItemsCount * 100) : 0;
+                            <tr>
+                                <td>
+                                    <div class="emp-col">
+                                        <div class="emp-avatar">@GetInitials(c.EmployeeName)</div>
+                                        <div class="emp-meta">
+                                            <a href="exit/cases/@c.Id" class="emp-name">@c.EmployeeName</a>
+                                            <span class="text-muted emp-code">@c.EmployeeCode • @(c.Designation ?? c.Department ?? "-")</span>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="fw-semibold small">@(c.ReasonCategory ?? "General")</div>
+                                    @if (!string.IsNullOrWhiteSpace(c.Reason))
+                                    {
+                                        <div class="text-muted small text-truncate" style="max-width: 220px;" title="@c.Reason">@c.Reason</div>
+                                    }
+                                </td>
+                                <td class="small text-muted">@c.SubmittedAt.ToString("dd MMM yyyy")</td>
+                                <td class="small">
+                                    @(c.RequestedLwd?.ToString("dd MMM yyyy") ?? "-")
+                                    <div class="text-muted" style="font-size: 0.72rem;">@c.NoticeDays days notice</div>
+                                </td>
+                                <td class="small fw-semibold">
+                                    @if (c.ApprovedLwd.HasValue)
+                                    {
+                                        <span class="text-dark">@c.ApprovedLwd.Value.ToString("dd MMM yyyy")</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-warning small fst-italic">Pending Approval</span>
+                                    }
+                                </td>
+                                <td>
+                                    <span class="status-badge status-@c.Status.ToString().ToLowerInvariant()">
+                                        @FormatStatus(c.Status)
+                                    </span>
+                                </td>
+                                <td>
+                                    @if (c.Status == ExitStatus.Submitted || c.Status == ExitStatus.Rejected || c.Status == ExitStatus.Withdrawn)
+                                    {
+                                        <span class="text-muted small fst-italic">Not started</span>
+                                    }
+                                    else
+                                    {
+                                        <div class="progress-wrap">
+                                            <div class="progress progress-thin">
+                                                <div class="progress-bar @(progress == 100 ? "bg-success" : "bg-primary")" style="width: @(progress)%"></div>
+                                            </div>
+                                            <div class="progress-lbl">@c.ClearedItemsCount / @c.TotalItemsCount items (@progress%)</div>
+                                        </div>
+                                    }
+                                </td>
+                                <td class="text-end">
+                                    @if (c.Status == ExitStatus.Submitted)
+                                    {
+                                        <button class="btn btn-sm btn-primary" @onclick="() => OpenDecisionModal(c)">
+                                            <i class="bi bi-clipboard-check me-1"></i> Review
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <a href="exit/cases/@c.Id" class="btn btn-sm btn-outline-secondary">
+                                            <i class="bi bi-eye me-1"></i> View
+                                        </a>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+}
+
+<!-- Manager Decision Modal -->
+@if (showDecisionModal && selectedCase != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <div class="modal-header border-bottom">
+                    <h5 class="modal-title">
+                        <i class="bi bi-clipboard-check me-2 text-primary"></i>
+                        Review Resignation: @selectedCase.EmployeeName (@selectedCase.EmployeeCode)
+                    </h5>
+                    <button type="button" class="btn-close" @onclick="() => showDecisionModal = false"></button>
+                </div>
+                <div class="modal-body">
+                    @if (!string.IsNullOrWhiteSpace(decisionError))
+                    {
+                        <div class="alert alert-danger small mb-3">@decisionError</div>
+                    }
+
+                    <!-- Leaver Context Box -->
+                    <div class="bg-light p-3 rounded mb-3">
+                        <div class="row g-2">
+                            <div class="col-md-6">
+                                <span class="text-muted small">Designation / Department:</span>
+                                <div class="fw-semibold small">@selectedCase.Designation • @selectedCase.Department</div>
+                            </div>
+                            <div class="col-md-6">
+                                <span class="text-muted small">Submission Date:</span>
+                                <div class="fw-semibold small">@selectedCase.SubmittedAt.ToString("dd MMMM yyyy")</div>
+                            </div>
+                            <div class="col-md-6">
+                                <span class="text-muted small">Reason Category:</span>
+                                <div class="fw-semibold small text-primary">@selectedCase.ReasonCategory</div>
+                            </div>
+                            <div class="col-md-6">
+                                <span class="text-muted small">Requested LWD (Notice):</span>
+                                <div class="fw-semibold small">
+                                    @(selectedCase.RequestedLwd?.ToString("dd MMMM yyyy") ?? "-")
+                                    <span class="badge bg-secondary ms-1">@selectedCase.NoticeDays days</span>
+                                </div>
+                            </div>
+                            <div class="col-12 mt-2">
+                                <span class="text-muted small">Employee's Reason &amp; Handover Notes:</span>
+                                <div class="p-2 bg-white rounded border small mt-1">@selectedCase.Reason</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Manager Decision Form -->
+                    <div class="row g-3">
+                        <div class="col-12">
+                            <label class="form-label fw-semibold">Manager Decision <span class="text-danger">*</span></label>
+                            <div class="d-flex gap-3">
+                                <div class="form-check form-check-inline">
+                                    <input class="form-check-input" type="radio" name="decOpt" id="decApprove"
+                                           checked="@decisionModel.Approve" @onchange="() => decisionModel.Approve = true" />
+                                    <label class="form-check-label fw-semibold text-success" for="decApprove">
+                                        <i class="bi bi-check-circle me-1"></i> Accept Resignation
+                                    </label>
+                                </div>
+                                <div class="form-check form-check-inline">
+                                    <input class="form-check-input" type="radio" name="decOpt" id="decReject"
+                                           checked="@(!decisionModel.Approve)" @onchange="() => decisionModel.Approve = false" />
+                                    <label class="form-check-label fw-semibold text-danger" for="decReject">
+                                        <i class="bi bi-x-circle me-1"></i> Reject / Decline Request
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+
+                        @if (decisionModel.Approve)
+                        {
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">Approved Last Working Day <span class="text-danger">*</span></label>
+                                <input type="date" class="form-control"
+                                       value="@decisionModel.ApprovedLwd?.ToString("yyyy-MM-dd")"
+                                       @onchange="OnApprovedLwdChanged" />
+                                <div class="form-text">Defaults to requested date. Adjust if early release or extended handover agreed.</div>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">Notice Period Buyout Days <span class="text-muted fw-normal">(optional)</span></label>
+                                <input type="number" min="0" class="form-control" placeholder="0" @bind="decisionModel.NoticePeriodBuyoutDays" />
+                                <div class="form-text">Specify days to be bought out by employee/employer if applicable.</div>
+                            </div>
+                        }
+
+                        <div class="col-12">
+                            <label class="form-label fw-semibold">
+                                Manager Remarks &amp; Handover Instructions
+                                @if (!decisionModel.Approve)
+                                {
+                                    <span class="text-danger">*</span>
+                                }
+                            </label>
+                            <textarea class="form-control" rows="3"
+                                      placeholder="@(decisionModel.Approve ? "e.g. Approved. Key handovers assigned to Charlie. Final client deliverables due on..." : "Please specify reason for rejection / retention discussion notes...")"
+                                      @bind="decisionModel.Remarks"></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-top">
+                    <button type="button" class="btn btn-secondary btn-sm" @onclick="() => showDecisionModal = false">Cancel</button>
+                    <button type="button" class="btn @(decisionModel.Approve ? "btn-success" : "btn-danger") btn-sm px-4"
+                            disabled="@submitting" @onclick="ConfirmDecisionAsync">
+                        @if (submitting)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1"></span>
+                            <span>Processing...</span>
+                        }
+                        else
+                        {
+                            <i class="bi @(decisionModel.Approve ? "bi-check2-circle" : "bi-x-circle") me-1"></i>
+                            <span>Confirm @(decisionModel.Approve ? "Acceptance" : "Rejection")</span>
+                        }
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .team-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 20px; }
+    .team-kpi { background: #fff; border-radius: 12px; padding: 14px 18px; display: flex; align-items: center; gap: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.06); border: 1px solid #eef1f6; }
+    .team-kpi.alert-kpi { border-color: #fca5a5; background: #fff5f5; }
+    .team-kpi-ic { width: 42px; height: 42px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 1.25rem; flex-shrink: 0; }
+    .team-kpi-ic.amber { background: #fef3c7; color: #d97706; }
+    .team-kpi-ic.blue { background: #e0f2fe; color: #0284c7; }
+    .team-kpi-ic.purple { background: #f3e8ff; color: #9333ea; }
+    .team-kpi-v { font-size: 1.45rem; font-weight: 700; color: #1e293b; line-height: 1.2; }
+    .team-kpi-l { font-size: 0.8rem; color: #64748b; font-weight: 500; }
+
+    .team-exit-card { background: #fff; border-radius: 12px; border: 1px solid #eef1f6; box-shadow: 0 1px 3px rgba(0,0,0,.06); overflow: hidden; }
+    .team-toolbar { padding: 12px 16px; border-bottom: 1px solid #f1f5f9; display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; background: #fafbfc; }
+    .team-status-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .team-status-chips button { border: 1px solid #e2e8f0; background: #fff; color: #64748b; padding: 4px 12px; border-radius: 20px; font-size: 0.8rem; font-weight: 600; cursor: pointer; transition: all 0.15s ease; }
+    .team-status-chips button:hover { background: #f1f5f9; color: #1e293b; }
+    .team-status-chips button.on { background: #0284c7; border-color: #0284c7; color: #fff; }
+
+    .team-search-wrap { position: relative; min-width: 240px; }
+    .team-search-wrap .search-ic { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: #94a3b8; font-size: 0.85rem; }
+    .team-search { padding-left: 32px; border-radius: 8px; border: 1px solid #cbd5e1; }
+
+    .team-table thead th { background: #f8fafc; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; font-weight: 700; border-bottom: 1px solid #e2e8f0; padding: 10px 16px; }
+    .team-table tbody td { padding: 12px 16px; border-bottom: 1px solid #f1f5f9; font-size: 0.875rem; }
+
+    .emp-col { display: flex; align-items: center; gap: 10px; }
+    .emp-avatar { width: 34px; height: 34px; border-radius: 50%; background: #e2e8f0; color: #475569; font-size: 0.8rem; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+    .emp-meta { display: flex; flex-direction: column; }
+    .emp-name { font-weight: 600; color: #1e293b; text-decoration: none; }
+    .emp-name:hover { color: #0284c7; text-decoration: underline; }
+    .emp-code { font-size: 0.75rem; }
+
+    .status-badge { font-weight: 600; font-size: 0.75rem; padding: 4px 8px; border-radius: 6px; }
+    .status-submitted { background: #fef3c7; color: #92400e; }
+    .status-inclearance { background: #e0f2fe; color: #075985; }
+    .status-cleared { background: #dcfce7; color: #166534; }
+    .status-relieved { background: #f3e8ff; color: #6b21a8; }
+    .status-rejected { background: #fee2e2; color: #991b1b; }
+    .status-withdrawn { background: #f1f5f9; color: #64748b; }
+
+    .progress-wrap { width: 140px; }
+    .progress-thin { height: 6px; border-radius: 3px; background: #e2e8f0; margin-bottom: 4px; }
+    .progress-lbl { font-size: 0.72rem; color: #64748b; }
+
+    .team-empty-state { padding: 48px 16px; text-align: center; }
+    .team-empty-state .empty-ic { font-size: 2.5rem; margin-bottom: 12px; display: inline-block; }
+</style>
+
+@code {
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Exit & Clearance", Url = "/exit/team" },
+        new ClientBreadcrumbItem { Text = "Team Exits", IsActive = true }
+    };
+    private List<TeamExitCaseSummaryDto> teamCases = new();
+    private bool loading = true;
+    private bool accessDenied;
+    private bool submitting = false;
+    private string? decisionError;
+
+    private ExitStatus? statusFilter;
+    private string searchQuery = string.Empty;
+
+    private TeamExitCaseSummaryDto? selectedCase;
+    private DecideResignationDto decisionModel = new();
+    private bool showDecisionModal = false;
+
+    private int pendingCount => teamCases.Count(c => c.Status == ExitStatus.Submitted);
+    private int inClearanceCount => teamCases.Count(c => c.Status == ExitStatus.InClearance || c.Status == ExitStatus.Cleared);
+    private int relievedCount => teamCases.Count(c => c.Status == ExitStatus.Relieved);
+
+    private IEnumerable<TeamExitCaseSummaryDto> FilteredCases
+    {
+        get
+        {
+            var q = teamCases.AsEnumerable();
+            if (statusFilter.HasValue)
+            {
+                q = q.Where(c => c.Status == statusFilter.Value);
+            }
+            if (!string.IsNullOrWhiteSpace(searchQuery))
+            {
+                var s = searchQuery.Trim().ToLowerInvariant();
+                q = q.Where(c => c.EmployeeName.ToLowerInvariant().Contains(s)
+                              || c.EmployeeCode.ToLowerInvariant().Contains(s)
+                              || (c.Department?.ToLowerInvariant().Contains(s) ?? false));
+            }
+            return q;
+        }
+    }
+
+    private HubConnection? hubConnection;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await Grants.CanAccessTeamExitsAsync())
+        {
+            accessDenied = true;
+            loading = false;
+            return;
+        }
+
+        await LoadAsync();
+        await StartSignalRAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        try
+        {
+            teamCases = await Exit.GetTeamExitCasesAsync();
+        }
+        catch (Exception ex)
+        {
+            // Non-fatal or log
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private void FilterByStatus(ExitStatus? s) => statusFilter = s;
+
+    private void OpenDecisionModal(TeamExitCaseSummaryDto c)
+    {
+        selectedCase = c;
+        decisionError = null;
+        decisionModel = new DecideResignationDto
+        {
+            Approve = true,
+            ApprovedLwd = c.RequestedLwd ?? DateTime.Today.AddDays(c.NoticeDays),
+            NoticePeriodBuyoutDays = 0,
+            Remarks = string.Empty,
+            ConcurrencyToken = c.ConcurrencyToken
+        };
+        showDecisionModal = true;
+    }
+
+    private void OnApprovedLwdChanged(ChangeEventArgs e)
+    {
+        if (DateTime.TryParse(e.Value?.ToString(), out var parsedDate))
+        {
+            decisionModel.ApprovedLwd = parsedDate;
+        }
+    }
+
+    private async Task ConfirmDecisionAsync()
+    {
+        if (selectedCase == null) return;
+
+        if (!decisionModel.Approve && string.IsNullOrWhiteSpace(decisionModel.Remarks))
+        {
+            decisionError = "Please specify remarks explaining why the resignation request is declined.";
+            return;
+        }
+
+        submitting = true;
+        decisionError = null;
+        try
+        {
+            await Exit.DecideResignationAsync(selectedCase.Id, decisionModel);
+            showDecisionModal = false;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            decisionError = ex.Message;
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+
+    private async Task StartSignalRAsync()
+    {
+        try
+        {
+            hubConnection = new HubConnectionBuilder()
+                .WithUrl(Nav.ToAbsoluteUri("/notificationHub"))
+                .WithAutomaticReconnect()
+                .Build();
+
+            hubConnection.On<int, string>("ExitCaseChanged", async (caseId, action) =>
+            {
+                await InvokeAsync(LoadAsync);
+            });
+
+            await hubConnection.StartAsync();
+        }
+        catch
+        {
+            // Non-fatal SignalR
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (hubConnection != null)
+        {
+            await hubConnection.DisposeAsync();
+        }
+    }
+
+    private static string GetInitials(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "E";
+        var parts = name.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length > 1 ? $"{parts[0][0]}{parts[1][0]}".ToUpper() : parts[0][0].ToString().ToUpper();
+    }
+
+    private static string FormatStatus(ExitStatus s) => s switch
+    {
+        ExitStatus.InClearance => "In Clearance",
+        _ => s.ToString()
+    };
+}

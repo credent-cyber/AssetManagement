@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="da" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a97ff"/><stop offset="1" stop-color="#5563e6"/></linearGradient>
+    <linearGradient id="db" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4fe0c6"/><stop offset="1" stop-color="#1fb89e"/></linearGradient>
+    <linearGradient id="dc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd76e"/><stop offset="1" stop-color="#f4a91f"/></linearGradient>
+    <linearGradient id="dd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff93b6"/><stop offset="1" stop-color="#ec4f7f"/></linearGradient>
+  </defs>
+  <ellipse cx="32" cy="57" rx="22" ry="4" fill="#000" opacity=".15"/>
+  <g>
+    <rect x="9" y="9" width="21" height="21" rx="6" fill="url(#da)"/><rect x="9" y="9" width="21" height="9" rx="6" fill="#fff" opacity=".22"/>
+    <rect x="34" y="9" width="21" height="21" rx="6" fill="url(#db)"/><rect x="34" y="9" width="21" height="9" rx="6" fill="#fff" opacity=".22"/>
+    <rect x="9" y="34" width="21" height="21" rx="6" fill="url(#dc)"/><rect x="9" y="34" width="21" height="9" rx="6" fill="#fff" opacity=".22"/>
+    <rect x="34" y="34" width="21" height="21" rx="6" fill="url(#dd)"/><rect x="34" y="34" width="21" height="9" rx="6" fill="#fff" opacity=".22"/>
+  </g>
+</svg>

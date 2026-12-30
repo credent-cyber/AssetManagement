@@ -1,0 +1,593 @@
+@page "/attendance/insights"
+@using System.Globalization
+@using AssetManagement.Client.Modules.Attendance
+@using AssetManagement.Dto.Modules.Attendance
+@using AssetManagement.Dto.RBAC
+@using AssetManagement.Client.Modules.Security
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize]
+@inject AttendanceClient Client
+@inject RoleGrantClient Grants
+@inject NavigationManager Navigation
+@inject ILogger<LeadershipInsights> Logger
+
+<PageTitle>Credent Suite | Leadership & Attendance Insights</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<style>
+    .li-wrap { display:flex; flex-direction:column; gap:16px; padding-bottom:30px; }
+
+    /* ── Top Header ── */
+    .li-header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; }
+    .li-title-box { display:flex; align-items:center; gap:12px; }
+    .li-icon { width:42px; height:42px; border-radius:12px; background:linear-gradient(135deg, #3b82f6, #1d4ed8); display:flex; align-items:center; justify-content:center; color:#fff; font-size:20px; box-shadow:0 4px 10px rgba(59,130,246,0.3); }
+    .li-title-box h3 { margin:0; font-size:1.3rem; font-weight:800; color:var(--color-text); letter-spacing:-0.3px; }
+    .li-sub { font-size:12.5px; color:var(--color-text-muted); }
+
+    /* ── Filter Bar ── */
+    .li-filters { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; background:var(--color-surface); border:1px solid var(--color-border); border-radius:14px; padding:10px 14px; box-shadow:var(--shadow-xs); }
+    .li-filter-group { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .li-btn-preset { border:1px solid var(--color-border); background:var(--color-surface-alt); color:var(--color-text); font-size:12px; font-weight:600; padding:6px 12px; border-radius:8px; cursor:pointer; transition:all 0.2s ease; }
+    .li-btn-preset:hover { background:var(--color-primary-subtle); color:var(--color-primary); border-color:var(--color-primary); }
+    .li-btn-preset.active { background:var(--color-primary); color:#fff; border-color:var(--color-primary); }
+
+    .li-input-date { border:1px solid var(--color-border); background:var(--color-surface); color:var(--color-text); font-size:12px; font-weight:600; padding:5px 9px; border-radius:8px; outline:none; }
+    .li-select-dept { border:1px solid var(--color-border); background:var(--color-surface); color:var(--color-text); font-size:12px; font-weight:600; padding:6px 10px; border-radius:8px; outline:none; cursor:pointer; }
+    .li-btn-export { display:inline-flex; align-items:center; gap:6px; background:#10b981; color:#fff; font-size:12.5px; font-weight:700; padding:7px 14px; border-radius:8px; text-decoration:none; transition:all 0.2s ease; border:none; }
+    .li-btn-export:hover { background:#059669; color:#fff; text-decoration:none; }
+
+    /* ── Metric Ribbon ── */
+    .li-ribbon { display:grid; grid-template-columns:repeat(4, 1fr); gap:14px; }
+    @@media (max-width:900px) { .li-ribbon { grid-template-columns:repeat(2, 1fr); } }
+    @@media (max-width:550px) { .li-ribbon { grid-template-columns:1fr; } }
+    .li-card { background:var(--color-surface); border:1px solid var(--color-border); border-radius:14px; padding:14px 16px; box-shadow:var(--shadow-xs); display:flex; align-items:center; gap:14px; position:relative; overflow:hidden; }
+    .li-card-ic { width:44px; height:44px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:20px; color:#fff; flex-shrink:0; }
+    .li-card-ic.blue { background:linear-gradient(135deg, #0ea5e9, #0284c7); }
+    .li-card-ic.green { background:linear-gradient(135deg, #10b981, #059669); }
+    .li-card-ic.amber { background:linear-gradient(135deg, #f59e0b, #d97706); }
+    .li-card-ic.rose { background:linear-gradient(135deg, #f43f5e, #e11d48); }
+    .li-card-info .val { font-size:22px; font-weight:800; color:var(--color-text); line-height:1.1; }
+    .li-card-info .lbl { font-size:11.5px; font-weight:600; color:var(--color-text-muted); margin-top:2px; }
+
+    /* ── Grid Layouts ── */
+    .li-grid-2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+    @@media (max-width:960px) { .li-grid-2 { grid-template-columns:1fr; } }
+
+    .li-box { background:var(--color-surface); border:1px solid var(--color-border); border-radius:14px; padding:18px 20px; box-shadow:var(--shadow-xs); }
+    .li-box-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; }
+    .li-box-head h4 { margin:0; font-size:14px; font-weight:700; color:var(--color-text); display:flex; align-items:center; gap:8px; }
+    .li-box-head h4 i { color:var(--color-primary); }
+
+    /* ── Trend Bar Visualization ── */
+    .li-trend-scroll { overflow-x:auto; padding-bottom:8px; }
+    .li-trend-chart { display:flex; align-items:flex-end; gap:8px; height:180px; padding:10px 0 25px 0; position:relative; border-bottom:1px solid var(--color-border); }
+    /* At least as wide as its "01 Sep" label, which sits centred under it: narrower columns let the
+       labels run into each other and clipped the first one at the chart's left edge. A long range
+       scrolls sideways instead. */
+    .li-trend-col { flex:1 0 40px; display:flex; flex-direction:column; align-items:center; height:100%; justify-content:flex-end; position:relative; }
+    .li-bar-stack { width:100%; max-width:24px; display:flex; flex-direction:column-reverse; border-radius:4px; overflow:hidden; background:var(--color-surface-alt); }
+    .li-bar-seg { width:100%; transition:height 0.4s ease; }
+    .li-bar-seg.pres { background:#10b981; }
+    .li-bar-seg.wfh { background:#0ea5e9; }
+    .li-bar-seg.cv { background:#8b5cf6; }
+    .li-bar-seg.half { background:#f59e0b; }
+    .li-bar-seg.leave { background:#3b82f6; }
+    .li-bar-seg.abs { background:#ef4444; }
+    .li-trend-lbl { position:absolute; bottom:-22px; font-size:10px; font-weight:600; color:var(--color-text-subtle); white-space:nowrap; }
+
+    .li-legend { display:flex; flex-wrap:wrap; gap:12px; margin-top:14px; font-size:11.5px; }
+    .li-leg-item { display:inline-flex; align-items:center; gap:6px; color:var(--color-text-muted); }
+    .li-dot { width:9px; height:9px; border-radius:3px; }
+
+    /* ── Dow Late Bars ── */
+    .li-dow-row { display:grid; grid-template-columns:45px 1fr 50px; align-items:center; gap:10px; margin-bottom:10px; }
+    .li-dow-name { font-size:12px; font-weight:700; color:var(--color-text); }
+    .li-prog-bg { height:12px; background:var(--color-surface-alt); border-radius:99px; overflow:hidden; }
+    .li-prog-fill { height:100%; border-radius:99px; background:linear-gradient(90deg, #f59e0b, #ef4444); transition:width 0.5s ease; }
+    .li-dow-val { font-size:12px; font-weight:800; color:var(--color-text); text-align:right; white-space:nowrap; }
+
+    /* Leave types borrowed the weekday rows above, whose 45px name and 50px value columns are
+       sized for "Mon" and "28.6%": "Work From Home" ran under its bar and "11.00 d (66.7%)" wrapped.
+       Fixed columns wide enough for real names ("Compensatory Off") and figures ("100.00 d (100%)"),
+       so every bar starts and ends at the same place; a longer name ends in an ellipsis, with the
+       full name as its tooltip. */
+    .li-lt-row { display:grid; grid-template-columns:8rem minmax(40px, 1fr) 7.5rem; align-items:center; gap:10px; margin-bottom:10px; }
+    .li-lt-name { font-size:12px; font-weight:700; color:var(--color-text); min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .li-lt-val { font-size:12px; font-weight:800; color:var(--color-text); text-align:right; white-space:nowrap; }
+
+    /* ── Tables ── */
+    .li-table { width:100%; border-collapse:collapse; font-size:12.5px; }
+    .li-table th { text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:0.5px; color:var(--color-text-subtle); font-weight:700; padding:8px 10px; border-bottom:1px solid var(--color-border); }
+    .li-table td { padding:10px 10px; border-bottom:1px solid var(--color-border); vertical-align:middle; color:var(--color-text); }
+    .li-table tr:last-child td { border-bottom:none; }
+    .li-rank-badge { display:inline-flex; width:22px; height:22px; border-radius:6px; background:var(--color-surface-alt); color:var(--color-text-muted); font-size:11px; font-weight:800; align-items:center; justify-content:center; }
+    .li-rank-badge.top { background:#fef3c7; color:#b45309; }
+
+    /* ── Risk Badges ── */
+    .li-tag { display:inline-block; font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:6px; margin:2px; }
+    .li-tag-late { background:#fef3c7; color:#92400e; border:1px solid #fde68a; }
+    .li-tag-cv { background:#ede9fe; color:#5b21b6; border:1px solid #ddd6fe; }
+    .li-tag-compoff { background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd; }
+    .li-tag-absent { background:#fee2e2; color:#991b1b; border:1px solid #fecaca; }
+
+    .li-empty { text-align:center; padding:30px 10px; color:var(--color-text-muted); font-size:13px; }
+    .li-loader { display:flex; justify-content:center; padding:40px; }
+</style>
+
+<div class="li-wrap">
+    <!-- Header -->
+    <div class="li-header">
+        <div class="li-title-box">
+            <div class="li-icon"><i class="bi bi-graph-up-arrow"></i></div>
+            <div>
+                <h3>Leadership & Analytics Insights</h3>
+                <span class="li-sub">Attendance trends, late patterns, team comparisons, and proactive risk flags.</span>
+            </div>
+        </div>
+        <div>
+            <a href="@AttendanceClient.LeadershipInsightsExportUrl(startDate, endDate, selectedDept)" target="_blank" class="li-btn-export">
+                <i class="bi bi-file-earmark-excel"></i> Export Excel Workbook
+            </a>
+        </div>
+    </div>
+
+    <!-- Permission Check -->
+    @if (denied)
+    {
+        <div class="alert alert-warning d-flex align-items-center gap-2">
+            <i class="bi bi-shield-lock-fill font-size-lg"></i>
+            <div><strong>Access Denied:</strong> Leadership & Analytics Insights are restricted to Admin and HR roles only.</div>
+        </div>
+    }
+    else
+    {
+        <!-- Filter Controls -->
+        <div class="li-filters">
+            <div class="li-filter-group">
+                <button class="li-btn-preset @(preset == "thisWeek" ? "active" : "")" @onclick='() => SetPreset("thisWeek")'>This Week</button>
+                <button class="li-btn-preset @(preset == "lastWeek" ? "active" : "")" @onclick='() => SetPreset("lastWeek")'>Last Week</button>
+                <button class="li-btn-preset @(preset == "thisMonth" ? "active" : "")" @onclick='() => SetPreset("thisMonth")'>This Month</button>
+                <button class="li-btn-preset @(preset == "lastMonth" ? "active" : "")" @onclick='() => SetPreset("lastMonth")'>Last Month</button>
+            </div>
+            <div class="li-filter-group">
+                <span class="text-muted" style="font-size:11.5px; font-weight:700;">RANGE:</span>
+                <input type="date" class="li-input-date" @bind="startDate" @bind:after="OnFilterChanged" />
+                <span>→</span>
+                <input type="date" class="li-input-date" @bind="endDate" @bind:after="OnFilterChanged" />
+
+                <select class="li-select-dept ms-2" @bind="selectedDept" @bind:after="OnFilterChanged">
+                    <option value="">All Departments</option>
+                    @foreach (var dept in departments)
+                    {
+                        <option value="@dept">@dept</option>
+                    }
+                </select>
+            </div>
+        </div>
+
+        @if (loading)
+        {
+            <div class="li-loader">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading insights...</span>
+                </div>
+            </div>
+        }
+        else if (loadError is not null)
+        {
+            <div class="alert alert-warning d-flex align-items-center justify-content-between gap-2">
+                <span><i class="bi bi-exclamation-triangle me-1"></i> Couldn't load insights: @loadError</span>
+                <button class="btn btn-sm btn-outline-secondary" @onclick="LoadInsightsAsync">Try again</button>
+            </div>
+        }
+        else if (data == null)
+        {
+            <div class="li-empty">No analytics data available for the selected filters.</div>
+        }
+        else
+        {
+            <!-- KPI Metric Ribbon -->
+            <div class="li-ribbon">
+                <div class="li-card">
+                    <div class="li-card-ic green"><i class="bi bi-check2-circle"></i></div>
+                    <div class="li-card-info">
+                        <div class="val">@data.Kpis.AvgAttendanceRate%</div>
+                        <div class="lbl">Avg Attendance Rate</div>
+                    </div>
+                </div>
+                <div class="li-card">
+                    <div class="li-card-ic blue"><i class="bi bi-people"></i></div>
+                    <div class="li-card-info">
+                        <div class="val">@data.Kpis.TotalEmployees</div>
+                        <div class="lbl">Active Employees Tracked</div>
+                    </div>
+                </div>
+                <div class="li-card">
+                    <div class="li-card-ic amber"><i class="bi bi-clock-history"></i></div>
+                    <div class="li-card-info">
+                        <div class="val">@data.LatePatterns.PeakLateDay (@data.LatePatterns.PeakLateDayPercent%)</div>
+                        <div class="lbl">Peak Late Day</div>
+                    </div>
+                </div>
+                <div class="li-card">
+                    <div class="li-card-ic rose"><i class="bi bi-exclamation-triangle"></i></div>
+                    <div class="li-card-info">
+                        <div class="val">@data.RiskFlags.Count</div>
+                        <div class="lbl">Proactive Risk Alerts</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Attendance Trend Visualization -->
+            <div class="li-box">
+                <div class="li-box-head">
+                    <h4><i class="bi bi-bar-chart-line"></i> Attendance Distribution Trend</h4>
+                    <span class="text-muted" style="font-size:12px;">@data.Filter.StartDate.ToString("MMM dd") – @data.Filter.EndDate.ToString("MMM dd, yyyy")</span>
+                </div>
+                <div class="li-trend-scroll">
+                    <div class="li-trend-chart">
+                        @{
+                            var maxDayTotal = data.AttendanceTrends.Count > 0 
+                                ? Math.Max(1, data.AttendanceTrends.Max(t => t.Present + t.Wfh + t.ClientVisit + t.HalfDay + t.OnLeave + t.Absent)) 
+                                : 1;
+                        }
+                        @foreach (var t in data.AttendanceTrends)
+                        {
+                            var total = t.Present + t.Wfh + t.ClientVisit + t.HalfDay + t.OnLeave + t.Absent;
+                            var heightPct = total > 0 ? (total * 100 / maxDayTotal) : 0;
+                            var presH = total > 0 ? (t.Present * 100 / total) : 0;
+                            var wfhH = total > 0 ? (t.Wfh * 100 / total) : 0;
+                            var cvH = total > 0 ? (t.ClientVisit * 100 / total) : 0;
+                            var halfH = total > 0 ? (t.HalfDay * 100 / total) : 0;
+                            var leaveH = total > 0 ? (t.OnLeave * 100 / total) : 0;
+                            var absH = total > 0 ? (t.Absent * 100 / total) : 0;
+
+                            <div class="li-trend-col" title="@t.Date.ToString("ddd, MMM dd"): @t.Present Present, @t.Wfh WFH, @t.ClientVisit Client Visit, @t.HalfDay Half Day, @t.OnLeave Leave, @t.Absent Absent">
+                                <div class="li-bar-stack" style="height:@(Math.Max(10, heightPct))%;">
+                                    @if (t.Present > 0) { <div class="li-bar-seg pres" style="height:@presH%;"></div> }
+                                    @if (t.Wfh > 0) { <div class="li-bar-seg wfh" style="height:@wfhH%;"></div> }
+                                    @if (t.ClientVisit > 0) { <div class="li-bar-seg cv" style="height:@cvH%;"></div> }
+                                    @if (t.HalfDay > 0) { <div class="li-bar-seg half" style="height:@halfH%;"></div> }
+                                    @if (t.OnLeave > 0) { <div class="li-bar-seg leave" style="height:@leaveH%;"></div> }
+                                    @if (t.Absent > 0) { <div class="li-bar-seg abs" style="height:@absH%;"></div> }
+                                </div>
+                                <span class="li-trend-lbl">@t.Date.ToString("dd MMM")</span>
+                            </div>
+                        }
+                    </div>
+                </div>
+                <div class="li-legend">
+                    <span class="li-leg-item"><i class="li-dot" style="background:#10b981;"></i> Present</span>
+                    <span class="li-leg-item"><i class="li-dot" style="background:#0ea5e9;"></i> WFH / Remote</span>
+                    <span class="li-leg-item"><i class="li-dot" style="background:#8b5cf6;"></i> Client Visit</span>
+                    <span class="li-leg-item"><i class="li-dot" style="background:#f59e0b;"></i> Half-Day</span>
+                    <span class="li-leg-item"><i class="li-dot" style="background:#3b82f6;"></i> Approved Leave</span>
+                    <span class="li-leg-item"><i class="li-dot" style="background:#ef4444;"></i> Absent</span>
+                </div>
+            </div>
+
+            <!-- Late Patterns & Leave Utilization -->
+            <div class="li-grid-2">
+                <!-- Late Patterns -->
+                <div class="li-box">
+                    <div class="li-box-head">
+                        <h4><i class="bi bi-clock-history"></i> Late-Arrival Pattern</h4>
+                        <span class="badge bg-warning text-dark font-size-xs">Peak: @data.LatePatterns.PeakLateDay</span>
+                    </div>
+                    <div class="mb-3">
+                        <span class="text-muted" style="font-size:12px; font-weight:700;">DAY OF WEEK LATE RATE</span>
+                    </div>
+                    @foreach (var dow in data.LatePatterns.DayOfWeekBreakdown)
+                    {
+                        <div class="li-dow-row">
+                            <span class="li-dow-name">@dow.DayName</span>
+                            <div class="li-prog-bg">
+                                <div class="li-prog-fill" style="width:@(dow.LatePercent)%;"></div>
+                            </div>
+                            <span class="li-dow-val">@dow.LatePercent%</span>
+                        </div>
+                    }
+
+                    <div class="mt-4 mb-2">
+                        <span class="text-muted" style="font-size:12px; font-weight:700;">MOST LATE DEPARTMENTS</span>
+                    </div>
+                    <div>
+                        <table class="li-table">
+                            <thead>
+                                <tr>
+                                    <th>Department</th>
+                                    <th class="text-center">Late Punches</th>
+                                    <th class="text-end">Late Rate</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var d in data.LatePatterns.DepartmentBreakdown.Take(5))
+                                {
+                                    <tr>
+                                        <td><strong>@d.Department</strong></td>
+                                        <td class="text-center">@d.LateCount</td>
+                                        <td class="text-end"><strong>@d.LateRate%</strong></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Leave Utilization -->
+                <div class="li-box">
+                    <div class="li-box-head">
+                        <h4><i class="bi bi-calendar2-range"></i> Leave Utilization & Types</h4>
+                        <span class="badge bg-primary font-size-xs">Total: @data.LeaveUtilization.TotalLeaveDaysTaken days</span>
+                    </div>
+
+                    <div class="mb-3">
+                        <span class="text-muted" style="font-size:12px; font-weight:700;">BREAKDOWN BY LEAVE TYPE</span>
+                    </div>
+                    @if (data.LeaveUtilization.TypeDistribution.Count == 0)
+                    {
+                        <div class="li-empty">No leaves recorded in this period.</div>
+                    }
+                    else
+                    {
+                        @foreach (var lt in data.LeaveUtilization.TypeDistribution)
+                        {
+                            <div class="li-lt-row">
+                                <span class="li-lt-name" title="@lt.LeaveTypeName">@lt.LeaveTypeName</span>
+                                <div class="li-prog-bg">
+                                    <div class="li-prog-fill" style="width:@(lt.Percentage)%; background:linear-gradient(90deg, #3b82f6, #6366f1);"></div>
+                                </div>
+                                <span class="li-lt-val">@lt.TotalDaysTaken d (@lt.Percentage%)</span>
+                            </div>
+                        }
+                    }
+
+                    <div class="mt-4 mb-2">
+                        <span class="text-muted" style="font-size:12px; font-weight:700;">SEASONAL TREND (MONTHLY LEAVE DAYS)</span>
+                    </div>
+                    <div style="display:flex; align-items:flex-end; height:70px; gap:4px; border-bottom:1px solid var(--color-border); padding-bottom:5px;">
+                        @{
+                            var maxMonthDays = data.LeaveUtilization.SeasonalTrends.Count > 0
+                                ? Math.Max(1, data.LeaveUtilization.SeasonalTrends.Max(m => m.TotalDays))
+                                : 1;
+                        }
+                        @foreach (var m in data.LeaveUtilization.SeasonalTrends)
+                        {
+                            var h = m.TotalDays > 0 ? (m.TotalDays * 100 / maxMonthDays) : 4;
+                            <div style="flex:1; display:flex; flex-direction:column; align-items:center; height:100%; justify-content:flex-end;" title="@m.MonthName: @m.TotalDays days (@m.RequestCount requests)">
+                                <div style="width:100%; max-width:14px; height:@h%; background:#3b82f6; border-radius:3px 3px 0 0;"></div>
+                                <span style="font-size:9px; color:var(--color-text-subtle); margin-top:2px;">@m.MonthName</span>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <!-- Department Comparison Leaderboard -->
+            <div class="li-box">
+                <div class="li-box-head">
+                    <h4><i class="bi bi-trophy"></i> Department & Team Comparison Leaderboard</h4>
+                    <span class="text-muted" style="font-size:12px;">Ranked by overall attendance rate</span>
+                </div>
+                <div class="table-responsive">
+                    <table class="li-table">
+                        <thead>
+                            <tr>
+                                <th style="width:50px;">Rank</th>
+                                <th>Department</th>
+                                <th class="text-center">Team Size</th>
+                                <th class="text-center">Attendance %</th>
+                                <th class="text-center">Late Rate</th>
+                                <th class="text-center">Avg Late Mins / Emp</th>
+                                <th class="text-end">Leave Days Used</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var dept in data.DepartmentComparisons)
+                            {
+                                <tr>
+                                    <td>
+                                        <span class="li-rank-badge @(dept.Rank <= 3 ? "top" : "")">#@dept.Rank</span>
+                                    </td>
+                                    <td><strong>@dept.Department</strong></td>
+                                    <td class="text-center">@dept.EmployeeCount</td>
+                                    <td class="text-center">
+                                        <span class="badge @(dept.AttendancePercent >= 90 ? "bg-success" : dept.AttendancePercent >= 75 ? "bg-primary" : "bg-danger")">
+                                            @dept.AttendancePercent%
+                                        </span>
+                                    </td>
+                                    <td class="text-center">@dept.LateCount lates</td>
+                                    <td class="text-center">@dept.AvgLateMinutesPerEmployee m</td>
+                                    <td class="text-end">@dept.LeaveDaysUsed d (@dept.LeaveUtilizationPercent%)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Proactive Risk Alerts -->
+            <div class="li-box">
+                <div class="li-box-head">
+                    <h4><i class="bi bi-shield-exclamation text-danger"></i> Proactive Risk Alerts</h4>
+                    <span class="badge bg-danger font-size-xs">@data.RiskFlags.Count flagged employees</span>
+                </div>
+                @if (data.RiskFlags.Count == 0)
+                {
+                    <div class="li-empty text-success">
+                        <i class="bi bi-check-circle-fill font-size-lg mb-2"></i>
+                        <div>No risk flags detected. All employees are within normal thresholds!</div>
+                    </div>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="li-table">
+                            <thead>
+                                <tr>
+                                    <th>Employee</th>
+                                    <th>Department</th>
+                                    <th>Designation</th>
+                                    <th>Risk Summary & Triggered Criteria</th>
+                                    <th class="text-end">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var r in data.RiskFlags)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div style="font-weight:700;">@r.EmployeeName</div>
+                                            <div class="text-muted" style="font-size:11px;">@r.EmployeeCode</div>
+                                        </td>
+                                        <td>@r.Department</td>
+                                        <td>@r.Designation</td>
+                                        <td>
+                                            @foreach (var flag in r.TriggeredFlags)
+                                            {
+                                                if (flag.Contains("Frequent Late"))
+                                                {
+                                                    <span class="li-tag li-tag-late"><i class="bi bi-clock-history"></i> @flag</span>
+                                                }
+                                                else if (flag.Contains("Client Visit"))
+                                                {
+                                                    <span class="li-tag li-tag-cv"><i class="bi bi-geo-alt"></i> @flag</span>
+                                                }
+                                                else if (flag.Contains("Weekend/Holiday"))
+                                                {
+                                                    <span class="li-tag li-tag-compoff"><i class="bi bi-calendar2-plus"></i> @flag</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="li-tag li-tag-absent"><i class="bi bi-person-x"></i> @flag</span>
+                                                }
+                                            }
+                                        </td>
+                                        <td class="text-end">
+                                            <a href="/attendance/team" class="btn btn-sm btn-outline-primary" style="font-size:11.5px;">
+                                                <i class="bi bi-box-arrow-up-right"></i> Review
+                                            </a>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        }
+    }
+</div>
+
+@code {
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Attendance", Url = "/attendance" },
+        new ClientBreadcrumbItem { Text = "Leadership Insights", IsActive = true }
+    };
+    private bool denied = false;
+    private bool loading = true;
+    private string preset = "thisMonth";
+    private DateOnly startDate;
+    private DateOnly endDate;
+    private string? selectedDept;
+    private List<string> departments = new();
+    private LeadershipInsightsSummaryDto? data;
+    private string? loadError;
+
+    // A newer request supersedes an older one: switching preset twice quickly must not let the
+    // slower first answer land on top of the second.
+    private CancellationTokenSource? inFlight;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // The grant the sidebar offers this page on. CanOpenAsync re-reads the grants once before
+        // refusing, so a permission given after sign-in works without a reload.
+        if (!await Grants.CanOpenAsync(Permissions.Attendance.Configure))
+        {
+            denied = true;
+            loading = false;
+            return;
+        }
+
+        SetDateRangeForPreset("thisMonth");
+        departments = await Client.GetDepartmentsAsync();   // an empty list on failure, never a throw
+        await LoadInsightsAsync();
+    }
+
+    // Awaited, not fired and forgotten: Blazor only redraws after an event handler's task ends, so
+    // a load started with "_ =" left the spinner up after the data had arrived.
+    private async Task SetPreset(string p)
+    {
+        preset = p;
+        SetDateRangeForPreset(p);
+        await LoadInsightsAsync();
+    }
+
+    private void SetDateRangeForPreset(string p)
+    {
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        switch (p)
+        {
+            case "thisWeek":
+                var diff = (7 + (today.DayOfWeek - DayOfWeek.Monday)) % 7;
+                startDate = today.AddDays(-diff);
+                endDate = startDate.AddDays(6);
+                break;
+            case "lastWeek":
+                var lastMon = today.AddDays(-((int)today.DayOfWeek == 0 ? 7 : (int)today.DayOfWeek) - 6);
+                startDate = lastMon;
+                endDate = lastMon.AddDays(6);
+                break;
+            case "thisMonth":
+                startDate = new DateOnly(today.Year, today.Month, 1);
+                endDate = startDate.AddMonths(1).AddDays(-1);
+                break;
+            case "lastMonth":
+                var prevMonth = today.AddMonths(-1);
+                startDate = new DateOnly(prevMonth.Year, prevMonth.Month, 1);
+                endDate = startDate.AddMonths(1).AddDays(-1);
+                break;
+            default:
+                startDate = new DateOnly(today.Year, today.Month, 1);
+                endDate = today;
+                break;
+        }
+    }
+
+    private async Task OnFilterChanged()
+    {
+        preset = "custom";
+        await LoadInsightsAsync();
+    }
+
+    private async Task LoadInsightsAsync()
+    {
+        inFlight?.Cancel();
+        var cts = inFlight = new CancellationTokenSource();
+        loading = true;
+        loadError = null;
+        try
+        {
+            var result = await Client.GetLeadershipInsightsAsync(startDate, endDate, selectedDept, cts.Token);
+            if (cts.IsCancellationRequested) return;
+            data = result;
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            // Superseded by a newer request, which owns the spinner now.
+        }
+        catch (Exception ex)
+        {
+            if (cts.IsCancellationRequested) return;
+            Logger.LogError(ex, "Error fetching Leadership Insights");
+            data = null;
+            loadError = ex.Message;
+        }
+        finally
+        {
+            if (ReferenceEquals(inFlight, cts)) loading = false;
+        }
+    }
+}

@@ -1,0 +1,492 @@
+@page "/support-tickets"
+@using AssetManagement.Client.Modules.SupportTickets
+@using AssetManagement.Dto.Modules.SupportTickets
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@attribute [Authorize]
+@inject SupportTicketClient Client
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>Support Tickets</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="container-fluid py-3">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+            <h3 class="fw-bold mb-1"><i class="bi bi-headset me-2 text-primary"></i>Support Tickets</h3>
+            <span class="text-muted small">Helpdesk and support request management</span>
+        </div>
+        <div>
+            <button class="btn btn-primary" @onclick="OpenRaiseModal">
+                <i class="bi bi-plus-lg me-1"></i> Raise Ticket
+            </button>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(successMessage))
+    {
+        <div class="alert alert-success alert-dismissible fade show" role="alert">
+            <i class="bi bi-check-circle-fill me-2"></i>@successMessage
+            <button type="button" class="btn-close" @onclick="() => successMessage = null"></button>
+        </div>
+    }
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="alert alert-danger alert-dismissible fade show" role="alert">
+            <i class="bi bi-exclamation-triangle-fill me-2"></i>@errorMessage
+            <button type="button" class="btn-close" @onclick="() => errorMessage = null"></button>
+        </div>
+    }
+
+    <!-- Filters -->
+    <div class="card shadow-sm border-0 mb-3">
+        <div class="card-body p-2 d-flex flex-wrap gap-2 align-items-center">
+            <div class="btn-group btn-group-sm" role="group">
+                <button type="button" class="btn @(selectedStatus == null ? "btn-primary" : "btn-outline-secondary")"
+                        @onclick="() => FilterStatus(null)">All</button>
+                <button type="button" class="btn @(selectedStatus == SupportTicketStatus.Open ? "btn-primary" : "btn-outline-secondary")"
+                        @onclick="() => FilterStatus(SupportTicketStatus.Open)">Open</button>
+                <button type="button" class="btn @(selectedStatus == SupportTicketStatus.Resolved ? "btn-primary" : "btn-outline-secondary")"
+                        @onclick="() => FilterStatus(SupportTicketStatus.Resolved)">Resolved</button>
+            </div>
+
+            <div class="btn-group btn-group-sm ms-auto" role="group">
+                <button type="button" class="btn @(selectedCategory == null ? "btn-dark" : "btn-outline-secondary")"
+                        @onclick="() => FilterCategory(null)">All Categories</button>
+                <button type="button" class="btn @(selectedCategory == SupportTicketCategory.TechnicalSupport ? "btn-info text-white" : "btn-outline-secondary")"
+                        @onclick="() => FilterCategory(SupportTicketCategory.TechnicalSupport)">Technical Support</button>
+                <button type="button" class="btn @(selectedCategory == SupportTicketCategory.HRSupport ? "btn-warning text-dark" : "btn-outline-secondary")"
+                        @onclick="() => FilterCategory(SupportTicketCategory.HRSupport)">HR Support</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Ticket List -->
+    @if (loading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary" role="status"></div>
+            <p class="text-muted mt-2">Loading tickets...</p>
+        </div>
+    }
+    else if (tickets.Count == 0)
+    {
+        <div class="card border-0 shadow-sm py-5 text-center">
+            <i class="bi bi-inbox text-muted fs-1 mb-2"></i>
+            <h5 class="text-secondary">No tickets found</h5>
+            <p class="text-muted small">Raise a support ticket to get assistance from IT Support or HR.</p>
+        </div>
+    }
+    else
+    {
+        <div class="row g-3">
+            @foreach (var t in tickets)
+            {
+                <div class="col-12 col-md-6 col-xl-4">
+                    <div class="card border-0 shadow-sm h-100 position-relative hover-shadow" style="cursor: pointer;"
+                         @onclick="() => OpenDetailModal(t)">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between align-items-start mb-2">
+                                <span class="badge bg-light text-dark font-monospace border">@t.TicketNumber</span>
+                                <span class="badge @(t.Status == SupportTicketStatus.Open ? "bg-warning text-dark" : "bg-success")">
+                                    <i class="bi @(t.Status == SupportTicketStatus.Open ? "bi-clock" : "bi-check-circle") me-1"></i>@t.StatusName
+                                </span>
+                            </div>
+
+                            <h6 class="card-title fw-bold text-truncate mb-1">@t.Subject</h6>
+                            <p class="card-text text-muted small text-truncate-2 mb-2" style="max-height: 2.8em; overflow: hidden;">
+                                @t.Description
+                            </p>
+
+                            @if (!string.IsNullOrEmpty(t.AttachmentUrl))
+                            {
+                                <div class="mb-2">
+                                    <span class="badge bg-light text-muted border">
+                                        <i class="bi bi-image me-1"></i> Screenshot attached
+                                    </span>
+                                </div>
+                            }
+
+                            <div class="d-flex justify-content-between align-items-center mt-auto pt-2 border-top text-muted small">
+                                <span class="badge @(t.Category == SupportTicketCategory.TechnicalSupport ? "bg-info text-white" : "bg-warning text-dark")">
+                                    @t.CategoryName
+                                </span>
+                                <span><i class="bi bi-person me-1"></i>@(t.EmployeeName ?? "Employee")</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+<!-- Raise Ticket Modal -->
+@if (showRaiseModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold"><i class="bi bi-plus-circle text-primary me-2"></i>Raise Support Ticket</h5>
+                    <button type="button" class="btn-close" @onclick="CloseRaiseModal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Category <span class="text-danger">*</span></label>
+                        <select class="form-select" @bind="newCategory">
+                            <option value="@SupportTicketCategory.TechnicalSupport">Technical Support (IT)</option>
+                            <option value="@SupportTicketCategory.HRSupport">HR Support (Human Resources)</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Subject <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" placeholder="Brief summary of issue" @bind="newSubject" maxlength="200" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Description <span class="text-danger">*</span></label>
+                        <textarea class="form-control" rows="4" placeholder="Detailed description of the issue..." @bind="newDescription" maxlength="2000"></textarea>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Attach Screenshot / Photo (Optional)</label>
+                        <InputFile OnChange="HandleFileSelected" class="form-control" accept="image/*,.pdf,.docx" />
+                        @if (!string.IsNullOrEmpty(uploadedPath))
+                        {
+                            <div class="mt-2 p-2 bg-light rounded d-flex align-items-center justify-content-between">
+                                <span class="small text-success"><i class="bi bi-check2-circle me-1"></i>@uploadedFileName</span>
+                                <button type="button" class="btn btn-sm btn-link text-danger p-0" @onclick="RemoveAttachment">Remove</button>
+                            </div>
+                        }
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" @onclick="CloseRaiseModal">Cancel</button>
+                    <button type="button" class="btn btn-primary" @onclick="SubmitTicket" disabled="@submitting">
+                        @if (submitting)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1"></span>
+                        }
+                        Submit Ticket
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Detail & Resolve Modal -->
+@if (selectedTicket != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content border-0 shadow">
+                <div class="modal-header">
+                    <div>
+                        <span class="badge bg-light text-dark font-monospace border me-2">@selectedTicket.TicketNumber</span>
+                        <span class="badge @(selectedTicket.Status == SupportTicketStatus.Open ? "bg-warning text-dark" : "bg-success")">
+                            @selectedTicket.StatusName
+                        </span>
+                    </div>
+                    <button type="button" class="btn-close" @onclick="CloseDetailModal"></button>
+                </div>
+                <div class="modal-body">
+                    <h5 class="fw-bold mb-2">@selectedTicket.Subject</h5>
+
+                    <div class="row g-2 mb-3 small text-muted">
+                        <div class="col-6 col-md-3"><strong>Category:</strong> @selectedTicket.CategoryName</div>
+                        <div class="col-6 col-md-3"><strong>Raised By:</strong> @(selectedTicket.EmployeeName ?? "Employee")</div>
+                        <div class="col-6 col-md-3"><strong>Department:</strong> @(selectedTicket.Department ?? "N/A")</div>
+                        <div class="col-6 col-md-3"><strong>Date:</strong> @selectedTicket.CreatedAt.ToLocalTime().ToString("g")</div>
+                    </div>
+
+                    <div class="p-3 bg-light rounded mb-3">
+                        <h6 class="fw-semibold text-dark mb-1">Description</h6>
+                        <p class="mb-0 text-dark" style="white-space: pre-wrap;">@selectedTicket.Description</p>
+                    </div>
+
+                    <!-- Refinement 2: Clearly rendered inline screenshot with zoom option -->
+                    @if (!string.IsNullOrEmpty(selectedTicket.AttachmentUrl))
+                    {
+                        <div class="mb-3">
+                            <h6 class="fw-semibold text-dark mb-2"><i class="bi bi-image me-1"></i>Attached Screenshot / Document</h6>
+                            @if (selectedTicket.AttachmentUrl.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+                            {
+                                <a href="@selectedTicket.AttachmentUrl" target="_blank" class="btn btn-outline-primary btn-sm">
+                                    <i class="bi bi-file-pdf me-1"></i> View PDF Attachment
+                                </a>
+                            }
+                            else
+                            {
+                                <div class="border rounded p-2 text-center bg-white" style="max-width: 600px;">
+                                    <img src="@selectedTicket.AttachmentUrl" alt="Ticket Screenshot" class="img-fluid rounded"
+                                         style="max-height: 400px; object-fit: contain; cursor: zoom-in;"
+                                         @onclick="() => showZoomImage = selectedTicket.AttachmentUrl" />
+                                    <div class="text-muted small mt-1"><i class="bi bi-zoom-in me-1"></i>Click image to zoom full-screen</div>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    @if (selectedTicket.Status == SupportTicketStatus.Resolved)
+                    {
+                        <div class="alert alert-success border-0 shadow-sm mt-3">
+                            <h6 class="fw-bold mb-1"><i class="bi bi-check-circle-fill me-2"></i>Resolved</h6>
+                            <div class="small text-muted mb-1">
+                                Resolved by <strong>@(selectedTicket.ResolvedByName ?? "Support Team")</strong> on @selectedTicket.ResolvedAt?.ToLocalTime().ToString("g")
+                            </div>
+                            @if (!string.IsNullOrEmpty(selectedTicket.ResolutionNote))
+                            {
+                                <p class="mb-0 mt-2"><strong>Resolution Note:</strong> @selectedTicket.ResolutionNote</p>
+                            }
+                        </div>
+                    }
+                    else if (isResolver)
+                    {
+                        <!-- Refinement 3: Single-tap Tick Resolve Action for Authorized Resolvers Only -->
+                        <div class="border-top pt-3 mt-3">
+                            <div class="mb-2">
+                                <label class="form-label fw-semibold small">Resolution Note (Optional):</label>
+                                <input type="text" class="form-control form-control-sm" placeholder="e.g. Issue resolved by resetting password..." @bind="resolutionNote" />
+                            </div>
+                            <button class="btn btn-success w-100 py-2 fw-semibold" @onclick="() => ResolveTicket(selectedTicket.Id)" disabled="@resolving">
+                                @if (resolving)
+                                {
+                                    <span class="spinner-border spinner-border-sm me-1"></span>
+                                }
+                                else
+                                {
+                                    <i class="bi bi-check-lg fs-5 me-1 align-middle"></i>
+                                }
+                                Mark as Resolved (Tick)
+                            </button>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Full-screen Image Zoom Modal -->
+@if (!string.IsNullOrEmpty(showZoomImage))
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,0.85); z-index: 1060;"
+         @onclick="() => showZoomImage = null">
+        <div class="modal-dialog modal-fullscreen modal-dialog-centered text-center">
+            <div class="modal-content bg-transparent border-0 d-flex align-items-center justify-content-center p-3">
+                <button type="button" class="btn btn-light position-fixed top-0 end-0 m-3 rounded-circle shadow"
+                        @onclick="() => showZoomImage = null">
+                    <i class="bi bi-x-lg"></i>
+                </button>
+                <img src="@showZoomImage" alt="Zoomed Screenshot" class="img-fluid rounded shadow-lg"
+                     style="max-height: 90vh; max-width: 90vw; object-fit: contain;" />
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Support Tickets", IsActive = true }
+    };
+    [CascadingParameter] private Task<AuthenticationState> AuthStateTask { get; set; } = default!;
+
+    private List<SupportTicketSummaryDto> tickets = new();
+    private bool loading = true;
+    private bool submitting = false;
+    private bool resolving = false;
+    private bool isResolver = false;
+    private string? successMessage;
+    private string? errorMessage;
+
+    private SupportTicketStatus? selectedStatus = null;
+    private SupportTicketCategory? selectedCategory = null;
+
+    private bool showRaiseModal = false;
+    private SupportTicketCategory newCategory = SupportTicketCategory.TechnicalSupport;
+    private string newSubject = string.Empty;
+    private string newDescription = string.Empty;
+    private string? uploadedPath;
+    private string? uploadedFileName;
+
+    private SupportTicketSummaryDto? selectedTicket;
+    private string resolutionNote = string.Empty;
+    private string? showZoomImage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            if (AuthStateTask != null)
+            {
+                var authState = await AuthStateTask;
+                var user = authState.User;
+                if (user?.Identity?.IsAuthenticated == true)
+                {
+                    var isAdmin = user.IsInRole("Admin") || user.IsInRole("SuperAdmin");
+                    var isITSupport = user.IsInRole("IT Support") || user.IsInRole("ITSupport");
+                    var isHR = user.IsInRole("HR");
+                    isResolver = isAdmin || isITSupport || isHR;
+                }
+            }
+        }
+        catch { }
+
+        await LoadTickets();
+    }
+
+    private async Task LoadTickets()
+    {
+        loading = true;
+        try
+        {
+            tickets = await Client.GetTicketsAsync(selectedCategory, selectedStatus);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Failed to load tickets: " + ex.Message;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task FilterStatus(SupportTicketStatus? status)
+    {
+        selectedStatus = status;
+        await LoadTickets();
+    }
+
+    private async Task FilterCategory(SupportTicketCategory? category)
+    {
+        selectedCategory = category;
+        await LoadTickets();
+    }
+
+    private void OpenRaiseModal()
+    {
+        newCategory = SupportTicketCategory.TechnicalSupport;
+        newSubject = string.Empty;
+        newDescription = string.Empty;
+        uploadedPath = null;
+        uploadedFileName = null;
+        showRaiseModal = true;
+    }
+
+    private void CloseRaiseModal()
+    {
+        showRaiseModal = false;
+    }
+
+    private async Task HandleFileSelected(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file == null) return;
+
+        try
+        {
+            using var stream = file.OpenReadStream(10 * 1024 * 1024);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            var bytes = ms.ToArray();
+
+            var (fileName, path, error) = await Client.UploadAttachmentAsync(bytes, file.Name, file.ContentType);
+            if (error != null)
+            {
+                errorMessage = error;
+            }
+            else
+            {
+                uploadedFileName = fileName;
+                uploadedPath = path;
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Upload failed: " + ex.Message;
+        }
+    }
+
+    private void RemoveAttachment()
+    {
+        uploadedPath = null;
+        uploadedFileName = null;
+    }
+
+    private async Task SubmitTicket()
+    {
+        if (string.IsNullOrWhiteSpace(newSubject) || string.IsNullOrWhiteSpace(newDescription))
+        {
+            errorMessage = "Subject and Description are required.";
+            return;
+        }
+
+        submitting = true;
+        errorMessage = null;
+
+        var dto = new CreateSupportTicketDto
+        {
+            Category = newCategory,
+            Subject = newSubject,
+            Description = newDescription,
+            AttachmentUrl = uploadedPath,
+            AttachmentFileName = uploadedFileName
+        };
+
+        var (ticket, error) = await Client.CreateTicketAsync(dto);
+        submitting = false;
+
+        if (error != null)
+        {
+            errorMessage = error;
+        }
+        else
+        {
+            var categoryName = newCategory == SupportTicketCategory.TechnicalSupport ? "Technical Support" : "HR Support";
+            successMessage = $"Your ticket has been sent to {categoryName} and will be resolved soon.";
+            CloseRaiseModal();
+            await LoadTickets();
+        }
+    }
+
+    private void OpenDetailModal(SupportTicketSummaryDto ticket)
+    {
+        selectedTicket = ticket;
+        resolutionNote = string.Empty;
+    }
+
+    private void CloseDetailModal()
+    {
+        selectedTicket = null;
+        resolutionNote = string.Empty;
+    }
+
+    private async Task ResolveTicket(Guid id)
+    {
+        resolving = true;
+        errorMessage = null;
+
+        var dto = new ResolveSupportTicketDto { ResolutionNote = resolutionNote };
+        var (ticket, error) = await Client.ResolveTicketAsync(id, dto);
+        resolving = false;
+
+        if (error != null)
+        {
+            errorMessage = error;
+        }
+        else
+        {
+            successMessage = $"Ticket {ticket?.TicketNumber} marked as resolved.";
+            CloseDetailModal();
+            await LoadTickets();
+        }
+    }
+}

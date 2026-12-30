@@ -1,0 +1,21 @@
+# Native folders are committed and patched manually (CameraX fix, MSAL patches).
+# Do NOT ignore android/ or ios/ — EAS must upload them as-is.
+
+# Exclude large files and build caches that must not be uploaded to EAS
+*.log
+log.txt
+crash_log.txt
+presence_crash_log.txt
+build-error-log.txt
+logs_found.json
+*.p8
+*.apk
+dist/
+.expo/
+.gradle/
+**/build/
+**/.gradle/
+**/.cxx/
+**/.kotlin/
+local.properties
+

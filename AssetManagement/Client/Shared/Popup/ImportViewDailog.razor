@@ -1,0 +1,35 @@
+@inject NavigationManager NavigationManager
+
+@if (Show)
+{
+    <div class="dialog-container">
+        <div class="dialog" style="width: min(@(Width)vw, 95vw) !important; max-width: 1200px;">
+            <div class="card">
+                <div class="card-header bg-info" style="padding: 10px 14px; display: flex; align-items: center;">
+                    <h6>@Title</h6>
+                    <a @onclick="onClose" title="Close" class="dialog-close-btn">
+                        <i class="bi bi-x-lg" aria-hidden="true"></i>
+                    </a>
+                </div>
+                <div class="card-body">
+                    <div style="overflow-x: auto;">
+                        @ChildContent
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public RenderFragment ChildContent { get; set; }
+    [Parameter] public bool Show { get; set; }
+    [Parameter] public string Title { get; set; }
+    [Parameter] public string Width { get; set; } = "70";
+    [Parameter] public EventCallback<bool> OnCloseDialog { get; set; }
+
+    private async Task onClose()
+    {
+        await OnCloseDialog.InvokeAsync(false);
+    }
+}

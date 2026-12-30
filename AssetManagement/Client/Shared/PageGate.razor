@@ -1,0 +1,84 @@
+@using AssetManagement.Client.Modules.Security
+@using AssetManagement.Dto.RBAC
+@implements IDisposable
+@inject NavigationManager Navigation
+@inject RoleGrantClient Grants
+
+@* The one check every navigation page gets, made in the layout around @Body.
+
+   The sidebar and palette already hide what a role may not open, but a page reached another way —
+   a typed address, a bookmark, a link in an email — used to open regardless: most pages checked
+   only that someone was signed in, so an Employee got the whole Letters page with its Generate
+   button, and each refused call behind it. The permission is read from the page's NavRegistry
+   entry, the same declaration the menu uses, so the two cannot disagree and a new menu page is
+   covered without anyone remembering to add a check.
+
+   The page itself is not created until the answer is yes, so nothing it loads is ever requested.
+   The server still refuses the data regardless; this stops the UI offering doors that are locked. *@
+
+@if (state == GateState.Open)
+{
+    @ChildContent
+}
+else if (state == GateState.Refused)
+{
+    <DataUnavailable Title="You do not have access to this page"
+                     Message="@($"Your role doesn't include access to {entry?.ResolveLabel(Grants) ?? "this page"}. If you need it, ask an administrator to grant it under Users & Access → Roles & Permissions.")"
+                     ShowBackButton="true" />
+}
+else
+{
+    <div class="loader-container" style="min-height: 200px;"><div class="loader-progress"></div></div>
+}
+
+@code {
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private enum GateState { Checking, Open, Refused }
+
+    private GateState state = GateState.Checking;
+    private NavEntry? entry;
+    private string? checkedPath;
+    private int generation;
+
+    protected override void OnInitialized() => Grants.PermissionsLoaded += OnPermissionsLoaded;
+
+    // The layout hands a new @Body on every navigation, so this is where each new page is judged.
+    protected override async Task OnParametersSetAsync()
+    {
+        var path = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0];
+        if (path == checkedPath && state != GateState.Checking) return;
+        checkedPath = path;
+
+        entry = NavRegistry.EntryForPath(path);
+        if (entry is null || (entry.Permission is null && entry.CustomAllow is null))
+        {
+            state = GateState.Open;
+            return;
+        }
+
+        // Answered from memory when grants are already here, so moving between pages the user may
+        // open never shows a loader.
+        if (entry.IsAllowedBy(Grants) && (!entry.RequiresTeamContext || Grants.HasReportees || Grants.IsAdminContext))
+        {
+            state = GateState.Open;
+            return;
+        }
+
+        var mine = ++generation;
+        state = GateState.Checking;
+        var allowed = await Grants.CanOpenEntryAsync(entry);
+        if (mine != generation) return;   // navigated elsewhere while this was being asked
+        state = allowed ? GateState.Open : GateState.Refused;
+    }
+
+    // An administrator's change reaches this tab when grants are fetched again.
+    private void OnPermissionsLoaded()
+    {
+        if (entry is null || state != GateState.Refused || !entry.IsAllowedBy(Grants)) return;
+        state = GateState.Open;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() => Grants.PermissionsLoaded -= OnPermissionsLoaded;
+}

@@ -1,0 +1,140 @@
+@* Page navigation, extracted from the report pages where the identical markup and the identical
+   TotalPages/PagesToShow/GoToPage arithmetic had been written out twice, byte for byte.
+
+   The component owns the arithmetic and the markup only; the current page stays with the caller,
+   because the caller is what has to re-fetch or re-slice when it moves. Renders as two flex
+   children (summary, then nav pushed right by ms-auto) so it drops straight into an existing
+   card-footer row. *@
+
+@if (TotalItems > 0)
+{
+    @if (ShowSummary)
+    {
+        <small class="text-muted">
+            Showing
+            <strong>@(((Page - 1) * PageSize) + 1)</strong>
+            –
+            <strong>@Math.Min(Page * PageSize, TotalItems)</strong>
+            of <strong>@TotalItems</strong>
+        </small>
+    }
+    <nav class="ms-auto" aria-label="@Label">
+        <ul class="pagination pagination-sm mb-0">
+            <li class="page-item @(Page == 1 ? "disabled" : "")">
+                <button type="button" class="page-link" @onclick="() => GoToPage(1)" aria-label="First"><i class="bi bi-chevron-double-left"></i></button>
+            </li>
+            <li class="page-item @(Page == 1 ? "disabled" : "")">
+                <button type="button" class="page-link" @onclick="() => GoToPage(Page - 1)" aria-label="Previous"><i class="bi bi-chevron-left"></i></button>
+            </li>
+            @foreach (var p in PagesToShow())
+            {
+                if (p == Ellipsis)
+                {
+                    <li class="page-item disabled"><span class="page-link">…</span></li>
+                }
+                else
+                {
+                    <li class="page-item @(p == Page ? "active" : "")">
+                        <button type="button" class="page-link" @onclick="() => GoToPage(p)">@p</button>
+                    </li>
+                }
+            }
+            <li class="page-item @(Page == TotalPages ? "disabled" : "")">
+                <button type="button" class="page-link" @onclick="() => GoToPage(Page + 1)" aria-label="Next"><i class="bi bi-chevron-right"></i></button>
+            </li>
+            <li class="page-item @(Page == TotalPages ? "disabled" : "")">
+                <button type="button" class="page-link" @onclick="() => GoToPage(TotalPages)" aria-label="Last"><i class="bi bi-chevron-double-right"></i></button>
+            </li>
+        </ul>
+    </nav>
+}
+
+<style>
+    /* Bootstrap's own pagination colours ignore the theme tokens, so a dark theme gets white
+       page links. Carried over from ViewReport, which had worked around it locally. */
+    .pagination .page-link {
+        color: var(--color-text);
+        background-color: var(--color-surface);
+        border-color: var(--color-border);
+        cursor: pointer;
+    }
+
+    .pagination .page-item.active .page-link {
+        background-color: var(--color-primary);
+        border-color: var(--color-primary);
+        color: #fff;
+    }
+
+    .pagination .page-link:hover {
+        background-color: var(--color-surface-alt);
+    }
+
+    .pagination .page-item.disabled .page-link {
+        color: var(--color-text-subtle);
+        background-color: var(--color-surface);
+        pointer-events: none;
+    }
+</style>
+
+@code {
+    /// <summary>Marks a gap in the page list. Not a page number, so it can never be navigated to.</summary>
+    private const int Ellipsis = -1;
+
+    [Parameter, EditorRequired]
+    public int CurrentPage { get; set; } = 1;
+
+    /// <summary>Rows across every page, not the number on this one.</summary>
+    [Parameter, EditorRequired]
+    public int TotalItems { get; set; }
+
+    [Parameter, EditorRequired]
+    public int PageSize { get; set; } = 25;
+
+    /// <summary>Raised with the requested page. Never raised for the page already shown.</summary>
+    [Parameter]
+    public EventCallback<int> OnPageChanged { get; set; }
+
+    /// <summary>Distinguishes this nav for screen readers when a page carries more than one.</summary>
+    [Parameter]
+    public string Label { get; set; } = "Pagination";
+
+    /// <summary>The "Showing 1 – 25 of 300" line. Off when the caller already states the count.</summary>
+    [Parameter]
+    public bool ShowSummary { get; set; } = true;
+
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling(TotalItems / (double)Math.Max(1, PageSize)));
+
+    // A caller that has just shrunk its result set can hand us a page that no longer exists;
+    // clamping here means it renders sensibly instead of highlighting nothing.
+    private int Page => Math.Clamp(CurrentPage, 1, TotalPages);
+
+    private IEnumerable<int> PagesToShow()
+    {
+        // Show first, last, current ± 2 with ellipsis markers.
+        var total = TotalPages;
+        var pages = new SortedSet<int> { 1, total };
+        for (var i = Page - 2; i <= Page + 2; i++)
+            if (i >= 1 && i <= total) pages.Add(i);
+
+        var result = new List<int>();
+        int? prev = null;
+        foreach (var p in pages)
+        {
+            if (prev.HasValue && p - prev.Value > 1) result.Add(Ellipsis);
+            result.Add(p);
+            prev = p;
+        }
+        return result;
+    }
+
+    private Task GoToPage(int p)
+    {
+        // Re-requesting the page the caller already holds costs a round-trip when it is
+        // server-paged, so swallow it here rather than in every caller. Compared against
+        // CurrentPage, not the clamped Page: a caller sitting on a page past the end is drawn as
+        // if it were on the last one, and comparing against that is what stopped the last page
+        // from ever being emitted to bring it back into range.
+        if (p < 1 || p > TotalPages || p == CurrentPage) return Task.CompletedTask;
+        return OnPageChanged.InvokeAsync(p);
+    }
+}

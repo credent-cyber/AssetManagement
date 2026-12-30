@@ -1,0 +1,744 @@
+@page "/announcements/manage"
+@using AssetManagement.Client.Modules.Announcements
+@using AssetManagement.Client.Services
+@using AssetManagement.Dto.Modules.Announcements
+@using Microsoft.AspNetCore.Authorization
+@using AssetManagement.Client.Modules.Security
+@using AssetManagement.Dto.RBAC
+@* Sign-in only; OnInitializedAsync checks announcements.publish, which every endpoint this page
+   calls requires. It used to demand the role names SuperAdmin/Admin/HR instead, so a role granted
+   publish could not open it, and an HR role without the grant opened it only to be refused
+   every save. *@
+@attribute [Authorize]
+@inject AnnouncementClient Client
+@inject RoleGrantClient Grants
+@inject IRoleService RoleService
+@inject ILogger<AnnouncementConfig> Logger
+
+<PageTitle>Manage Announcements</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="amg">
+    <div class="amg-head">
+        <div class="amg-title">
+            <span class="amg-ic"><i class="bi bi-megaphone-fill"></i></span>
+            <div>
+                <h3>Manage announcements</h3>
+                <span class="amg-sub">Draft, target and publish.</span>
+            </div>
+        </div>
+        <a href="/announcements" class="btn btn-sm btn-soft-primary"><i class="bi bi-arrow-left"></i> Back to feed</a>
+    </div>
+
+    @if (error is not null)
+    {
+        <div class="amg-note err"><i class="bi bi-exclamation-triangle"></i><span>@error</span><button @onclick="() => error = null"><i class="bi bi-x"></i></button></div>
+    }
+
+    <div class="amg-cols">
+        <!-- Editor -->
+        <div class="in-card">
+            <div class="in-head"><i class="bi bi-pencil-square"></i><h5>@(editing.Id == 0 ? "New announcement" : "Edit announcement")</h5></div>
+            <div class="in-body">
+                <EditForm Model="editing" OnValidSubmit="Save">
+                    <DataAnnotationsValidator />
+
+                    <div class="amg-field">
+                        <label>Title</label>
+                        <InputText class="form-control form-control-sm" @bind-Value="editing.Title" />
+                        <ValidationMessage For="() => editing.Title" />
+                    </div>
+
+                    <div class="amg-field">
+                        <label>Body</label>
+                        <InputTextArea class="form-control form-control-sm" rows="5" @bind-Value="editing.Body" />
+                        <ValidationMessage For="() => editing.Body" />
+                    </div>
+
+                    <div class="amg-field">
+                        <label>Audience</label>
+                        <div class="amg-everyone">
+                            <label class="amg-check">
+                                <InputCheckbox @bind-Value="editing.TargetsEveryone" />
+                                <span>Everyone</span>
+                            </label>
+                        </div>
+                        @if (!editing.TargetsEveryone)
+                        {
+                            @if (roles.Count == 0)
+                            {
+                                <small class="amg-muted">No roles available.</small>
+                            }
+                            else
+                            {
+                                <div class="amg-roles">
+                                    @foreach (var role in roles)
+                                    {
+                                        <button type="button" class="amg-rolechip @(IsTargeted(role) ? "on" : "")"
+                                                @onclick="() => ToggleRole(role, !IsTargeted(role))">
+                                            @role
+                                        </button>
+                                    }
+                                </div>
+                            }
+                        }
+                    </div>
+
+                    <div class="amg-field-row">
+                        <label class="amg-check">
+                            <InputCheckbox @bind-Value="editing.IsPinned" />
+                            <span>Pin to the top</span>
+                        </label>
+                        <div class="amg-expiry">
+                            <label>Expires</label>
+                            <InputDate class="form-control form-control-sm" @bind-Value="editing.ExpiresAt" />
+                        </div>
+                    </div>
+
+                    <div class="amg-field">
+                        <label>Attachments <span class="amg-muted">optional</span></label>
+
+                        @* Already stored against this announcement. Removing one deletes the file. *@
+                        @if (editing.Id != 0 && editing.Attachments.Count > 0)
+                        {
+                            <div class="amg-files">
+                                @foreach (var file in editing.Attachments)
+                                {
+                                    <div class="amg-file">
+                                        <span class="amg-file-ic @AttachmentDisplay.Tone(file.FileName)"><i class="bi @AttachmentDisplay.Icon(file.FileName)"></i></span>
+                                        <div class="amg-file-tx">
+                                            <span class="amg-file-name">@file.FileName</span>
+                                            <span class="amg-file-size">@AttachmentDisplay.Size(file.SizeBytes)</span>
+                                        </div>
+                                        <button type="button" class="amg-file-x" title="Remove this attachment"
+                                                disabled="@(_busyKey is not null)" @onclick="() => RemoveSaved(file)">
+                                            @if (_busyKey == $"delfile-{file.Id}")
+                                            {
+                                                <span class="btn-dots"><span></span><span></span><span></span></span>
+                                            }
+                                            else
+                                            {
+                                                <i class="bi bi-x-lg"></i>
+                                            }
+                                        </button>
+                                    </div>
+                                }
+                            </div>
+                        }
+
+                        @* Picked but not uploaded yet — they go up with the next save. *@
+                        @if (pending.Count > 0)
+                        {
+                            <div class="amg-files">
+                                @foreach (var file in pending)
+                                {
+                                    <div class="amg-file new">
+                                        <span class="amg-file-ic @AttachmentDisplay.Tone(file.Name)"><i class="bi @AttachmentDisplay.Icon(file.Name)"></i></span>
+                                        <div class="amg-file-tx">
+                                            <span class="amg-file-name">@file.Name</span>
+                                            <span class="amg-file-size">@AttachmentDisplay.Size(file.Size) &middot; not uploaded yet</span>
+                                        </div>
+                                        <button type="button" class="amg-file-x" title="Don't attach this one"
+                                                disabled="@saving" @onclick="() => pending.Remove(file)"><i class="bi bi-x-lg"></i></button>
+                                    </div>
+                                }
+                            </div>
+                        }
+
+                        @* Keyed so picking the same file twice in a row still raises OnChange — the
+                           input keeps its value otherwise and the second pick is silently ignored. *@
+                        <InputFile @key="pickerKey" class="form-control form-control-sm" multiple
+                                   accept="@AnnouncementAttachmentLimits.Accept" OnChange="OnFilesPicked" />
+                        <small class="amg-muted">
+                            @AnnouncementAttachmentLimits.Description &middot;
+                            up to @(AnnouncementAttachmentLimits.MaxFileBytes / (1024 * 1024)) MB each,
+                            @AnnouncementAttachmentLimits.MaxCount files,
+                            @(AnnouncementAttachmentLimits.MaxTotalBytes / (1024 * 1024)) MB in total
+                        </small>
+                    </div>
+
+                    <label class="amg-check amg-emailrow">
+                        <InputCheckbox @bind-Value="editing.SendEmail" />
+                        <span><i class="bi bi-envelope"></i> Also email the audience when published</span>
+                    </label>
+
+                    <div class="amg-actions">
+                        <button type="submit" class="btn btn-primary btn-sm" disabled="@saving">
+                            @if (_busyKey == "save")
+                            {
+                                <span class="btn-dots"><span></span><span></span><span></span></span>
+                            }
+                            else
+                            {
+                                <i class="bi bi-check2"></i> @(editing.Id == 0 ? "Create draft" : "Save changes")
+                            }
+                        </button>
+                        <button type="button" class="btn btn-success btn-sm" disabled="@saving" @onclick="SaveAndPublish">
+                            @if (_busyKey == "savepublish")
+                            {
+                                <span class="btn-dots"><span></span><span></span><span></span></span>
+                            }
+                            else
+                            {
+                                <i class="bi bi-send-fill"></i> @(editing.SendEmail ? "Save, publish & email" : "Save & publish")
+                            }
+                        </button>
+                        @if (editing.Id != 0)
+                        {
+                            <button type="button" class="btn btn-soft-primary btn-sm" @onclick="NewDraft"><i class="bi bi-plus-lg"></i> New</button>
+                        }
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+
+        <!-- List -->
+        <div class="in-card">
+            <div class="in-head"><i class="bi bi-collection"></i><h5>All announcements</h5></div>
+            @if (loading)
+            {
+                <div class="in-body"><div class="loader-container"><div class="loader-progress"></div></div></div>
+            }
+            else
+            {
+                <NexGrid TItem="Announcement"
+                         Caption="Announcements"
+                         Items="all"
+                         Columns="columns"
+                         RowKey="a => a.Id"
+                         Actions="actions"
+                         OnAction="HandleAction"
+                         Flat="true"
+                         SearchPlaceholder="Search announcements…"
+                         EmptyText="Nothing here yet. Create a draft on the left."
+                         ExportFileName="Announcements"
+                         StorageKey="grid.announcements" />
+            }
+        </div>
+    </div>
+
+    <!-- Automated wish messages (birthday / anniversary) -->
+    <div class="in-card amg-greet">
+        <div class="in-head">
+            <i class="bi bi-gift"></i><h5>Automated wish messages</h5>
+            <span class="amg-greet-hint ms-auto">Placeholders: <code>{Name}</code> <code>{Years}</code> <code>{YearsLabel}</code></span>
+        </div>
+        <div class="in-body">
+            @if (greet is null)
+            {
+                <div class="loader-container"><div class="loader-progress"></div></div>
+            }
+            else
+            {
+                <div class="amg-greet-grid">
+                    <div class="amg-greet-col">
+                        <div class="amg-greet-h"><i class="bi bi-cake2-fill"></i> Birthday</div>
+                        <label>Email subject</label>
+                        <input class="form-control form-control-sm" @bind="greet.BirthdayEmailSubject" />
+                        <label>Email message</label>
+                        <textarea class="form-control form-control-sm" rows="3" @bind="greet.BirthdayEmailBody"></textarea>
+                        <label>WhatsApp message</label>
+                        <textarea class="form-control form-control-sm" rows="4" @bind="greet.BirthdayWhatsApp"></textarea>
+                    </div>
+                    <div class="amg-greet-col">
+                        <div class="amg-greet-h"><i class="bi bi-award-fill"></i> Work anniversary</div>
+                        <label>Email subject</label>
+                        <input class="form-control form-control-sm" @bind="greet.AnniversaryEmailSubject" />
+                        <label>Email message</label>
+                        <textarea class="form-control form-control-sm" rows="3" @bind="greet.AnniversaryEmailBody"></textarea>
+                        <label>WhatsApp message</label>
+                        <textarea class="form-control form-control-sm" rows="4" @bind="greet.AnniversaryWhatsApp"></textarea>
+                    </div>
+                </div>
+                <div class="amg-greet-foot">
+                    @if (greetFlash is not null) { <span class="amg-greet-ok"><i class="bi bi-check-circle-fill"></i> @greetFlash</span> }
+                    <button class="btn btn-primary btn-sm" disabled="@(_busyKey is not null)" @onclick="SaveGreetings">
+                        @if (_busyKey == "greet") { <span class="btn-dots"><span></span><span></span><span></span></span> }
+                        else { <i class="bi bi-check2"></i> <text>Save messages</text> }
+                    </button>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+<style>
+    .amg { padding: 4px 2px 20px; }
+    .amg-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }
+    .amg-title { display:flex; align-items:center; gap:12px; }
+    .amg-ic { width:40px; height:40px; border-radius:11px; background:var(--color-primary-soft); color:var(--color-primary);
+        display:flex; align-items:center; justify-content:center; font-size:18px; }
+    .amg-title h3 { margin:0; font-size:1.2rem; font-weight:800; letter-spacing:-.3px; color:var(--color-text); }
+    .amg-sub { font-size:12.5px; color:var(--color-text-subtle); }
+
+    .amg-note { display:flex; align-items:center; gap:9px; border-radius:var(--radius-lg); padding:10px 14px; margin-bottom:12px;
+        font-size:13px; background:var(--color-danger-soft); color:#b91c1c; border:1px solid #fecaca; }
+    .amg-note button { margin-left:auto; border:none; background:transparent; color:inherit; cursor:pointer; }
+
+    .amg-cols { display:grid; grid-template-columns:minmax(0,0.85fr) minmax(0,1.15fr); gap:14px; align-items:start; }
+    @@media (max-width: 900px) { .amg-cols { grid-template-columns:1fr; } }
+
+    .in-card { background:var(--color-surface); border:1px solid var(--color-border); border-radius:14px; box-shadow:var(--shadow-xs); overflow:hidden; }
+    .in-head { display:flex; align-items:center; gap:9px; padding:12px 16px; border-bottom:1px solid var(--color-border); }
+    .in-head i { color:var(--color-primary); font-size:15px; }
+    .in-head h5 { margin:0; font-size:14px; font-weight:700; color:var(--color-text); }
+    .in-body { padding:14px 16px; }
+
+    .amg-field { margin-bottom:12px; }
+    .amg-field > label { display:block; font-size:.78rem; font-weight:500; color:var(--color-text-muted); margin-bottom:.25rem; }
+    .amg-muted { color:var(--color-text-subtle); font-size:12px; }
+    .amg-everyone { margin-bottom:8px; }
+    .amg-check { display:inline-flex; align-items:center; gap:7px; font-size:13px; color:var(--color-text); cursor:pointer; margin:0; }
+    .amg-roles { display:flex; flex-wrap:wrap; gap:6px; }
+    .amg-rolechip { border:1px solid var(--color-border-strong); background:var(--color-surface); color:var(--color-text-muted);
+        border-radius:99px; padding:4px 12px; font-size:12px; font-weight:600; cursor:pointer; transition:all .12s; }
+    .amg-rolechip:hover { border-color:var(--color-primary); color:var(--color-primary); }
+    .amg-rolechip.on { background:var(--color-primary); border-color:var(--color-primary); color:#fff; }
+
+    .amg-field-row { display:flex; align-items:flex-end; justify-content:space-between; gap:12px; margin-bottom:14px; }
+    .amg-emailrow { margin-bottom:14px; padding:9px 11px; border:1px dashed var(--color-border-strong); border-radius:10px; background:var(--color-surface-alt); }
+    .amg-emailrow i { color:var(--color-primary); margin-right:2px; }
+    .amg-expiry label { display:block; font-size:.78rem; font-weight:500; color:var(--color-text-muted); margin-bottom:.25rem; }
+    .amg-expiry .form-control { max-width:160px; }
+    .amg-actions { display:flex; gap:8px; }
+
+    /* Attachments */
+    .amg-files { display:flex; flex-direction:column; gap:6px; margin-bottom:8px; }
+    .amg-file { display:flex; align-items:center; gap:9px; padding:6px 9px; border:1px solid var(--color-border);
+        border-radius:10px; background:var(--color-surface-alt); }
+    .amg-file.new { border-style:dashed; border-color:var(--color-primary); }
+    .amg-file-ic { width:26px; height:26px; flex-shrink:0; border-radius:7px; display:flex; align-items:center;
+        justify-content:center; font-size:13px; color:#fff; background:var(--color-text-subtle); }
+    .amg-file-ic.pdf { background:#dc2626; } .amg-file-ic.doc { background:#2563eb; }
+    .amg-file-ic.xls { background:#16a34a; } .amg-file-ic.img { background:#7c3aed; }
+    .amg-file-tx { flex:1; min-width:0; display:flex; flex-direction:column; }
+    .amg-file-name { font-size:12.5px; font-weight:600; color:var(--color-text);
+        white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .amg-file-size { font-size:10.5px; color:var(--color-text-subtle); }
+    .amg-file-x { border:none; background:transparent; color:var(--color-text-subtle); cursor:pointer; font-size:12px; padding:2px 4px; }
+    .amg-file-x:hover { color:var(--color-danger); }
+    .amg-clip { display:inline-flex; align-items:center; gap:2px; margin-left:6px; font-size:11px;
+        font-weight:600; color:var(--color-text-subtle); }
+
+    .amg-empty { color:var(--color-text-subtle); font-size:13px; padding:22px; text-align:center; }
+    .ta-end { text-align:right; }
+    .amg-rowtitle { font-weight:600; }
+    .amg-pin { color:var(--color-warning); margin-right:5px; }
+    .amg-rowactions { white-space:nowrap; }
+    .amg-link { border:none; background:transparent; color:var(--color-text-subtle); cursor:pointer; font-size:14px; padding:2px 5px; }
+    .amg-link:hover { color:var(--color-primary); }
+    .amg-link.ok:hover { color:var(--color-success); }
+    .amg-link.danger:hover { color:var(--color-danger); }
+    .badge { border-radius:999px; font-weight:500; }
+
+    .amg-greet { margin-top:14px; }
+    .amg-greet-hint { font-size:11px; color:var(--color-text-subtle); font-weight:500; }
+    .amg-greet-hint code { background:var(--color-surface-alt); padding:1px 5px; border-radius:5px; color:var(--color-primary); font-size:10.5px; }
+    .amg-greet-grid { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+    @@media (max-width: 800px) { .amg-greet-grid { grid-template-columns:1fr; } }
+    .amg-greet-col { display:flex; flex-direction:column; gap:5px; }
+    .amg-greet-col label { font-size:11.5px; font-weight:600; color:var(--color-text-muted); margin-top:7px; }
+    .amg-greet-h { font-size:13px; font-weight:700; color:var(--color-text); display:flex; align-items:center; gap:7px; padding-bottom:7px; border-bottom:1px solid var(--color-border); }
+    .amg-greet-h i { color:var(--color-primary); }
+    .amg-greet-foot { display:flex; align-items:center; justify-content:flex-end; gap:12px; margin-top:15px; }
+    .amg-greet-ok { font-size:12px; color:var(--color-success); font-weight:600; display:inline-flex; align-items:center; gap:5px; }
+</style>
+
+@code {
+    private List<Announcement> all = new();
+
+    private static readonly IReadOnlyList<NexGridColumn<Announcement>> columns = new NexGridColumn<Announcement>[]
+    {
+        new("Title", a => a.Title) { MinWidth = 220 },
+        new("Pinned", a => a.IsPinned) { FilterOptions = NexGridColumn<Announcement>.YesNo, Align = NexGridAlign.Center, Width = 90 },
+        new("Attachments", a => a.Attachments.Count) { Align = NexGridAlign.Center, Width = 110 },
+        new("Status", a => a.Status)
+        {
+            Kind = NexGridCellKind.Badge,
+            BadgeClass = a => StatusClass(a.Status),
+            FilterOptions = Enum.GetNames<AnnouncementStatus>()
+        },
+        new("Audience", a => Audience(a)) { MinWidth = 160 },
+    };
+
+    // What the old row offered, by status: edit and archive until archived, publish while a draft,
+    // and permanent delete only once archived — it also takes the attachment files off disk.
+    private static readonly IReadOnlyList<NexGridAction<Announcement>> actions = new NexGridAction<Announcement>[]
+    {
+        new("edit", "Edit", "bi bi-pencil") { CssClass = "btn-outline-primary", Visible = a => a.Status != AnnouncementStatus.Archived },
+        new("publish", "Publish", "bi bi-send") { CssClass = "btn-outline-success", Visible = a => a.Status == AnnouncementStatus.Draft },
+        new("archive", "Archive", "bi bi-archive") { CssClass = "btn-outline-warning", Visible = a => a.Status != AnnouncementStatus.Archived },
+        new("delete", "Delete permanently", "bi bi-trash") { CssClass = "btn-outline-danger", Visible = a => a.Status == AnnouncementStatus.Archived },
+    };
+
+    private async Task HandleAction(NexGridActionArgs<Announcement> args)
+    {
+        // The old buttons disabled themselves while anything was in flight; grid buttons cannot,
+        // so a second click is ignored here instead.
+        if (_busyKey is not null) return;
+        switch (args.Key)
+        {
+            case "edit": await Edit(args.Item.Id); break;
+            case "publish": await Publish(args.Item.Id); break;
+            case "archive": await Archive(args.Item.Id); break;
+            case "delete": await Delete(args.Item.Id); break;
+        }
+    }
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Announcements", Url = "/announcements" },
+        new ClientBreadcrumbItem { Text = "Manage Announcements", IsActive = true }
+    };
+    private List<string> roles = new();
+    private Announcement editing = new();
+    private bool loading = true;
+    private bool saving;
+    private string? _busyKey;
+    private string? error;
+    private GreetingSettingsDto? greet;
+    private string? greetFlash;
+
+    // Picked in the browser but not yet on the server — they go up on the next save, because an
+    // attachment needs an announcement id to hang off and a new draft does not have one yet.
+    private List<IBrowserFile> pending = new();
+    private int pickerKey;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await Grants.CanOpenAsync(Permissions.Announcements.Publish))
+        {
+            NavigationManager.NavigateTo("/unauthorized");
+            return;
+        }
+
+        try
+        {
+            roles = (await RoleService.GetRoles())
+                .Select(r => r.Name)
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .OrderBy(n => n)
+                .ToList()!;
+        }
+        catch (Exception ex)
+        {
+            // Without roles you can still publish to everyone, so degrade rather than block.
+            Logger.LogError(ex, "Could not load the role list for announcement targeting.");
+            error = "The role list could not be loaded, so only 'Everyone' can be targeted.";
+        }
+
+        await Reload();
+        try { greet = await Client.GetGreetingSettingsAsync(); }
+        catch (Exception ex) { Logger.LogError(ex, "Could not load greeting settings."); }
+    }
+
+    private async Task SaveGreetings()
+    {
+        if (greet is null) return;
+        _busyKey = "greet"; greetFlash = null; error = null;
+        try
+        {
+            var err = await Client.SaveGreetingSettingsAsync(greet);
+            if (err is null) greetFlash = "Wish messages saved.";
+            else error = err;
+        }
+        finally
+        {
+            _busyKey = null;
+        }
+    }
+
+    private async Task Reload()
+    {
+        loading = true;
+        try
+        {
+            all = await Client.GetAllAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not load announcements.");
+            error = "The announcement list could not be loaded.";
+        }
+        loading = false;
+    }
+
+    private bool IsTargeted(string role) =>
+        editing.Audiences.Any(a => a.RoleName == role);
+
+    private void ToggleRole(string role, bool selected)
+    {
+        if (selected)
+        {
+            if (!IsTargeted(role))
+                editing.Audiences.Add(new AnnouncementAudience { RoleName = role });
+        }
+        else
+        {
+            editing.Audiences.RemoveAll(a => a.RoleName == role);
+        }
+    }
+
+    private void NewDraft()
+    {
+        editing = new Announcement();
+        pending.Clear();
+    }
+
+    private async Task Edit(int id)
+    {
+        _busyKey = $"edit-{id}";
+        try
+        {
+            var found = await Client.GetAsync(id);
+            if (found is not null)
+            {
+                editing = found;
+                // Anything picked for the previous draft is not this one's.
+                pending.Clear();
+            }
+        }
+        finally
+        {
+            _busyKey = null;
+        }
+    }
+
+    // --- attachments ---
+
+    /// <summary>
+    /// Vets a picked file against the same limits the server enforces, so the author is told now
+    /// rather than after a 25 MB upload. The server re-checks all of it — including the bytes, which
+    /// nothing here can see.
+    /// </summary>
+    private void OnFilesPicked(InputFileChangeEventArgs e)
+    {
+        error = null;
+
+        foreach (var file in e.GetMultipleFiles(AnnouncementAttachmentLimits.MaxCount))
+        {
+            if (!AnnouncementAttachmentLimits.IsAllowed(file.Name))
+            {
+                error = $"\"{file.Name}\" is not an accepted type. Attach {AnnouncementAttachmentLimits.Description}.";
+                continue;
+            }
+
+            if (file.Size > AnnouncementAttachmentLimits.MaxFileBytes)
+            {
+                error = $"\"{file.Name}\" is larger than the {AnnouncementAttachmentLimits.MaxFileBytes / (1024 * 1024)} MB limit for one file.";
+                continue;
+            }
+
+            if (editing.Attachments.Count + pending.Count >= AnnouncementAttachmentLimits.MaxCount)
+            {
+                error = $"An announcement can carry at most {AnnouncementAttachmentLimits.MaxCount} attachments.";
+                break;
+            }
+
+            if (TotalBytes() + file.Size > AnnouncementAttachmentLimits.MaxTotalBytes)
+            {
+                error = $"The attachments come to more than the {AnnouncementAttachmentLimits.MaxTotalBytes / (1024 * 1024)} MB total for one announcement.";
+                break;
+            }
+
+            pending.Add(file);
+        }
+
+        // Reset the input so re-picking the same file is noticed.
+        pickerKey++;
+    }
+
+    private long TotalBytes() =>
+        editing.Attachments.Sum(a => a.SizeBytes) + pending.Sum(f => f.Size);
+
+    /// <summary>Uploads whatever is pending against a saved announcement. Returns an error to show,
+    /// or null. The announcement itself is already saved by this point, so a failure here is
+    /// reported without throwing away the text.</summary>
+    private async Task<string?> UploadPending()
+    {
+        if (pending.Count == 0 || editing.Id == 0) return null;
+
+        var parts = new List<(string, string, Stream)>();
+        try
+        {
+            foreach (var file in pending)
+                parts.Add((file.Name, file.ContentType,
+                    file.OpenReadStream(AnnouncementAttachmentLimits.MaxFileBytes)));
+
+            var (saved, failure) = await Client.UploadAttachmentsAsync(editing.Id, parts);
+            if (failure is not null) return failure;
+
+            // The server's list is authoritative — it renamed nothing but it did decide the sizes
+            // and types that were actually stored.
+            if (saved is not null)
+                editing.Attachments = saved.Select(a => new AnnouncementAttachment
+                {
+                    Id = a.Id,
+                    AnnouncementId = editing.Id,
+                    FileName = a.FileName,
+                    ContentType = a.ContentType,
+                    SizeBytes = a.SizeBytes
+                }).ToList();
+
+            pending.Clear();
+            return null;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not upload announcement attachments.");
+            return "The attachments could not be uploaded. The announcement itself was saved.";
+        }
+        finally
+        {
+            foreach (var (_, _, stream) in parts) stream.Dispose();
+        }
+    }
+
+    private async Task RemoveSaved(AnnouncementAttachment file)
+    {
+        error = null;
+        _busyKey = $"delfile-{file.Id}";
+        try
+        {
+            var failure = await Client.DeleteAttachmentAsync(editing.Id, file.Id);
+            if (failure is not null) { error = failure; return; }
+            editing.Attachments.Remove(file);
+            await Reload();
+        }
+        finally
+        {
+            _busyKey = null;
+        }
+    }
+
+    private async Task Save()
+    {
+        // Mirrors the server rule so the author is told before the round-trip, not after.
+        if (!editing.TargetsEveryone && editing.Audiences.Count == 0)
+        {
+            error = "Choose at least one role, or target everyone.";
+            return;
+        }
+
+        saving = true;
+        _busyKey = "save";
+        error = null;
+        try
+        {
+            var (saved, failure) = await Client.SaveAsync(editing);
+            if (failure is not null) { error = failure; return; }
+            if (saved is not null) editing = saved;
+
+            // After the save, because an attachment needs an announcement id to hang off.
+            error = await UploadPending();
+            await Reload();
+        }
+        finally
+        {
+            saving = false;
+            _busyKey = null;
+        }
+    }
+
+    private async Task Publish(int id)
+    {
+        error = null;
+        _busyKey = $"pub-{id}";
+        try
+        {
+            var (_, failure) = await Client.PublishAsync(id);
+            if (failure is not null) { error = failure; return; }
+            await Reload();
+        }
+        finally
+        {
+            _busyKey = null;
+        }
+    }
+
+    /// <summary>The one-go path: save the draft, then publish it immediately (emailing the audience
+    /// too when "Also email" is ticked). This is the "message everyone in one go" flow.</summary>
+    private async Task SaveAndPublish()
+    {
+        if (!editing.TargetsEveryone && editing.Audiences.Count == 0)
+        {
+            error = "Choose at least one role, or target everyone.";
+            return;
+        }
+
+        saving = true;
+        _busyKey = "savepublish";
+        error = null;
+        try
+        {
+            var (saved, failure) = await Client.SaveAsync(editing);
+            if (failure is not null) { error = failure; return; }
+            if (saved is not null) editing = saved;
+
+            // Attachments before publish: publishing pushes the item to every reader's feed, and a
+            // pushed item that arrives without its files would need a refresh to grow them.
+            var uploadError = await UploadPending();
+            if (uploadError is not null) { error = uploadError; await Reload(); return; }
+
+            var (_, publishError) = await Client.PublishAsync(editing.Id);
+            if (publishError is not null) { error = publishError; return; }
+
+            NewDraft();
+            await Reload();
+        }
+        finally
+        {
+            saving = false;
+            _busyKey = null;
+        }
+    }
+
+    private async Task Archive(int id)
+    {
+        error = null;
+        _busyKey = $"arch-{id}";
+        try
+        {
+            var failure = await Client.ArchiveAsync(id);
+            if (failure is not null) { error = failure; return; }
+            if (editing.Id == id) NewDraft();
+            await Reload();
+        }
+        finally
+        {
+            _busyKey = null;
+        }
+    }
+
+    /// <summary>Permanent, and takes the attachment files with it. Offered only on archived items.</summary>
+    private async Task Delete(int id)
+    {
+        error = null;
+        _busyKey = $"del-{id}";
+        try
+        {
+            var failure = await Client.DeleteAsync(id);
+            if (failure is not null) { error = failure; return; }
+            if (editing.Id == id) NewDraft();
+            await Reload();
+        }
+        finally
+        {
+            _busyKey = null;
+        }
+    }
+
+    private static string StatusClass(AnnouncementStatus status) => status switch
+    {
+        AnnouncementStatus.Published => "bg-success",
+        AnnouncementStatus.Draft => "bg-secondary",
+        _ => "bg-light text-dark"
+    };
+
+    private static string Audience(Announcement item) =>
+        item.TargetsEveryone
+            ? "Everyone"
+            : item.Audiences.Count == 0
+                ? "Nobody selected"
+                : string.Join(", ", item.Audiences.Select(a => a.RoleName));
+}

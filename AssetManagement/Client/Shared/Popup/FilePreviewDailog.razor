@@ -1,0 +1,43 @@
+@inject IJSRuntime JSRuntime
+
+@if (Show)
+{
+    <div class="dialog-container">
+        <div id="fileView" class="dialog dialog-wide" style="overflow: hidden;">
+            <div id="fullScreenPopupId" class="card">
+                <div class="card-header bg-secondary" style="padding: 10px 14px; display: flex; align-items: center; gap: 0.5rem;">
+                    <h5>@Title</h5>
+                    <div class="ms-auto d-flex align-items-center gap-2">
+                        <a @onclick="ToggleFullScreen" title="Toggle Full Screen" class="dialog-close-btn">
+                            <i class="bi bi-arrows-fullscreen" aria-hidden="true"></i>
+                        </a>
+                        <a @onclick="Close" title="Close" class="dialog-close-btn">
+                            <i class="bi bi-x-lg" aria-hidden="true"></i>
+                        </a>
+                    </div>
+                </div>
+
+                <div class="card-body" style="max-height: 80vh; overflow: auto;">
+                    @ChildContent
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public RenderFragment ChildContent { get; set; }
+    [Parameter] public bool Show { get; set; }
+    [Parameter] public string Title { get; set; }
+    [Parameter] public EventCallback<bool> ClosePreview { get; set; }
+
+    private async Task Close()
+    {
+        await ClosePreview.InvokeAsync(false);
+    }
+
+    private async Task ToggleFullScreen()
+    {
+        await JSRuntime.InvokeVoidAsync("openFullscreen", "fileView");
+    }
+}

@@ -1,0 +1,981 @@
+@page "/reports"
+@page "/report/{Id:int}"
+
+@using AssetManagement.Client.Client
+@using AssetManagement.Client.Pages.GridComponent
+@using AssetManagement.Client.Shared.Popup
+@using AssetManagement.Dto.Models
+@using AssetManagement.Dto
+@inject AppClient client
+@inject ILogger<ViewReport> logger
+@inject IJSRuntime JSRuntime
+@inject NavigationManager NavigationManager
+@attribute [Authorize]
+
+<Breadcrumb Items="breadcrumbItems" />
+
+@if (loadFailed)
+{
+    <DataUnavailable Title="Reports can't be opened"
+                     Message="The employee, company and asset lists reports are built from couldn't be loaded — your access may not cover them. Refresh to try again, and ask an administrator if it keeps happening." />
+}
+else
+{
+<div class="report-form">
+
+    <!-- HEADER -->
+    <div class="pg-head">
+        <div class="pg-head-l">
+            <span class="pg-head-ic"><i class="bi bi-bar-chart-line-fill"></i></span>
+            <div class="pg-head-t">
+                <h3>Reports</h3>
+                <span class="pg-head-sub">Generate Employee &amp; Asset insights with filters.</span>
+            </div>
+        </div>
+
+        <div class="pg-head-actions btn-group" role="tablist" aria-label="Report type">
+            <button class="btn btn-sm btn-pill @(SelectedOption == "Employeebtn" ? "btn-primary" : "btn-outline-primary")"
+                    type="button" role="tab" aria-selected="@(SelectedOption == "Employeebtn")"
+                    @onclick="SwitchToEmployee">
+                <i class="bi bi-person"></i> Employee
+            </button>
+            <button class="btn btn-sm btn-pill @(SelectedOption == "Assetbtn" ? "btn-primary" : "btn-outline-primary")"
+                    type="button" role="tab" aria-selected="@(SelectedOption == "Assetbtn")"
+                    @onclick="SwitchToAsset">
+                <i class="bi bi-laptop"></i> Asset
+            </button>
+            <a class="btn btn-sm btn-pill btn-outline-primary" role="tab" href="/reports/allocation-log">
+                <i class="bi bi-clipboard-data"></i> Allocation Log
+            </a>
+        </div>
+    </div>
+
+    <!-- FILTERS CARD (compact) -->
+    <div class="card mb-2">
+        <div class="card-header d-flex align-items-center py-2">
+            <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none me-2"
+                    @onclick="() => filtersOpen = !filtersOpen" title="Toggle filters">
+                <i class="bi @(filtersOpen ? "bi-chevron-down" : "bi-chevron-right")"></i>
+            </button>
+            <strong>Filters</strong>
+            <span class="text-muted ms-2" style="font-size: 0.78rem;">@(FilterSummary())</span>
+            <div class="ms-auto d-flex gap-1">
+                <button type="button" class="btn btn-sm btn-primary" @onclick="ViewReportData" title="Apply filters and load report">
+                    <i class="bi bi-search"></i> View
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-secondary"
+                        @onclick="@(SelectedOption == "Employeebtn" ? ClearFilter : ClearAssetFilter)" title="Reset all filters">
+                    <i class="bi bi-eraser"></i> Clear
+                </button>
+            </div>
+        </div>
+
+        @if (filtersOpen)
+        {
+            <div class="card-body py-2">
+                @if (SelectedOption == "Employeebtn")
+                {
+                    <EditForm Model="employeeModel">
+                        <div class="row g-2">
+                            <div class="col-sm-6 col-md-3">
+                                <label class="form-label small mb-1">Company</label>
+                                <DropdownSelect T="string" @bind-Value="selectedSourceCompanyCode"
+                                                DataSource="CompanyDropdown" EmptyText="Select" Css="form-select form-select-sm" />
+                            </div>
+                            <div class="col-sm-6 col-md-3">
+                                <label class="form-label small mb-1">Job Profile</label>
+                                <DropdownSelect T="string" @bind-Value="selectedJobProfile"
+                                                DataSource="JobProfileDropdown" EmptyText="Select" Css="form-select form-select-sm" />
+                            </div>
+                            <div class="col-sm-6 col-md-3">
+                                <label class="form-label small mb-1">Manager</label>
+                                <DropdownSelect T="string" @bind-Value="selectedManager"
+                                                DataSource="ManagerDropdown" EmptyText="Select" Css="form-select form-select-sm" />
+                            </div>
+                            <div class="col-sm-6 col-md-3">
+                                <label class="form-label small mb-1">Office Branch</label>
+                                <DropdownSelect T="string" @bind-Value="selectedBranch"
+                                                DataSource="BranchDropdown" EmptyText="Select" Css="form-select form-select-sm" />
+                            </div>
+
+                            <div class="col-md-6 col-lg-4">
+                                <label class="form-label small mb-1">Skills</label>
+                                <HxMultiSelect TItem="string" TValue="string" Data="SkillOptions"
+                                               Value="@selectedSkills" ValueChanged="OnSkillsChanged"
+                                               ValueExpression="@(() => selectedSkills)"
+                                               TextSelector="@(s => s)" ValueSelector="@(s => s)"
+                                               EmptyText="Any" NullDataText="Loading..." />
+                            </div>
+                            <div class="col-md-6 col-lg-4">
+                                <label class="form-label small mb-1">Join Date</label>
+                                <div class="input-group input-group-sm">
+                                    <input type="date" class="form-control" @bind="joinDateStart" />
+                                    <span class="input-group-text">to</span>
+                                    <input type="date" class="form-control" @bind="joinDateEnd" />
+                                </div>
+                            </div>
+                            <div class="col-md-12 col-lg-4">
+                                <label class="form-label small mb-1">Status</label>
+                                <InputRadioGroup @bind-Value="selectedEmployeeStatus">
+                                    <div class="d-flex flex-wrap gap-2 align-items-center" style="padding-top: 2px;">
+                                        <label class="form-check form-check-inline mb-0">
+                                            <InputRadio class="form-check-input" Value="@("All")" />
+                                            <span class="form-check-label small">All</span>
+                                        </label>
+                                        <label class="form-check form-check-inline mb-0">
+                                            <InputRadio class="form-check-input" Value="@("Active")" />
+                                            <span class="form-check-label small">Active</span>
+                                        </label>
+                                        <label class="form-check form-check-inline mb-0">
+                                            <InputRadio class="form-check-input" Value="@("Resigned")" />
+                                            <span class="form-check-label small">Resigned</span>
+                                        </label>
+                                    </div>
+                                </InputRadioGroup>
+                            </div>
+
+                            @if (selectedEmployeeStatus == "Resigned")
+                            {
+                                <div class="col-md-6 col-lg-4">
+                                    <label class="form-label small mb-1">Resign Date</label>
+                                    <div class="input-group input-group-sm">
+                                        <input type="date" class="form-control" @bind="resignDateStart" />
+                                        <span class="input-group-text">to</span>
+                                        <input type="date" class="form-control" @bind="resignDateEnd" />
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </EditForm>
+                }
+                else if (SelectedOption == "Assetbtn")
+                {
+                    <EditForm Model="employeeModel">
+                        <div class="row g-2">
+                            <div class="col-sm-6 col-md-3">
+                                <label class="form-label small mb-1">Company</label>
+                                <DropdownSelect T="string" @bind-Value="selectedSourceCompanyForAssetCode"
+                                                DataSource="CompanyDropdown" EmptyText="Select" Css="form-select form-select-sm" />
+                            </div>
+                            <div class="col-sm-6 col-md-3">
+                                <label class="form-label small mb-1">Asset Type</label>
+                                <DropdownSelect T="string" @bind-Value="selectedAssetType"
+                                                DataSource="AssetTypeDropdown" EmptyText="Select" Css="form-select form-select-sm" />
+                            </div>
+                            <div class="col-sm-6 col-md-3">
+                                <label class="form-label small mb-1">Brand</label>
+                                <DropdownSelect T="string" @bind-Value="selectedAssetBrand"
+                                                DataSource="AssetBrandDropdown" EmptyText="Select" Css="form-select form-select-sm" />
+                            </div>
+                            <div class="col-sm-6 col-md-3">
+                                <label class="form-label small mb-1">Model</label>
+                                <DropdownSelect T="string" @bind-Value="selectedAssetModel"
+                                                DataSource="AssetModelDropdown" EmptyText="Select" Css="form-select form-select-sm" />
+                            </div>
+
+                            <div class="col-sm-6 col-md-3">
+                                <label class="form-label small mb-1">Allocation</label>
+                                <InputSelect @bind-Value="allocationStatus" class="form-select form-select-sm">
+                                    <option value="All">All</option>
+                                    <option value="Free">Free</option>
+                                    <option value="Allocated">Allocated</option>
+                                </InputSelect>
+                            </div>
+                            <div class="col-md-6 col-lg-4">
+                                <label class="form-label small mb-1">Acquire Date</label>
+                                <div class="input-group input-group-sm">
+                                    <input type="date" class="form-control" @bind="aquireDateStart" />
+                                    <span class="input-group-text">to</span>
+                                    <input type="date" class="form-control" @bind="aquireDateEnd" />
+                                </div>
+                            </div>
+                            <div class="col-md-6 col-lg-4">
+                                <label class="form-label small mb-1">Discard Date</label>
+                                <div class="input-group input-group-sm">
+                                    <input type="date" class="form-control" @bind="discardDateStart" />
+                                    <span class="input-group-text">to</span>
+                                    <input type="date" class="form-control" @bind="discardDateEnd" />
+                                </div>
+                            </div>
+                        </div>
+                    </EditForm>
+                }
+            </div>
+        }
+    </div>
+
+    <!-- LOADING OVERLAY -->
+    @if (isLoading)
+    {
+        <div class="loader-container" style="min-height: 200px;">
+            <div class="loader-progress"></div>
+        </div>
+    }
+
+    <!-- REPORT (Employee or Asset) -->
+    @if (showReport)
+    {
+        <div class="card">
+            <div class="card-header d-flex flex-wrap align-items-center gap-2 py-2">
+                <div class="me-auto">
+                    <strong>@(SelectedOption == "Employeebtn" ? "Employee Report" : "Asset Report")</strong>
+                    <small class="text-muted ms-2">@totalItem result(s)</small>
+                </div>
+                <div class="dropdown">
+                    <button type="button" class="btn btn-sm btn-soft-primary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
+                        <i class="bi bi-download"></i> Export
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end">
+                        <li>
+                            <button type="button" class="dropdown-item" @onclick="ExportExcelReport">
+                                <i class="bi bi-file-earmark-excel text-success me-2"></i>Excel
+                            </button>
+                        </li>
+                        <li>
+                            <button type="button" class="dropdown-item" @onclick="PrintPDF">
+                                <i class="bi bi-printer text-warning me-2"></i>Print / PDF
+                            </button>
+                        </li>
+                    </ul>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CloseReport">
+                    <i class="bi bi-x-lg"></i>
+                </button>
+            </div>
+
+            @* The report on screen. The grid's own Export is off: the Export menu above builds the
+               formatted workbook on the server, and Print / PDF uses the table below. *@
+            @if (SelectedOption == "Employeebtn")
+            {
+                <NexGrid TItem="Employee"
+                         Caption="Employee report"
+                         Items="responceDataOfEmployee"
+                         Columns="employeeReportColumns"
+                         RowKey="e => e.Id"
+                         Actions="employeeReportActions"
+                         OnAction="a => ViewEmployee(a.Item)"
+                         EnableExport="false"
+                         Flat="true"
+                         PageSize="25"
+                         SearchPlaceholder="Search…"
+                         EmptyText="No records match your filters."
+                         StorageKey="grid.report.employees" />
+            }
+            else
+            {
+                <NexGrid TItem="Asset"
+                         Caption="Asset report"
+                         Items="responceDataOfAsset"
+                         Columns="assetReportColumns"
+                         RowKey="a => a.Id"
+                         Actions="assetReportActions"
+                         OnAction="a => ViewAsset(a.Item)"
+                         EnableExport="false"
+                         Flat="true"
+                         PageSize="25"
+                         SearchPlaceholder="Search…"
+                         EmptyText="No records match your filters."
+                         StorageKey="grid.report.assets" />
+            }
+
+            @* Print / PDF. printDiv copies an element's HTML into a bare window that has Bootstrap but
+               not the grid's stylesheet, so the grid itself would print as raw markup. It prints this
+               plain branded table instead: rendered only while printing, and holding every row of the
+               report rather than the page on screen. The outer div hides it; printDiv takes the inner
+               one, whose own markup carries no display:none. *@
+            @if (printing)
+            {
+                <div style="display:none">
+                    <div id="printContent">
+                        @if (SelectedOption == "Employeebtn")
+                        {
+                            <div class="mb-4" style="border-bottom: 2px solid #333; padding-bottom: 10px;">
+                                <div class="d-flex align-items-center justify-content-between">
+                                    @{
+                                        var printCompany = company.FirstOrDefault(c => c.CompanyCode == selectedSourceCompanyCode);
+                                        if (printCompany != null && !string.IsNullOrEmpty(printCompany.CompanyLogo))
+                                        {
+                                            <img src="/CompaniesZone/@printCompany.CompanyLogo" alt="Company Logo" style="height: 45px; max-height: 45px;" />
+                                        }
+                                        else
+                                        {
+                                            <CredentLogo Size="42" ShowSubtitle="false" />
+                                        }
+                                    }
+                                    <div class="text-end">
+                                        <h3 class="m-0 fw-bold" style="color: #111;">Employee Report</h3>
+                                        <small class="text-muted">Generated: @DateTime.Now.ToDisplayDateTime()</small>
+                                    </div>
+                                </div>
+                            </div>
+                            <table class="table table-sm table-striped align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>SN</th><th>CompanyCode</th><th>Emp. ID</th><th>Status</th><th>Name</th><th>Father’s Name</th>
+                                        <th>Gender</th><th>Marital Status</th><th>Email ID</th><th>External Email ID</th><th>Mobile Number</th>
+                                        <th>Permanent Address</th><th>Current Address</th><th>Aadhaar Card Number</th><th>PAN Card Number</th>
+                                        <th>UAN Number</th><th>Emergency Contact Number</th><th>Highest Qualification</th><th>Skills</th>
+                                        <th>Designation</th><th>DOB</th><th>Reporting Manager</th><th>Date of Joining</th><th>Date of Leaving</th>
+                                        <th>Years Worked with the Company</th><th>Bank Name</th><th>Account Number</th><th>IFSC Code</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @{ var n = 0; }
+                                    @foreach (var r in responceDataOfEmployee)
+                                    {
+                                        n++;
+                                        <tr>
+                                            <td>@n</td><td>@r.CompanyCode</td><td>@r.EmployeeId</td><td>@r.Status</td><td>@r.EmployeeName</td><td>@r.fatherName</td>
+                                            <td>@r.Gender</td><td>@r.MaritalStatus</td><td>@r.EmailId</td><td>@r.ExternalEmailId</td><td>@r.MobileNumber</td>
+                                            <td>@r.PermanentAddress</td><td>@r.CurrentAddress</td><td>@r.AadhaarNumber</td><td>@r.PANNumber</td>
+                                            <td>@r.UANNo</td><td>@r.EmergencyContactNumber</td><td>@r.EmployeeEducation</td><td>@r.Skills</td>
+                                            <td>@r.Designation</td><td>@r.DateOfBirth.ToDisplayDate()</td><td>@r.ReportingTo</td><td>@r.DateOfJoin.ToDisplayDate()</td>
+                                            <td>@(r.DateOfLeaving == default ? "" : r.DateOfLeaving.ToDisplayDate())</td>
+                                            <td>@r.YearsWorked</td><td>@r.EmpBankName</td><td>@r.EmpBankAccNumber</td><td>@r.EmpBankIfsc</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+                        else
+                        {
+                            <div class="mb-4" style="border-bottom: 2px solid #333; padding-bottom: 10px;">
+                                <div class="d-flex align-items-center justify-content-between">
+                                    @{
+                                        var printCompany = company.FirstOrDefault(c => c.CompanyCode == selectedSourceCompanyForAssetCode);
+                                        if (printCompany != null && !string.IsNullOrEmpty(printCompany.CompanyLogo))
+                                        {
+                                            <img src="/CompaniesZone/@printCompany.CompanyLogo" alt="Company Logo" style="height: 45px; max-height: 45px;" />
+                                        }
+                                        else
+                                        {
+                                            <CredentLogo Size="42" ShowSubtitle="false" />
+                                        }
+                                    }
+                                    <div class="text-end">
+                                        <h3 class="m-0 fw-bold" style="color: #111;">Asset Report</h3>
+                                        <small class="text-muted">Generated: @DateTime.Now.ToDisplayDateTime()</small>
+                                    </div>
+                                </div>
+                            </div>
+                            <table class="table table-sm table-striped align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>SN</th><th>Company</th><th>Asset Type</th><th>Brand</th><th>Model</th><th>Serial No.</th>
+                                        <th>Status</th><th>Employee</th><th>Email</th><th>Acquire Date</th><th>Discard Date</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @{ var n = 0; }
+                                    @foreach (var r in responceDataOfAsset)
+                                    {
+                                        n++;
+                                        <tr>
+                                            <td>@n</td><td>@r.CompanyCode</td><td>@r.AssetType</td><td>@r.Brand</td><td>@r.Model</td><td>@r.SerialNumber</td>
+                                            <td>@r.Status</td><td>@r.EmployeeName</td><td>@r.EmployeeEmail</td><td>@r.AcquireDate.ToDisplayDate()</td>
+                                            <td>@(r.DiscardDate.HasValue ? r.DiscardDate.Value.ToDisplayDate() : "")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    }
+
+    @* ========== DETAIL DIALOGS ========== *@
+    @* ========== EMPLOYEE DETAIL VIEW ========== *@
+    <PageDialog Title="Employee Details" Show="showEmpDetail" OnCloseDialog="() => showEmpDetail = false">
+        @if (selectedEmp != null)
+        {
+            <div class="detail-view">
+                <!-- Profile header -->
+                <div class="detail-profile-header mb-3">
+                    <div class="detail-avatar">
+                        @(selectedEmp.EmployeeName?.Length > 0 ? selectedEmp.EmployeeName[0].ToString().ToUpper() : "?")
+                    </div>
+                    <div>
+                        <h5 class="m-0 fw-bold">@selectedEmp.EmployeeName</h5>
+                        <div class="text-muted small">@selectedEmp.Designation · @selectedEmp.Department</div>
+                        <span class="status-chip mt-1 @(selectedEmp.Status == EmployeeStatus.Permanent || selectedEmp.Status == EmployeeStatus.Probation || selectedEmp.Status == EmployeeStatus.Temporary
+                                                          ? "chip-success"
+                                                          : selectedEmp.Status == EmployeeStatus.Resigned
+                                                              ? "chip-danger"
+                                                              : "chip-primary")">
+                            @selectedEmp.Status
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Sections -->
+                <div class="detail-section">
+                    <div class="detail-section-title"><i class="bi bi-briefcase me-1"></i>Employment</div>
+                    <div class="row g-1">
+                        <div class="col-md-4"><span class="detail-label">Company</span><span class="detail-value">@selectedEmp.CompanyCode</span></div>
+                        <div class="col-md-4"><span class="detail-label">Employee ID</span><span class="detail-value">@selectedEmp.EmployeeId</span></div>
+                        <div class="col-md-4"><span class="detail-label">Category</span><span class="detail-value">@selectedEmp.EmployeeCategory</span></div>
+                        <div class="col-md-4"><span class="detail-label">Manager</span><span class="detail-value">@selectedEmp.ReportingTo</span></div>
+                        <div class="col-md-4"><span class="detail-label">Join Date</span><span class="detail-value">@(selectedEmp.DateOfJoin != default ? selectedEmp.DateOfJoin.ToDisplayDate() : "—")</span></div>
+                        <div class="col-md-4"><span class="detail-label">Resign Date</span><span class="detail-value">@(selectedEmp.DateOfLeaving != default ? selectedEmp.DateOfLeaving.ToDisplayDate() : "—")</span></div>
+                    </div>
+                </div>
+
+                <div class="detail-section">
+                    <div class="detail-section-title"><i class="bi bi-telephone me-1"></i>Contact</div>
+                    <div class="row g-1">
+                        <div class="col-md-6"><span class="detail-label">Email</span><span class="detail-value">@selectedEmp.EmailId</span></div>
+                        <div class="col-md-6"><span class="detail-label">External Email</span><span class="detail-value">@selectedEmp.ExternalEmailId</span></div>
+                        <div class="col-md-4"><span class="detail-label">Mobile</span><span class="detail-value">@selectedEmp.MobileNumber</span></div>
+                        <div class="col-md-4"><span class="detail-label">Emergency</span><span class="detail-value">@selectedEmp.EmergencyContactNumber</span></div>
+                        <div class="col-md-4"><span class="detail-label">DOB</span><span class="detail-value">@(selectedEmp.DateOfBirth != default ? selectedEmp.DateOfBirth.ToDisplayDate() : "—")</span></div>
+                    </div>
+                </div>
+
+                <div class="detail-section">
+                    <div class="detail-section-title"><i class="bi bi-person-vcard me-1"></i>Identity</div>
+                    <div class="row g-1">
+                        <div class="col-md-4"><span class="detail-label">Aadhaar</span><span class="detail-value">@selectedEmp.AadhaarNumber</span></div>
+                        <div class="col-md-4"><span class="detail-label">PAN</span><span class="detail-value">@selectedEmp.PANNumber</span></div>
+                        <div class="col-md-4"><span class="detail-label">UAN</span><span class="detail-value">@selectedEmp.UANNo</span></div>
+                    </div>
+                </div>
+
+                <div class="detail-section">
+                    <div class="detail-section-title"><i class="bi bi-mortarboard me-1"></i>Education &amp; Skills</div>
+                    <div class="row g-1">
+                        <div class="col-md-6"><span class="detail-label">Education</span><span class="detail-value">@selectedEmp.EmployeeEducation</span></div>
+                        <div class="col-md-6"><span class="detail-label">Skills</span><span class="detail-value">@selectedEmp.Skills</span></div>
+                    </div>
+                </div>
+
+                <div class="detail-section">
+                    <div class="detail-section-title"><i class="bi bi-bank me-1"></i>Bank</div>
+                    <div class="row g-1">
+                        <div class="col-md-4"><span class="detail-label">Bank</span><span class="detail-value">@selectedEmp.EmpBankName</span></div>
+                        <div class="col-md-4"><span class="detail-label">Account #</span><span class="detail-value">@selectedEmp.EmpBankAccNumber</span></div>
+                        <div class="col-md-4"><span class="detail-label">IFSC</span><span class="detail-value">@selectedEmp.EmpBankIfsc</span></div>
+                    </div>
+                </div>
+            </div>
+        }
+    </PageDialog>
+
+    @* ========== ASSET DETAIL VIEW ========== *@
+    <PageDialog Title="Asset Details" Show="showAssetDetail" OnCloseDialog="() => showAssetDetail = false">
+        @if (selectedAsset != null)
+        {
+            <div class="detail-view">
+                <!-- Asset header -->
+                <div class="detail-profile-header mb-3">
+                    <div class="detail-avatar" style="background: var(--color-info-soft); color: var(--color-info); overflow:hidden;">
+                        @if (!string.IsNullOrEmpty(selectedAsset.ImagePath))
+                        {
+                            <img src="@($"{NavigationManager.BaseUri}AssetsZone/{selectedAsset.ImagePath}")" alt="Asset" style="width:100%;height:100%;object-fit:cover;" />
+                        }
+                        else
+                        {
+                            <i class="bi bi-laptop"></i>
+                        }
+                    </div>
+                    <div>
+                        <h5 class="m-0 fw-bold">@selectedAsset.Brand @selectedAsset.Model</h5>
+                        <div class="text-muted small">@selectedAsset.AssetType · @selectedAsset.SubAssetType</div>
+                        <span class="status-chip mt-1 @(selectedAsset.Status == AllocationStatus.Allocated ? "chip-primary" :
+                                                                     selectedAsset.Status == AllocationStatus.Free ? "chip-success" :
+                                                                     "chip-secondary")">
+                            @selectedAsset.Status
+                        </span>
+                    </div>
+                </div>
+
+                <div class="detail-section">
+                    <div class="detail-section-title"><i class="bi bi-info-circle me-1"></i>Asset Info</div>
+                    <div class="row g-1">
+                        <div class="col-md-4"><span class="detail-label">Company</span><span class="detail-value">@selectedAsset.CompanyCode</span></div>
+                        <div class="col-md-4"><span class="detail-label">Serial No.</span><span class="detail-value">@selectedAsset.SerialNumber</span></div>
+                        <div class="col-md-4"><span class="detail-label">MAC Address</span><span class="detail-value">@selectedAsset.MacAddress</span></div>
+                        <div class="col-md-4"><span class="detail-label">Vendor</span><span class="detail-value">@selectedAsset.VendorName</span></div>
+                        <div class="col-md-4"><span class="detail-label">Vendor Contact</span><span class="detail-value">@(string.IsNullOrWhiteSpace(selectedAsset.VendorContact) ? "—" : selectedAsset.VendorContact)</span></div>
+                        <div class="col-md-4"><span class="detail-label">Acquire Date</span><span class="detail-value">@(selectedAsset.AcquireDate != default ? selectedAsset.AcquireDate.ToDisplayDate() : "—")</span></div>
+                        <div class="col-md-4"><span class="detail-label">Discard Date</span><span class="detail-value">@(selectedAsset.DiscardDate.HasValue ? selectedAsset.DiscardDate.Value.ToDisplayDate() : "—")</span></div>
+                        <div class="col-md-4"><span class="detail-label">Warranty / Guarantee</span><span class="detail-value">@(selectedAsset.HasWarranty ? "Yes" : "No")</span></div>
+                        @if (selectedAsset.HasWarranty)
+                        {
+                            <div class="col-md-4"><span class="detail-label">Warranty Start</span><span class="detail-value">@(selectedAsset.WarrantyStartDate?.ToDisplayDate() ?? "—")</span></div>
+                            <div class="col-md-4"><span class="detail-label">Warranty End</span><span class="detail-value">@(selectedAsset.WarrantyEndDate?.ToDisplayDate() ?? "—")</span></div>
+                        }
+                        <div class="col-12"><span class="detail-label">Description</span><span class="detail-value">@selectedAsset.Description</span></div>
+                    </div>
+                </div>
+
+                <div class="detail-section">
+                    <div class="detail-section-title"><i class="bi bi-person me-1"></i>Allocated To</div>
+                    <div class="row g-1">
+                        <div class="col-md-6"><span class="detail-label">Employee</span><span class="detail-value">@(string.IsNullOrEmpty(selectedAsset.EmployeeName) ? "Unassigned" : selectedAsset.EmployeeName)</span></div>
+                        <div class="col-md-6"><span class="detail-label">Email</span><span class="detail-value">@selectedAsset.EmployeeEmail</span></div>
+                    </div>
+                </div>
+            </div>
+        }
+    </PageDialog>
+</div>
+}
+
+<style>
+    .page-title {
+        font-weight: 700;
+        letter-spacing: .2px;
+    }
+
+    .btn-pill {
+        border-radius: 999px;
+        padding: 0.35rem 0.9rem;
+        gap: 0.4rem;
+    }
+
+    /* Status chips */
+    .status-chip {
+        display: inline-block;
+        padding: 0.2rem 0.5rem;
+        border-radius: 999px;
+        font-size: 0.72rem;
+        font-weight: 600;
+        border: 1px solid transparent;
+        white-space: nowrap;
+    }
+
+    .chip-success {
+        background: var(--color-success-soft);
+        color: var(--color-success);
+        border-color: color-mix(in srgb, var(--color-success) 30%, transparent);
+    }
+
+    .chip-danger {
+        background: var(--color-danger-soft);
+        color: var(--color-danger);
+        border-color: color-mix(in srgb, var(--color-danger) 30%, transparent);
+    }
+
+    .chip-primary {
+        background: var(--color-primary-soft);
+        color: var(--color-primary);
+        border-color: var(--color-primary-soft-border);
+    }
+
+    .chip-secondary {
+        background: var(--color-surface-alt);
+        color: var(--color-text-muted);
+        border-color: var(--color-border-strong);
+    }
+
+    /* Pagination token overrides moved with the markup into the Pager component. */
+
+    /* Detail-view classes are now in theme.css (shared) */
+</style>
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    // State
+    private bool showReport = false;
+    private bool filtersOpen = true;
+    private int totalItem = 0;
+    private bool isLoading = false;
+
+    // True for the one render that puts the print-only table in the DOM for printDiv to copy.
+    private bool printing;
+
+    // Models and data
+    Employee employeeModel = new();
+    List<Company> company = new();
+    private List<ClientBreadcrumbItem> breadcrumbItems = new();
+    List<AssetType> assetType = new();
+    List<Asset> asset = new();
+    List<Employee> employee = new();
+    List<Employee> responceDataOfEmployee = new();
+    List<Asset> responceDataOfAsset = new();
+
+    // Set when the source lists could not be fetched, so the page refuses itself instead of
+    // rendering filters over data that never arrived.
+    private bool loadFailed;
+
+    // Filters
+    private DateTime? joinDateStart;
+    private DateTime? joinDateEnd;
+    private DateTime? resignDateStart;
+    private DateTime? resignDateEnd;
+    public string selectedEmployeeStatus { get; set; } = "All";
+
+    private DateTime? aquireDateStart;
+    private DateTime? aquireDateEnd;
+    private DateTime? discardDateStart;
+    private DateTime? discardDateEnd;
+    private string allocationStatus = "All";
+
+    // Selections
+    public string SelectedOption { get; set; } = "Employeebtn";
+    public string[] SkillOptions = { };
+    private List<string> selectedSkills { get; set; } = new();
+
+    // Dropdown sources
+    ReportFilters reportFilters;
+    AssetReportFilters assetReportFilters;
+
+    private string? selectedSourceCompanyCode { get; set; }
+    private string? selectedJobProfile { get; set; }
+    private string? selectedManager { get; set; }
+    private string? selectedBranch { get; set; }
+    private string? selectedLocation { get; set; }
+
+    private string? selectedSourceCompanyForAssetCode { get; set; }
+    private string? selectedAssetType { get; set; }
+    private string? selectedAssetBrand { get; set; }
+    private string? selectedAssetModel { get; set; }
+
+    // --- Report grids -----------------------------------------------------------------------
+
+    private static string EmployeeStatusClass(EmployeeStatus s) => s switch
+    {
+        EmployeeStatus.Permanent or EmployeeStatus.Probation or EmployeeStatus.Temporary => "bg-success",
+        EmployeeStatus.Resigned => "bg-danger",
+        EmployeeStatus.Consultant => "bg-primary",
+        _ => "bg-secondary"
+    };
+
+    private static readonly IReadOnlyList<NexGridColumn<Employee>> employeeReportColumns = new NexGridColumn<Employee>[]
+    {
+        new("CompanyCode", e => e.CompanyCode),
+        new("Emp. ID", e => e.EmployeeId),
+        new("Status", e => e.Status) { Kind = NexGridCellKind.Badge, BadgeClass = e => EmployeeStatusClass(e.Status), FilterOptions = Enum.GetNames<EmployeeStatus>() },
+        new("Name", e => e.EmployeeName) { MinWidth = 160 },
+        new("Father’s Name", e => e.fatherName),
+        new("Gender", e => e.Gender),
+        new("Marital Status", e => e.MaritalStatus),
+        new("Email ID", e => e.EmailId) { MinWidth = 190 },
+        new("External Email ID", e => e.ExternalEmailId) { MinWidth = 190 },
+        new("Mobile Number", e => e.MobileNumber),
+        new("Permanent Address", e => e.PermanentAddress) { MinWidth = 220 },
+        new("Current Address", e => e.CurrentAddress) { MinWidth = 220 },
+        new("Aadhaar Card Number", e => e.AadhaarNumber),
+        new("PAN Card Number", e => e.PANNumber),
+        new("UAN Number", e => e.UANNo),
+        new("Emergency Contact Number", e => e.EmergencyContactNumber),
+        new("Highest Qualification", e => e.EmployeeEducation),
+        new("Skills", e => e.Skills),
+        new("Designation", e => e.Designation),
+        new("DOB", e => e.DateOfBirth),
+        new("Reporting Manager", e => e.ReportingTo),
+        new("Date of Joining", e => e.DateOfJoin),
+        new("Date of Leaving", e => e.DateOfLeaving) { Display = e => e.DateOfLeaving == default ? "" : e.DateOfLeaving.ToDisplayDate() },
+        new("Years Worked with the Company", e => e.YearsWorked) { Align = NexGridAlign.Center },
+        new("Bank Name", e => e.EmpBankName),
+        new("Account Number", e => e.EmpBankAccNumber),
+        new("IFSC Code", e => e.EmpBankIfsc),
+    };
+
+    private static readonly IReadOnlyList<NexGridColumn<Asset>> assetReportColumns = new NexGridColumn<Asset>[]
+    {
+        new("Company", a => a.CompanyCode),
+        new("Asset Type", a => a.AssetType),
+        new("Brand", a => a.Brand),
+        new("Model", a => a.Model),
+        new("Serial No.", a => a.SerialNumber),
+        new("Status", a => a.Status)
+        {
+            Kind = NexGridCellKind.Badge,
+            BadgeClass = a => a.Status == AllocationStatus.Allocated ? "bg-primary" : a.Status == AllocationStatus.Free ? "bg-success" : "bg-secondary",
+            FilterOptions = Enum.GetNames<AllocationStatus>()
+        },
+        new("Employee", a => a.EmployeeName) { MinWidth = 160 },
+        new("Email", a => a.EmployeeEmail) { MinWidth = 190 },
+        new("Acquire Date", a => a.AcquireDate),
+        new("Discard Date", a => a.DiscardDate),
+    };
+
+    private static readonly IReadOnlyList<NexGridAction<Employee>> employeeReportActions = new NexGridAction<Employee>[]
+    {
+        new("view", "View details", "bi bi-eye") { CssClass = "btn-outline-primary" },
+    };
+
+    private static readonly IReadOnlyList<NexGridAction<Asset>> assetReportActions = new NexGridAction<Asset>[]
+    {
+        new("view", "View details", "bi bi-eye") { CssClass = "btn-outline-primary" },
+    };
+
+    private void RecalcTotal()
+    {
+        totalItem = SelectedOption == "Employeebtn" ? responceDataOfEmployee.Count : responceDataOfAsset.Count;
+    }
+
+    private string FilterSummary()
+    {
+        if (SelectedOption == "Employeebtn")
+        {
+            var bits = new List<string>();
+            if (!string.IsNullOrEmpty(selectedSourceCompanyCode)) bits.Add(selectedSourceCompanyCode);
+            if (!string.IsNullOrEmpty(selectedJobProfile)) bits.Add(selectedJobProfile);
+            if (selectedEmployeeStatus != "All") bits.Add(selectedEmployeeStatus);
+            if (selectedSkills.Count > 0) bits.Add($"{selectedSkills.Count} skill(s)");
+            return bits.Count == 0 ? "" : "(" + string.Join(" · ", bits) + ")";
+        }
+        else
+        {
+            var bits = new List<string>();
+            if (!string.IsNullOrEmpty(selectedSourceCompanyForAssetCode)) bits.Add(selectedSourceCompanyForAssetCode);
+            if (!string.IsNullOrEmpty(selectedAssetType)) bits.Add(selectedAssetType);
+            if (!string.IsNullOrEmpty(selectedAssetBrand)) bits.Add(selectedAssetBrand);
+            if (allocationStatus != "All") bits.Add(allocationStatus);
+            return bits.Count == 0 ? "" : "(" + string.Join(" · ", bits) + ")";
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        breadcrumbItems = new()
+        {
+            new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+            new ClientBreadcrumbItem { Text = "Reports", IsActive = true }
+        };
+
+        // Reports are assembled client-side from the full employee, company and asset lists, each of
+        // which is behind its own permission and throws on a 403. Unhandled in OnInitializedAsync
+        // that lands in blazor-error-ui and the whole app is dead until the user reloads.
+        try
+        {
+            reportFilters = await client.GetEmployeeReportFileters();
+            assetReportFilters = await client.GetAssetReportFileters();
+
+            var employeeSkills = await client.GetAllSkill();
+            SkillOptions = employeeSkills.Select(skill => skill.Skill).ToArray();
+
+            company = new List<Company>(await client.GetAllCompany());
+            employee = new List<Employee>(await client.GetAllEmployee());
+            asset = new List<Asset>(await client.GetAllAsset());
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "The report page's source data could not be loaded.");
+            loadFailed = true;
+        }
+    }
+
+    private void SwitchToEmployee() => SwitchTab("Employeebtn");
+    private void SwitchToAsset() => SwitchTab("Assetbtn");
+    private void SwitchTab(string tab)
+    {
+        SelectedOption = tab;
+        showReport = false;
+        if (tab != "Employeebtn")
+        {
+            resignDateStart = null;
+            resignDateEnd = null;
+        }
+    }
+
+    // Dropdown sources
+    private List<KeyValuePair<string, string>> CompanyDropdown =>
+        company.Select(c => new KeyValuePair<string, string>(c.CompanyCode, $"{c.Name} ({c.CompanyCode})")).ToList();
+
+    private List<KeyValuePair<string, string>> JobProfileDropdown =>
+        reportFilters?.Designations?.Select(d => new KeyValuePair<string, string>(d, d)).ToList() ?? new();
+
+    private List<KeyValuePair<string, string>> ManagerDropdown =>
+        reportFilters?.Managers?.Select(m => new KeyValuePair<string, string>(m, m)).ToList() ?? new();
+
+    private List<KeyValuePair<string, string>> BranchDropdown =>
+        reportFilters?.Branches?.Select(b => new KeyValuePair<string, string>(b, b)).ToList() ?? new();
+
+    private List<KeyValuePair<string, string>> AssetTypeDropdown =>
+        string.IsNullOrEmpty(selectedSourceCompanyForAssetCode)
+            ? new()
+            : assetReportFilters.AssetType
+                .Where(o => o.CompanyCode == selectedSourceCompanyForAssetCode)
+                .Select(a => new KeyValuePair<string, string>(a.AssetTypeName, a.AssetTypeName)).ToList();
+
+    private List<KeyValuePair<string, string>> AssetBrandDropdown =>
+        string.IsNullOrEmpty(selectedAssetType)
+            ? new()
+            : assetReportFilters.Brand
+                .Where(o => o.AssetType == selectedAssetType)
+                .Select(b => new KeyValuePair<string, string>(b.BrandName, b.BrandName)).ToList();
+
+    private List<KeyValuePair<string, string>> AssetModelDropdown =>
+        string.IsNullOrEmpty(selectedAssetBrand)
+            ? new()
+            : assetReportFilters.Model
+                .Where(o => o.Brand == selectedAssetBrand)
+                .Select(m => new KeyValuePair<string, string>(m.ModelName, m.ModelName)).ToList();
+
+    public async Task ViewReportData()
+    {
+        isLoading = true;
+        showReport = true;
+
+        try
+        {
+            if (SelectedOption == "Employeebtn")
+            {
+                var m = new EmployeeFilterModel
+                {
+                    Company = selectedSourceCompanyCode,
+                    Designation = selectedJobProfile,
+                    ManagerName = selectedManager,
+                    BranchOffice = selectedBranch,
+                    Location = selectedLocation,
+                    Skills = selectedSkills,
+                    EmployeeStatus = selectedEmployeeStatus,
+                    JoinDateStart = (joinDateStart.HasValue && joinDateEnd.HasValue) ? joinDateStart.Value : default,
+                    JoinDateEnd = (joinDateStart.HasValue && joinDateEnd.HasValue) ? joinDateEnd.Value.Date.AddHours(23).AddMinutes(59).AddSeconds(59) : default,
+                    ResignDateStart = (resignDateStart.HasValue && resignDateEnd.HasValue) ? resignDateStart.Value : default,
+                    ResignDateEnd = (resignDateStart.HasValue && resignDateEnd.HasValue) ? resignDateEnd.Value.Date.AddHours(23).AddMinutes(59).AddSeconds(59) : default
+                };
+
+                responceDataOfEmployee = await client.GetFilteredEmployeeReport(m);
+            }
+            else
+            {
+                var m = new AssetFilterModel
+                {
+                    Company = selectedSourceCompanyForAssetCode,
+                    AssetType = selectedAssetType,
+                    Brand = selectedAssetBrand,
+                    Model = selectedAssetModel,
+                    Status = allocationStatus == "Free" ? AllocationStatus.Free
+                            : allocationStatus == "Allocated" ? AllocationStatus.Allocated
+                            : null,
+                    AquireDateStart = (aquireDateStart.HasValue && aquireDateEnd.HasValue) ? aquireDateStart.Value : default,
+                    AquireDateEnd = (aquireDateStart.HasValue && aquireDateEnd.HasValue) ? aquireDateEnd.Value.Date.AddHours(23).AddMinutes(59).AddSeconds(59) : default,
+                    DiscardDateStart = (discardDateStart.HasValue && discardDateEnd.HasValue) ? discardDateStart.Value : default,
+                    DiscardDateEnd = (discardDateStart.HasValue && discardDateEnd.HasValue) ? discardDateEnd.Value.Date.AddHours(23).AddMinutes(59).AddSeconds(59) : default
+                };
+
+                responceDataOfAsset = await client.GetFilteredAssetReport(m);
+            }
+
+            RecalcTotal();
+            // Collapse filters to give the table room
+            filtersOpen = false;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    public void CloseReport()
+    {
+        showReport = false;
+        filtersOpen = true;
+    }
+
+    public void ClearFilter()
+    {
+        showReport = false;
+        selectedSourceCompanyCode = null;
+        selectedJobProfile = null;
+        selectedManager = null;
+        selectedBranch = null;
+        selectedLocation = null;
+        selectedSkills = new();
+        selectedEmployeeStatus = "All";
+        joinDateStart = joinDateEnd = resignDateStart = resignDateEnd = null;
+    }
+
+    public void ClearAssetFilter()
+    {
+        showReport = false;
+        selectedSourceCompanyForAssetCode = null;
+        selectedAssetType = null;
+        selectedAssetBrand = null;
+        selectedAssetModel = null;
+        allocationStatus = "All";
+        aquireDateStart = aquireDateEnd = discardDateStart = discardDateEnd = null;
+    }
+
+    protected async Task ExportExcelReport()
+    {
+        if (SelectedOption == "Employeebtn")
+        {
+            var m = new EmployeeFilterModel
+            {
+                Company = selectedSourceCompanyCode,
+                Designation = selectedJobProfile,
+                ManagerName = selectedManager,
+                BranchOffice = selectedBranch,
+                Location = selectedLocation,
+                Skills = selectedSkills,
+                EmployeeStatus = selectedEmployeeStatus,
+                JoinDateStart = (joinDateStart.HasValue && joinDateEnd.HasValue) ? joinDateStart.Value : default,
+                JoinDateEnd = (joinDateStart.HasValue && joinDateEnd.HasValue) ? joinDateEnd.Value.Date.AddHours(23).AddMinutes(59).AddSeconds(59) : default,
+                ResignDateStart = (resignDateStart.HasValue && resignDateEnd.HasValue) ? resignDateStart.Value : default,
+                ResignDateEnd = (resignDateStart.HasValue && resignDateEnd.HasValue) ? resignDateEnd.Value.Date.AddHours(23).AddMinutes(59).AddSeconds(59) : default
+            };
+            var bytes = await client.EmployeeExportToExcel(m);
+            await JSRuntime.InvokeVoidAsync("downloadFile",
+                $"EmployeeReport_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                bytes);
+        }
+        else
+        {
+            var m = new AssetFilterModel
+            {
+                Company = selectedSourceCompanyForAssetCode,
+                AssetType = selectedAssetType,
+                Brand = selectedAssetBrand,
+                Model = selectedAssetModel,
+                Status = allocationStatus == "Free" ? AllocationStatus.Free
+                        : allocationStatus == "Allocated" ? AllocationStatus.Allocated
+                        : null,
+                AquireDateStart = (aquireDateStart.HasValue && aquireDateEnd.HasValue) ? aquireDateStart.Value : default,
+                AquireDateEnd = (aquireDateStart.HasValue && aquireDateEnd.HasValue) ? aquireDateEnd.Value.Date.AddHours(23).AddMinutes(59).AddSeconds(59) : default,
+                DiscardDateStart = (discardDateStart.HasValue && discardDateEnd.HasValue) ? discardDateStart.Value : default,
+                DiscardDateEnd = (discardDateStart.HasValue && discardDateEnd.HasValue) ? discardDateEnd.Value.Date.AddHours(23).AddMinutes(59).AddSeconds(59) : default
+            };
+            var bytes = await client.AssetExportToExcel(m);
+            await JSRuntime.InvokeVoidAsync("downloadFile",
+                $"AssetReport_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                bytes);
+        }
+    }
+
+    private void PrintPDF() => printing = true;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // The render that just finished put #printContent in the DOM. printDiv copies it into its
+        // own window straight away, so the table can go again once the call returns.
+        if (!printing) return;
+        printing = false;
+        await JSRuntime.InvokeVoidAsync("printDiv", "printContent");
+        StateHasChanged();
+    }
+
+    private Task OnSkillsChanged(IEnumerable<string> values)
+    {
+        selectedSkills = values.ToList();
+        return Task.CompletedTask;
+    }
+
+    // ---------- Row detail dialogs ----------
+    private bool showEmpDetail;
+    private bool showAssetDetail;
+    private Employee? selectedEmp;
+    private Asset? selectedAsset;
+
+    private void ViewEmployee(Employee emp)
+    {
+        selectedEmp = emp;
+        showEmpDetail = true;
+    }
+
+    private void ViewAsset(Asset asset)
+    {
+        selectedAsset = asset;
+        showAssetDetail = true;
+    }
+
+}

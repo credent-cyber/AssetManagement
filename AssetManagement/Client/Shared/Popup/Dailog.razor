@@ -1,0 +1,51 @@
+@if (Show)
+{
+    string cssClass;
+    if (Title.Contains("Added") || Title.Contains("Submitted") || Title.Contains("Uploaded") || Title.Contains("Registered") || Title.Contains("Saved"))
+    {
+        cssClass = "bg-success";
+    }
+    else if (Title.Contains("Updated") || Title.Contains("Uploading"))
+    {
+        cssClass = "bg-warning";
+    }
+    else if (Title.Contains("Please wait") || Title.Contains("Shar") || Title.Contains("Comment") || Title.Contains("Cleared"))
+    {
+        cssClass = "bg-info";
+    }
+    else
+    {
+        cssClass = "bg-danger";
+    }
+
+    <div class="dialog-container">
+        <div class="dialog">
+            <div class="card">
+                <div class="card-header @cssClass" style="padding: 10px 14px; display: flex; align-items: center;">
+                    <h6>@Title</h6>
+                    <a @onclick="onClose" title="Close" class="dialog-close-btn">
+                        <i class="bi bi-x-lg" aria-hidden="true"></i>
+                    </a>
+                </div>
+                <div class="card-body">
+                    @ChildContent
+                    <div class="text-center mt-3">
+                        <button type="button" class="btn btn-outline-secondary" @onclick="onClose">Close</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public RenderFragment ChildContent { get; set; }
+    [Parameter] public bool Show { get; set; }
+    [Parameter] public string Title { get; set; }
+    [Parameter] public EventCallback<bool> OnCloseDialog { get; set; }
+
+    private async Task onClose()
+    {
+        await OnCloseDialog.InvokeAsync(false);
+    }
+}

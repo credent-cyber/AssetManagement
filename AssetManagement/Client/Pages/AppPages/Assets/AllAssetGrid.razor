@@ -1,0 +1,231 @@
+@page "/assets"
+@page "/assets/{cmp}/{label?}"
+@using AssetManagement.Client.Modules.Security
+@using AssetManagement.Client.Pages.GridComponent
+@using AssetManagement.Dto.Models
+@using AssetManagement.Client.Shared.Popup
+@using AssetManagement.Client.Shared
+@using AssetManagement.Dto.RBAC
+@inject ILogger<AllAssetGrid> logger
+@inject AppClient client
+@inject HttpClient HttpClient
+@inject IJSRuntime JSRuntime
+@inject RoleGrantClient Grants
+@implements IDisposable
+
+<PageTitle>@PageLabel</PageTitle>
+
+<!-- Breadcrumb Section -->
+<Breadcrumb Items="breadcrumbItems" />
+
+<!-- Page header -->
+<div class="pg-head">
+    <div class="pg-head-l">
+        <span class="pg-head-ic"><i class="bi bi-box-seam-fill"></i></span>
+        <div class="pg-head-t">
+            <h3>@PageLabel</h3>
+            <span class="pg-head-sub">@(isSelfOnly ? "Assets currently allocated to you." : "Asset master, import and transfers.")</span>
+        </div>
+    </div>
+    <div class="pg-head-actions">
+        @* Shown only to whoever the server lets act: adding and importing need asset.manage,
+           a transfer asset.transfer. Someone who can only look sees the list. *@
+        <RequirePermission Permission="@Permissions.Assets.Manage">
+            <a href="asset-config" class="btn btn-primary btn-sm">
+                <i class="fa fa-plus" aria-hidden="true"></i> Asset
+            </a>
+            @* Re-keyed after each import so picking the same file again still fires OnChange. *@
+            <InputFile @key="fileInputKey" OnChange="OnFileChange" accept=".xlsx" style="display:none" id="assetFileInput" />
+            <label for="assetFileInput" class="btn btn-outline-primary btn-sm mb-0">
+                <i class="fa fa-upload me-1"></i> Import Assets
+            </label>
+            <a href="sample-data/AssetImportTemplate.xlsx" title="Download Asset Import Template" class="btn btn-outline-info btn-sm mb-0">
+                <i class="fa fa-cloud-download me-1"></i> Template
+            </a>
+        </RequirePermission>
+        <RequirePermission Permission="@Permissions.Assets.Transfer">
+            <a href="AssetTransfer" class="btn btn-outline-warning btn-sm mb-0">
+                <i class="fa fa-exchange me-1"></i> Asset Transfer
+            </a>
+        </RequirePermission>
+    </div>
+</div>
+
+@* The dashboard's drill-downs (/assets/{cmp}/{label}) are the same grid with a fixed filter. *@
+<AssetsGrid @ref="assetsGridRef" Company="@cmp" Label="@label" />
+
+<div>
+    <ImportViewDailog Title="Import Assets" Show="show" OnCloseDialog="CloseDailogBox">
+        @if (assets?.Count > 0)
+        {
+            <div style="padding-top: -45%">
+                @if (!Imported)
+                {
+                    <ImportAsset DataList="assets"></ImportAsset>
+                    <div style="text-align:center;" class="mt-4">
+                        <button @onclick="ImportAssetAsync" class="btn btn-outline-primary" disabled="@importing">
+                            @(importing ? "Importing…" : $"Import {assets.Count} asset{(assets.Count == 1 ? "" : "s")}")
+                        </button>
+                        <button @onclick="CloseDailogBox" class="btn btn-outline-danger"> Close </button>
+                    </div>
+                }
+                else
+                {
+                    @Message
+                    <div style="text-align:center;" class="mt-4">
+                        <button @onclick="CloseDailogBox" class="btn btn-outline-danger"> Close.</button>
+                    </div>
+                }
+            </div>
+        }
+        else
+        {
+            @if (errors.Count > 0)
+            {
+                <p class="mb-2">The file wasn't imported. Fix these in the sheet and choose it again:</p>
+                <ul class="text-danger small mb-0">
+                    @foreach (var error in errors.Take(MaxErrorsShown))
+                    {
+                        <li>@error</li>
+                    }
+                    @if (errors.Count > MaxErrorsShown)
+                    {
+                        <li>…and @(errors.Count - MaxErrorsShown) more.</li>
+                    }
+                </ul>
+            }
+            else if (string.IsNullOrEmpty(Message))
+            {
+                <div>No data found</div>
+            }
+            else
+            {
+                @Message
+            }
+            <br />
+            <div style="text-align:center;" class="mt-4">
+                <button @onclick="CloseDailogBox" class="btn btn-outline-danger"> Close </button>
+            </div>
+        }
+    </ImportViewDailog>
+</div>
+
+@code {
+    [Parameter]
+    public string cmp { get; set; }
+    [Parameter]
+    public string label { get; set; }
+
+    private AssetsGrid assetsGridRef;
+    private bool show = false;
+    string Message = string.Empty;
+    bool Imported = false;
+    List<AssetImport> assets = new List<AssetImport>();
+    int MaxAllowedFileSize = 512000;
+    private const int MaxErrorsShown = 25;
+    private List<string> errors = new();
+    private bool importing;
+    private int fileInputKey;
+    private bool isSelfOnly;
+    private string PageLabel => isSelfOnly ? "My Assets" : "All Assets";
+    private List<ClientBreadcrumbItem> breadcrumbItems = new();
+
+
+    protected override async Task OnInitializedAsync()
+    {
+        Grants.PermissionsLoaded += OnPermissionsLoaded;
+        await Grants.MineAsync();
+        UpdateLabels();
+    }
+
+    private void UpdateLabels()
+    {
+        isSelfOnly = Grants.IsAssetSelfOnlyView();
+        breadcrumbItems = new()
+        {
+            new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+            new ClientBreadcrumbItem { Text = PageLabel, IsActive = true }
+        };
+    }
+
+    private void OnPermissionsLoaded()
+    {
+        UpdateLabels();
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() => Grants.PermissionsLoaded -= OnPermissionsLoaded;
+
+    private async Task OnFileChange(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file != null)
+        {
+            await UploadFiles(file);
+        }
+    }
+
+    // Reads the workbook in the browser and previews its rows; nothing is saved until Import.
+    private async Task UploadFiles(IBrowserFile file)
+    {
+        assets.Clear();
+        errors.Clear();
+        Imported = false;
+        show = true;
+
+        if (file.Size > MaxAllowedFileSize)
+        {
+            Message = $"The file is larger than {MaxAllowedFileSize / 1024} KB. Split it into smaller sheets.";
+            return;
+        }
+
+        Message = "Reading the file…";
+        StateHasChanged();
+        try
+        {
+            using var ms = new MemoryStream();
+            await file.OpenReadStream(MaxAllowedFileSize).CopyToAsync(ms);
+            ms.Position = 0;
+
+            var sheet = AssetImportSheet.Parse(ms);
+            errors = sheet.Errors;
+            assets = sheet.Rows;
+            Message = errors.Count == 0 && assets.Count == 0 ? "The sheet has no asset rows under its header." : string.Empty;
+        }
+        catch (Exception ex)
+        {
+            // Not a zip, not a workbook, or a workbook OpenXml cannot read (an old .xls renamed, say).
+            logger.LogWarning(ex, "Asset import: could not read {File}.", file.Name);
+            Message = "That file couldn't be read as an Excel workbook (.xlsx). Start from the Template.";
+        }
+    }
+
+    public async Task ImportAssetAsync()
+    {
+        if (importing) return;
+        importing = true;
+        try
+        {
+            var response = await client.UpsertImportAssetAsync(assets);
+            // The server says how many rows it added and how many it skipped.
+            Message = response.IsSuccess
+                ? (string.IsNullOrWhiteSpace(response.Message) ? "Imported." : response.Message)
+                : response.Message;
+            Imported = true;
+        }
+        finally
+        {
+            importing = false;
+        }
+    }
+    private async Task CloseDailogBox()
+    {
+        show = false;
+        Message = string.Empty;
+        assets.Clear();
+        errors.Clear();
+        Imported = false;
+        fileInputKey++;
+        if (assetsGridRef is not null) await assetsGridRef.RefreshAsync();
+    }
+}

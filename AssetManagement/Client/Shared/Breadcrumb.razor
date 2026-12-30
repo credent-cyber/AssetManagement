@@ -1,0 +1,27 @@
+@using AssetManagement.Client.Shared
+@using Microsoft.AspNetCore.Components
+@using AssetManagement.Client.Services
+@inject BreadcrumbService BreadcrumbService
+@implements IDisposable
+
+@code {
+    [Parameter]
+    public List<ClientBreadcrumbItem> Items { get; set; } = new();
+
+    protected override void OnParametersSet()
+    {
+        BreadcrumbService.SetItems(Items);
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            BreadcrumbService.SetItems(new List<ClientBreadcrumbItem>());
+        }
+        catch
+        {
+            // Ignore if framework is tearing down
+        }
+    }
+}

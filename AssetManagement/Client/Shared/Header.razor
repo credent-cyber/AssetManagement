@@ -1,0 +1,1495 @@
+@inject IJSRuntime JSRuntime
+@inject IdentityAuthenticationStateProvider authStateProvider
+@inject NavigationManager Navigation
+@inject HttpClient HttpClient
+@using Microsoft.AspNetCore.SignalR.Client
+@using AssetManagement.Dto.Models
+@using System.Net.Http.Json
+@using AssetManagement.Client.Services
+@using AssetManagement.Client.Modules.Security
+@using AssetManagement.Dto.RBAC
+@implements IDisposable
+@inject BreadcrumbService BreadcrumbService
+@inject CompanySelectionService CompanySelectionService
+@inject RoleGrantClient Grants
+
+<style>
+    /* 3D header icons */
+    .header .ico3d-h { width:23px; height:23px; object-fit:contain; cursor:pointer; display:inline-block; vertical-align:middle; filter:drop-shadow(0 1px 2px rgba(0,0,0,.22)); transition:transform .15s ease; }
+    .header .ico3d-h:hover { transform:translateY(-1px) scale(1.08); }
+    .header .ico3d-h.dropdown-toggle::after { display:none; }
+
+    /* ===================== Signed-in user chip ===================== */
+    .hdr-user {
+        display:inline-flex; align-items:center; gap:9px; cursor:pointer;
+        padding:3px 11px 3px 3px; border-radius:999px;
+        border:1px solid var(--color-border); background:var(--color-surface);
+        max-width:230px; transition:background-color .14s ease, border-color .14s ease;
+    }
+    .hdr-user:hover { background:var(--color-surface-alt); border-color:var(--color-border-strong); }
+    .hdr-user.dropdown-toggle::after { display:none; }
+
+    .hdr-user-pic { width:30px; height:30px; border-radius:50%; object-fit:cover; flex-shrink:0; }
+    .hdr-user-initials {
+        width:30px; height:30px; border-radius:50%; flex-shrink:0;
+        display:flex; align-items:center; justify-content:center;
+        background:var(--color-primary-soft); color:var(--color-primary);
+        font-weight:700; font-size:12px;
+    }
+    .hdr-user-meta { display:flex; flex-direction:column; min-width:0; line-height:1.2; }
+    .hdr-user-name {
+        font-size:13px; font-weight:600; color:var(--color-text);
+        white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    }
+    .hdr-user-role { font-size:10.5px; color:var(--color-text-subtle); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .hdr-user-chev { font-size:10px; color:var(--color-text-subtle); flex-shrink:0; }
+
+    /* 3D menu icons, matching the sidebar rather than flat Bootstrap glyphs. */
+    .hdr-menu-ico { width:19px; height:19px; object-fit:contain; margin-right:10px; vertical-align:-4px; filter:drop-shadow(0 1px 2px rgba(0,0,0,.22)); }
+
+    .hdr-user-head { padding:9px 16px 7px; }
+    .hdr-user-head .n { font-size:13px; font-weight:700; color:var(--color-text); }
+    .hdr-user-head .e { font-size:11.5px; color:var(--color-text-subtle); word-break:break-all; }
+
+    /* On a narrow header keep the avatar only — the name would crowd the icons out. */
+    @@media (max-width: 820px) {
+        .hdr-user { max-width:none; padding:3px; }
+        .hdr-user-meta, .hdr-user-chev { display:none; }
+    }
+
+    .notification-dropdown {
+        position: relative;
+        display: inline-block;
+    }
+
+    .notification-bell {
+        position: relative;
+        color: var(--color-text-muted);
+        font-size: 18px;
+        cursor: pointer;
+        transition: color 0.15s ease;
+    }
+
+        .notification-bell:hover {
+            color: var(--color-primary);
+        }
+
+    .notification-badge {
+        position: absolute;
+        top: -6px;
+        right: -6px;
+        background: var(--color-danger);
+        color: #fff;
+        border-radius: 999px;
+        min-width: 18px;
+        height: 18px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 10px;
+        font-weight: 600;
+        padding: 0 5px;
+        border: 2px solid var(--color-header-bg);
+    }
+
+    .notification-dropdown-menu {
+        width: 380px;
+        max-height: 470px;
+        overflow: hidden;
+        border: 1px solid var(--color-border);
+        box-shadow: var(--shadow-lg);
+        border-radius: 14px;
+        padding: 0;
+        margin-top: 10px;
+        background: var(--color-surface);
+    }
+
+    .notification-header {
+        background: var(--color-surface);
+        color: var(--color-text);
+        padding: 13px 16px;
+        font-weight: 700;
+        font-size: 14.5px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        border-bottom: 1px solid var(--color-border);
+    }
+
+    .notification-actions {
+        display: flex;
+        gap: 12px;
+        font-size: 12px;
+        font-weight: 600;
+    }
+
+        .notification-actions a {
+            color: var(--color-primary);
+            text-decoration: none;
+        }
+
+            .notification-actions a:hover {
+                text-decoration: underline;
+            }
+
+    .notification-content {
+        max-height: 350px;
+        overflow-y: auto;
+    }
+        .notification-content::-webkit-scrollbar { width: 7px; }
+        .notification-content::-webkit-scrollbar-thumb { background: var(--color-border-strong); border-radius: 99px; }
+        .notification-content::-webkit-scrollbar-track { background: transparent; }
+
+    /* Group label — quiet, no heavy banner competing with the entries. */
+    .notification-section {
+        padding: 10px 16px 5px;
+        background: transparent;
+        border: none;
+        font-size: 10.5px;
+        font-weight: 800;
+        color: var(--color-text-subtle);
+        text-transform: uppercase;
+        letter-spacing: 0.7px;
+    }
+
+    .notification-item {
+        display: flex;
+        align-items: flex-start;
+        gap: 11px;
+        padding: 11px 16px;
+        border-bottom: 1px solid var(--color-border);
+        transition: background-color 0.14s ease;
+        text-decoration: none;
+        color: var(--color-text);
+        position: relative;
+        cursor: pointer;
+    }
+        .notification-item:last-child { border-bottom: none; }
+        .notification-item:hover { background-color: var(--color-surface-alt); }
+        .notification-item.unread { background-color: var(--color-primary-soft); }
+        .notification-item.unread::before {
+            content: "";
+            position: absolute;
+            left: 0; top: 0; bottom: 0;
+            width: 3px;
+            background: var(--color-primary);
+        }
+
+    /* Type icon instead of sender initials — most notifications are system-raised and had no
+       sender, which rendered a meaningless "?" bubble. */
+    .ntf-ic {
+        width: 34px; height: 34px; flex-shrink: 0;
+        border-radius: 10px;
+        display: flex; align-items: center; justify-content: center;
+        color: #fff; font-size: 15px;
+        box-shadow: var(--shadow-xs);
+    }
+
+    .ntf-body { flex: 1; min-width: 0; }
+
+    /* The message is the content, so it leads — full-contrast, clamped to two lines. */
+    .ntf-msg {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--color-text);
+        line-height: 1.45;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+    }
+
+    .ntf-meta {
+        display: flex; align-items: center; gap: 5px;
+        margin-top: 4px;
+        font-size: 11px;
+        color: var(--color-text-subtle);
+    }
+    .ntf-from { font-weight: 700; color: var(--color-text-muted); }
+    .ntf-sep { opacity: .55; }
+
+    .ntf-new {
+        width: 8px; height: 8px; border-radius: 50%;
+        background: var(--color-primary);
+        flex-shrink: 0; margin-top: 7px;
+        box-shadow: 0 0 0 3px var(--color-primary-soft);
+    }
+
+    .notification-empty {
+        padding: 34px 20px;
+        text-align: center;
+        color: var(--color-text-subtle);
+        font-size: 13px;
+    }
+
+    .show-all-link {
+        display: block;
+        padding: 10px 16px;
+        text-align: center;
+        background: var(--color-surface);
+        color: var(--color-primary);
+        text-decoration: none;
+        font-size: 12px;
+        font-weight: 600;
+        border-top: 1px solid var(--color-border);
+    }
+
+        .show-all-link:hover {
+            background-color: var(--color-surface-alt);
+        }
+
+    /* ===================== Help & Search Palette ===================== */
+    .help-palette-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 1080;
+        background: rgba(15, 23, 42, 0.55);
+        backdrop-filter: blur(2px);
+        display: flex;
+        justify-content: center;
+        align-items: flex-start;
+        padding-top: 72px;
+    }
+
+    .help-palette {
+        width: 100%;
+        max-width: 580px;
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-lg, 12px);
+        box-shadow: var(--shadow-lg, 0 20px 45px rgba(0,0,0,0.35));
+        overflow: hidden;
+        animation: help-palette-in 0.12s ease-out;
+    }
+
+    @@keyframes help-palette-in {
+        from { opacity: 0; transform: translateY(-8px); }
+        to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .help-palette-header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--color-border);
+    }
+
+    .help-palette-icon {
+        color: var(--color-primary);
+        font-size: 18px;
+        display: flex;
+        align-items: center;
+    }
+
+    .help-palette-input {
+        flex: 1;
+        border: none;
+        outline: none;
+        background: transparent;
+        color: var(--color-text);
+        font-size: 15px;
+        font-weight: 500;
+    }
+
+        .help-palette-input::placeholder {
+            color: var(--color-text-subtle);
+            font-weight: 400;
+        }
+
+    .help-palette-close {
+        border: none;
+        background: transparent;
+        color: var(--color-text-muted);
+        width: 28px;
+        height: 28px;
+        border-radius: 6px;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: background-color 0.15s ease;
+    }
+
+        .help-palette-close:hover {
+            background: var(--color-surface-alt);
+            color: var(--color-text);
+        }
+
+    .help-palette-body {
+        max-height: 360px;
+        overflow-y: auto;
+        padding: 8px;
+    }
+
+    .help-palette-empty {
+        padding: 26px 16px;
+        text-align: center;
+        color: var(--color-text-muted);
+        font-size: 13.5px;
+    }
+
+    .help-palette-section {
+        padding: 8px 12px 4px;
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: var(--color-text-subtle);
+    }
+
+    .help-palette-item {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        cursor: pointer;
+    }
+
+        .help-palette-item.selected,
+        .help-palette-item:hover {
+            background: var(--color-primary-soft);
+        }
+
+    .help-palette-item-icon {
+        flex-shrink: 0;
+        width: 30px;
+        height: 30px;
+        border-radius: 7px;
+        background: var(--color-surface-alt);
+        color: var(--color-primary);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 15px;
+    }
+
+    .help-palette-item-text {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        line-height: 1.3;
+    }
+
+    .help-palette-item-title {
+        font-size: 13.5px;
+        font-weight: 600;
+        color: var(--color-text);
+    }
+
+    .help-palette-item-snippet {
+        font-size: 12px;
+        color: var(--color-text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .help-palette-item-kind {
+        flex-shrink: 0;
+        font-size: 10px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+        color: var(--color-text-subtle);
+        border: 1px solid var(--color-border);
+        border-radius: 999px;
+        padding: 2px 8px;
+    }
+
+    .help-palette-ai {
+        padding: 12px;
+    }
+
+    .help-palette-ai-head {
+        font-size: 12px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: var(--color-primary);
+        margin-bottom: 6px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .help-palette-ai-body {
+        font-size: 13.5px;
+        color: var(--color-text);
+        background: var(--color-surface-alt);
+        border-radius: 8px;
+        padding: 12px;
+        line-height: 1.5;
+    }
+
+    .help-palette-footer {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 16px;
+        padding: 10px 16px;
+        border-top: 1px solid var(--color-border);
+        background: var(--color-surface-alt);
+        font-size: 11.5px;
+        color: var(--color-text-muted);
+    }
+
+        .help-palette-footer span {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .help-palette-footer kbd {
+            background: var(--color-surface);
+            border: 1px solid var(--color-border);
+            border-radius: 4px;
+            padding: 1px 5px;
+            font-size: 10.5px;
+            color: var(--color-text);
+            box-shadow: 0 1px 0 var(--color-border);
+        }
+
+    /* ===================== Header Breadcrumb Compact Styling ===================== */
+    .header-breadcrumb {
+        display: flex;
+        align-items: center;
+        flex-wrap: nowrap;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        gap: 1px;
+    }
+
+    .header-breadcrumb-item {
+        display: inline-flex;
+        align-items: center;
+        font-size: 12.5px;
+        font-weight: 500;
+        line-height: 1;
+        white-space: nowrap;
+    }
+
+    .header-breadcrumb-link {
+        color: var(--color-text-muted, #64748b);
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2.5px 5px;
+        border-radius: 5px;
+        font-size: 12px;
+        font-weight: 500;
+        line-height: 1.2;
+        max-width: 170px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        transition: all 0.15s ease;
+    }
+
+    .header-breadcrumb-link:hover {
+        color: var(--color-primary, #3b82f6);
+        background-color: var(--color-surface-alt, rgba(0, 0, 0, 0.04));
+    }
+
+    .header-breadcrumb-current {
+        color: var(--color-text, #0f172a);
+        font-weight: 600;
+        font-size: 12px;
+        line-height: 1.2;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2.5px 5px;
+        border-radius: 5px;
+        max-width: 220px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .header-breadcrumb-home {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 25px;
+        height: 25px;
+        border-radius: 5px;
+        color: var(--color-text-muted, #64748b);
+        text-decoration: none;
+        transition: all 0.15s ease;
+    }
+
+    .header-breadcrumb-home:hover {
+        color: var(--color-primary, #3b82f6);
+        background-color: var(--color-surface-alt, rgba(0, 0, 0, 0.04));
+    }
+
+    .header-breadcrumb-home.active {
+        color: var(--color-primary, #3b82f6);
+    }
+
+    .header-breadcrumb-separator {
+        color: var(--color-text-subtle, #94a3b8);
+        font-size: 8px;
+        margin: 0 1px;
+        opacity: 0.65;
+        user-select: none;
+    }
+</style>
+
+<div class="header">
+    <div class="d-flex align-items-center flex-grow-1 ps-2">
+        <button class="btn btn-sm" id="menu-toggle" @onclick="ToggleSidebar" title="Toggle sidebar"><i class="bi bi-list"></i></button>
+        
+        @* Render Header Breadcrumbs *@
+        @{
+            var effectiveBreadcrumbs = GetEffectiveBreadcrumbs();
+        }
+        @if (effectiveBreadcrumbs?.Any() == true)
+        {
+            <nav aria-label="breadcrumb" class="ms-2 ms-md-3 d-none d-sm-block">
+                <ol class="header-breadcrumb">
+                    @for (var index = 0; index < effectiveBreadcrumbs.Count; index++)
+                    {
+                        var item = effectiveBreadcrumbs[index];
+                        var isLast = index == effectiveBreadcrumbs.Count - 1;
+                        var isActive = item.IsActive || string.IsNullOrWhiteSpace(item.Url) || isLast;
+                        var isHome = index == 0 && (string.Equals(item.Text, "Home", StringComparison.OrdinalIgnoreCase) || item.Url == "/" || string.IsNullOrEmpty(item.Text));
+
+                        <li class="header-breadcrumb-item">
+                            @if (!isActive && !string.IsNullOrWhiteSpace(item.Url))
+                            {
+                                @if (isHome)
+                                {
+                                    <a href="@item.Url" class="header-breadcrumb-home" title="Home" aria-label="Home">
+                                        <i class="bi bi-house-door" style="font-size: 13px;"></i>
+                                    </a>
+                                }
+                                else
+                                {
+                                    <a href="@item.Url" class="header-breadcrumb-link" title="@item.Text">
+                                        @if (!string.IsNullOrEmpty(item.Icon))
+                                        {
+                                            <i class="@item.Icon me-1"></i>
+                                        }
+                                        <span>@item.Text</span>
+                                    </a>
+                                }
+                            }
+                            else
+                            {
+                                @if (isHome)
+                                {
+                                    <span class="header-breadcrumb-home active" title="Home" aria-label="Home">
+                                        <i class="bi bi-house-door" style="font-size: 13px;"></i>
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="header-breadcrumb-current" title="@item.Text">
+                                        @if (!string.IsNullOrEmpty(item.Icon))
+                                        {
+                                            <i class="@item.Icon me-1"></i>
+                                        }
+                                        <span>@item.Text</span>
+                                    </span>
+                                }
+                            }
+
+                            @if (!isLast)
+                            {
+                                <i class="bi bi-chevron-right header-breadcrumb-separator" aria-hidden="true"></i>
+                            }
+                        </li>
+                    }
+                </ol>
+            </nav>
+        }
+    </div>
+    <div class="icons d-flex align-items-center gap-3">
+        @* Support & Policies — opens the global search palette *@
+        <span class="help-trigger d-flex align-items-center justify-content-center" title="Support &amp; Policies (Ctrl+/)" style="cursor: pointer; width: 36px; height: 36px; border-radius: 50%; color: var(--color-text, #212529); transition: background-color 0.15s ease;" onmouseover="this.style.backgroundColor='rgba(0,0,0,0.05)'" onmouseout="this.style.backgroundColor='transparent'" @onclick="OpenHelpPalette">
+            <img src="/assets/img/nav3d/help.svg" class="ico3d-h" alt="Help" />
+        </span>
+
+        <img src="@(ToggleScreen ? "/assets/img/nav3d/fullscreen-exit.svg" : "/assets/img/nav3d/fullscreen.svg")" class="ico3d-h" id="fullscreen-toggle" title="Toggle Full Screen" @onclick="ToggleFullScreen" alt="Fullscreen" />
+
+        <div class="notification-dropdown">
+            <span class="notification-bell" data-bs-toggle="dropdown" title="Notifications">
+                <img src="/assets/img/nav3d/bell.svg" class="ico3d-h" alt="Notifications" />
+                @if (UnreadCount > 0)
+                {
+                    <span class="notification-badge">@UnreadCount</span>
+                }
+            </span>
+            <div class="dropdown-menu dropdown-menu-end notification-dropdown-menu">
+                <div class="notification-header">
+                    <span>Notifications</span>
+                    <div class="notification-actions">
+                        <a href="#" @onclick="MarkAllAsRead" @onclick:preventDefault="true">mark as read</a>
+                        <a href="#" @onclick="ClearAllNotifications" @onclick:preventDefault="true">clear all</a>
+                    </div>
+                </div>
+
+                <div class="notification-content">
+                    @if (notifications.Count == 0)
+                    {
+                        <div class="notification-empty">
+                            No notifications
+                        </div>
+                    }
+                    else
+                    {
+                        @* New Notifications *@
+                        @if (notifications.Any(n => !n.IsRead))
+                        {
+                            <div class="notification-section">New</div>
+                            @foreach (var note in notifications.Where(n => !n.IsRead).Take(4))
+                            {
+                                var v = NoteVisual(note.Message);
+                                <div class="notification-item unread" @onclick="() => NavigateToNotification(note)">
+                                    <span class="ntf-ic" style="background:@v.Accent;"><i class="bi @v.Icon"></i></span>
+                                    <div class="ntf-body">
+                                        <div class="ntf-msg">@note.Message</div>
+                                        <div class="ntf-meta">
+                                            @if (HasRealSender(note.SenderName))
+                                            {
+                                                <span class="ntf-from">@note.SenderName</span>
+                                                <span class="ntf-sep">·</span>
+                                            }
+                                            <i class="bi bi-clock"></i>
+                                            <span>@GetTimeAgo(note.CreatedOn)</span>
+                                        </div>
+                                    </div>
+                                    <span class="ntf-new" title="Unread"></span>
+                                </div>
+                            }
+                        }
+
+                        @* Earlier Notifications *@
+                        @if (notifications.Any(n => n.IsRead))
+                        {
+                            <div class="notification-section">Earlier</div>
+                            @foreach (var note in notifications.Where(n => n.IsRead).Take(4))
+                            {
+                                var v = NoteVisual(note.Message);
+                                <div class="notification-item" @onclick="() => NavigateToNotification(note)">
+                                    <span class="ntf-ic" style="background:@v.Accent;"><i class="bi @v.Icon"></i></span>
+                                    <div class="ntf-body">
+                                        <div class="ntf-msg">@note.Message</div>
+                                        <div class="ntf-meta">
+                                            @if (HasRealSender(note.SenderName))
+                                            {
+                                                <span class="ntf-from">@note.SenderName</span>
+                                                <span class="ntf-sep">·</span>
+                                            }
+                                            <i class="bi bi-clock"></i>
+                                            <span>@GetTimeAgo(note.CreatedOn)</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        }
+                    }
+                </div>
+
+                @if (notifications.Count > 0)
+                {
+                    <a href="/notifications" class="show-all-link">show all</a>
+                }
+            </div>
+        </div>
+
+        <img src="@(DarkMode ? "/assets/img/nav3d/theme-moon.svg" : "/assets/img/nav3d/theme-sun.svg")" class="ico3d-h" id="theme-toggle" title="Light/Dark Mode" @onclick="ToggleMode" alt="Theme" />
+        <div class="dropdown d-inline-block">
+            <div class="hdr-user dropdown-toggle" data-bs-toggle="dropdown" title="@SignedInEmail">
+                @if (SignedInPhoto is not null)
+                {
+                    <img src="@SignedInPhoto" class="hdr-user-pic" alt="" />
+                }
+                else
+                {
+                    <span class="hdr-user-initials">@GetInitials(SignedInName)</span>
+                }
+                <span class="hdr-user-meta">
+                    <span class="hdr-user-name">@SignedInName</span>
+                    @if (!string.IsNullOrWhiteSpace(SignedInRole))
+                    {
+                        <span class="hdr-user-role">@SignedInRole</span>
+                    }
+                </span>
+                <i class="bi bi-chevron-down hdr-user-chev"></i>
+            </div>
+            <ul class="dropdown-menu dropdown-menu-end">
+                <li class="hdr-user-head">
+                    <div class="n">@SignedInName</div>
+                    <div class="e">@SignedInEmail</div>
+                </li>
+                <li><hr class="dropdown-divider" /></li>
+                <li><a class="dropdown-item" href="user-profile"><img src="/assets/img/nav3d/profile.svg" class="hdr-menu-ico" alt="" />View Profile</a></li>
+                <li><a class="dropdown-item" @onclick="BeginSignOut" style="cursor:pointer;"><img src="/assets/img/nav3d/logout.svg" class="hdr-menu-ico" alt="" />Logout</a></li>
+            </ul>
+        </div>
+    </div>
+</div>
+
+@* ===================== Global Help & Search Palette ===================== *@
+@if (ShowHelpPalette)
+{
+    <div class="help-palette-overlay" @onclick="CloseHelpPalette">
+        <div class="help-palette" @onclick:stopPropagation="true" @onkeydown="OnPaletteKeyDown" @onkeydown:preventDefault="PreventDefaultKeys">
+            <div class="help-palette-header">
+                <span class="help-palette-icon"><i class="bi bi-question-circle"></i></span>
+                <input @ref="paletteInput" class="help-palette-input" type="text"
+                       placeholder="Ask or search help — e.g. 'how do I import activity data?'"
+                       @bind="PaletteQuery" @bind:event="oninput" autocomplete="off" spellcheck="false" />
+                <button type="button" class="help-palette-close" title="Close (Esc)" @onclick="CloseHelpPalette">
+                    <i class="bi bi-x-lg"></i>
+                </button>
+            </div>
+
+            <div class="help-palette-body">
+                @if (string.IsNullOrWhiteSpace(PaletteQuery))
+                {
+                    <div class="help-palette-empty">
+                        Search guides, FAQs, and steps — or ask AI anything.
+                    </div>
+                }
+                else if (AiAnswer != null)
+                {
+                    <div class="help-palette-ai">
+                        <div class="help-palette-ai-head"><i class="bi bi-stars"></i> Ask AI</div>
+                        <div class="help-palette-ai-body">@AiAnswer</div>
+                    </div>
+                    @if (PaletteResults.Any())
+                    {
+                        <div class="help-palette-section">Related guides</div>
+                        @RenderResults()
+                    }
+                }
+                else if (PaletteResults.Any())
+                {
+                    @RenderResults()
+                }
+                else
+                {
+                    <div class="help-palette-empty">
+                        No results for "<strong>@PaletteQuery</strong>". Press <kbd>Ctrl</kbd>+<kbd>Enter</kbd> to ask AI.
+                    </div>
+                }
+            </div>
+
+            <div class="help-palette-footer">
+                <span><kbd>↵</kbd> go to page</span>
+                <span><i class="bi bi-book"></i> Guide for the walkthrough</span>
+                <span><kbd>Ctrl</kbd>+<kbd>↵</kbd> → Ask AI</span>
+                <span><kbd>Esc</kbd> to close</span>
+                <span><kbd>Ctrl</kbd>+<kbd>/</kbd> to open</span>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private RenderFragment RenderResults() =>@<text>
+        @{ var idx = 0; }
+        @foreach (var r in PaletteResults)
+        {
+            var i = idx;
+            <div class="help-palette-item @(i == SelectedIndex ? "selected" : "")"
+                 @onclick="() => GoToResult(r)"
+                 @onmouseenter="() => SelectedIndex = i">
+                <span class="help-palette-item-icon"><i class="bi @r.Icon"></i></span>
+                <span class="help-palette-item-text">
+                    <span class="help-palette-item-title">@r.Title</span>
+                    @if (!string.IsNullOrEmpty(r.Snippet))
+                    {
+                        <span class="help-palette-item-snippet">@r.Snippet</span>
+                    }
+                </span>
+                <span class="help-palette-item-kind">@r.Kind</span>
+            </div>
+            idx++;
+        }
+    </text>;
+
+    [Parameter]
+    public EventCallback OnSidebarToggle { get; set; }
+
+    private bool DarkMode = false;
+    private bool ToggleScreen = false;
+    private HubConnection? hubConnection;
+    private List<Notification> notifications = new();
+    private int UnreadCount => notifications.Count(n => !n.IsRead);
+
+    [Parameter]
+    public EventCallback OnModeToggle { get; set; }
+
+    private List<ClientBreadcrumbItem> BreadcrumbItems = new();
+    private List<string> CompanyCodes = new();
+
+    // ===================== Help & Search Palette =====================
+    // What the palette can offer comes from NavRegistry, checked with the same scope-aware call the
+    // sidebar makes — so the palette can never hand out a link to something the menu decided to
+    // hide. It used to keep its own copy of the route map, gated on the dead PagePermission model,
+    // and fall back to "any role whose name contains Admin" — which "Administrative Assistant"
+    // satisfied.
+    private record SearchEntry(
+        string Title,
+        string Snippet,
+        string Url,
+        string Icon,
+        string Kind,           // "Page" or "Guide"
+        string? Keywords = null);
+
+    /// <summary>How a destination is described and searched for. The registry owns what exists and
+    /// what it costs; the wording someone types to find it lives here.</summary>
+    private record PageCopy(string Snippet, string Keywords);
+
+    private static readonly Dictionary<string, PageCopy> Copy = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [""]                       = new("Home overview with KPIs and charts.", "home overview kpi dashboard"),
+        ["announcements"]          = new("Company noticeboard and celebrations.", "news notice broadcast birthday anniversary celebration wish"),
+        ["companies"]              = new("Browse all registered companies.", "organisation firm"),
+        ["company-config"]         = new("Register a new company with zones and areas.", "create company organisation"),
+        ["attendance"]             = new("Check in / out and view your attendance.", "punch check in out clock geo photo timesheet muster"),
+        ["attendance/team"]        = new("Review your team's attendance & register.", "muster register team roster corrections"),
+        ["attendance/settings"]    = new("Work locations, shifts, assignments & payroll locks.", "shift location payroll lock configure"),
+        ["leave"]                  = new("Apply for leave and view your balance & calendar.", "vacation holiday time off apply balance calendar half day"),
+        ["leave/approvals"]        = new("Approve or reject leave requests.", "approve reject pending manager"),
+        ["leave/settings"]         = new("Leave types, holidays and balance allocation.", "categories holiday balance allocate configure accrual"),
+        ["employees"]              = new("View and manage all employees.", "staff people workforce"),
+        ["employee-config"]        = new("Onboard a new employee record.", "create staff new hire"),
+        ["newOnboarding"]          = new("Send and track candidate onboarding forms.", "candidate joining"),
+        ["certificate-generation"] = new("Generate employee certificates.", "award document"),
+        ["letter-generation"]      = new("Generate offer and appointment letters.", "offer appointment"),
+        ["assets"]                 = new("View the full asset inventory.", "inventory devices equipment"),
+        ["asset-config"]           = new("Register a new asset in the store.", "create asset device"),
+        ["AssetTransfer"]          = new("Move an asset between employees.", "reassign move handover"),
+        ["allocations"]            = new("View all asset allocations.", "assignments issued"),
+        ["allocation-config"]      = new("Allocate an asset to an employee.", "assign issue"),
+        ["reports"]                = new("View and export reports.", "export analytics"),
+        ["user-management"]        = new("Add, sync from Microsoft 365 and assign access.", "accounts add register sync import 365 access"),
+        ["role-grants"]            = new("Grant permissions to roles.", "roles permissions rbac access control"),
+        ["settings"]               = new("Application settings.", "configuration preferences"),
+        ["master-config"]          = new("Manage designations, departments, skills and asset types.", "masters designation department skill"),
+        ["integrations"]           = new("Microsoft Graph, SharePoint & WhatsApp settings.", "graph sharepoint whatsapp email connect sso"),
+        ["developer"]              = new("Share the API with partner backends & mobile apps.", "api key token sso integration external mobile backend"),
+
+        ["help"]                   = new("Application guide and company policy PDFs.", "guide how to support manual documentation policies handbook compliance"),
+        ["help?tab=policies"]      = new("Read and download company policy PDFs.", "policies company policy pdf compliance ethics anti-bribery handbook"),
+        ["version-history"]        = new("See the release timeline and what's new.", "changelog release updates"),
+        ["user-profile"]           = new("View and edit your profile.", "account me password"),
+        ["announcements/manage"]   = new("Draft, target, publish and set wish messages.", "publish broadcast greeting template email"),
+    };
+
+    /// <summary>
+    /// Destinations the side nav does not list because they are reached another way — the sidebar
+    /// footer, the header menu, or a button on the page they belong to. Gated the same way; they
+    /// are simply not menu entries, so they do not belong in the registry.
+    /// </summary>
+    private static readonly List<NavEntry> OffMenuPages = new()
+    {
+        new("help",                 "Support & Policies",           null,                             PermissionScope.Self, "bi-life-preserver",   "off-menu"),
+        new("help?tab=policies",    "Support & Policies — Policies", null,                            PermissionScope.Self, "bi-file-earmark-pdf", "off-menu"),
+        new("version-history",      "Version History",              null,                             PermissionScope.Self, "bi-git",              "off-menu"),
+        new("user-profile",         "View Profile",          null,                             PermissionScope.Self, "bi-person-circle",   "off-menu"),
+        new("announcements/manage", "Manage Announcements",  Permissions.Announcements.Publish, PermissionScope.Self, "bi-megaphone-fill", "off-menu"),
+    };
+
+    /// <summary>A how-to. It inherits the permission of the page it sends you to, because the
+    /// answer is always "open this page" — suggesting it to someone who cannot is a dead end.</summary>
+    private record GuideEntry(string Question, string Answer, string Route, string Keywords);
+
+    private static readonly List<GuideEntry> Guides = new()
+    {
+        new("How do I add a new employee?", "Open Add Employee, fill personal & job details, then Save.", "employee-config", "create staff hire onboard"),
+        new("How do I onboard a candidate?", "Use Onboardings to send and track onboarding forms.", "newOnboarding", "candidate joining form"),
+        new("How do I add an asset?", "Go to Add Asset, choose the asset type and enter details.", "asset-config", "register device equipment"),
+        new("How do I allocate an asset to an employee?", "Use New Allocation to assign an asset and share the form.", "allocation-config", "assign issue give"),
+        new("How do I transfer an asset?", "Open Asset Transfer to move an asset between employees.", "AssetTransfer", "move reassign handover"),
+        new("How do I generate a certificate?", "Go to Certificates, pick a template and an employee.", "certificate-generation", "award create document"),
+        new("How do I create offer or appointment letters?", "Use Letters to generate and share offer / appointment letters.", "letter-generation", "offer appointment email"),
+        new("How do I add a company?", "Open Add Company and enter company details, zones and areas.", "company-config", "create organisation firm"),
+        new("How do I view or export reports?", "Go to Reports to view and export asset & employee reports.", "reports", "export download analytics"),
+        new("How do I manage roles and access control?", "Use Roles & Permissions to grant permissions to each role.", "role-grants", "permissions rbac security"),
+        new("How do I add or sync application users?", "Open Users to create a login, sync from Microsoft 365, and assign access.", "user-management", "register account login sync import 365"),
+        new("How do I configure masters (designations, departments, skills)?", "Use Master Config to manage master data lists.", "master-config", "designation department skill asset type"),
+        new("How do I change my password or profile?", "Open View Profile to update your details and password.", "user-profile", "reset account security"),
+        new("How do I apply for leave?", "Open My Leave, pick the dates and leave type, then submit.", "leave", "vacation time off holiday apply half day"),
+        new("How do I check in or mark attendance?", "Open My Attendance and punch in with your location and photo.", "attendance", "punch clock geo check in out selfie"),
+        new("How do I approve leave requests?", "Open Leave Approvals to act on requests routed to you.", "leave/approvals", "approve reject manager pending"),
+        new("How do I post an announcement?", "Use Manage Announcements to draft, target and publish — optionally emailing everyone.", "announcements/manage", "broadcast publish notice email"),
+    };
+
+    /// <summary>Everything this user may be offered, pages first and then the guides that lead to them.</summary>
+    private List<SearchEntry> AllowedEntries()
+    {
+        var pages = NavRegistry.All.Concat(OffMenuPages)
+            .Where(e => e.IsAllowedBy(Grants))
+            .ToList();
+
+        var entries = pages.Select(e => ToSearchEntry(e, Grants)).ToList();
+        var reachable = pages.Select(p => p.Route).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        entries.AddRange(Guides
+            .Where(g => reachable.Contains(g.Route))
+            .Select(g => new SearchEntry(g.Question, g.Answer, g.Route, "bi-question-circle", "Guide", g.Keywords)));
+
+        return entries;
+    }
+
+    private static SearchEntry ToSearchEntry(NavEntry entry, RoleGrantClient grants)
+    {
+        var copy = Copy.TryGetValue(entry.Route, out var found) ? found : new PageCopy(string.Empty, string.Empty);
+        return new SearchEntry(entry.ResolveLabel(grants), copy.Snippet, entry.Route, entry.Icon, "Page", copy.Keywords);
+    }
+
+    // ---- Palette state ----
+    private bool ShowHelpPalette = false;
+    private string PaletteQuery = string.Empty;
+    private int SelectedIndex = 0;
+    private string? AiAnswer = null;
+    private ElementReference paletteInput;
+    private bool PreventDefaultKeys = false;
+    private DotNetObjectReference<Header>? _selfRef;
+
+    private List<SearchEntry> PaletteResults =>
+        AllowedEntries()
+            .Where(e => string.IsNullOrWhiteSpace(PaletteQuery)
+                        || e.Title.Contains(PaletteQuery, StringComparison.OrdinalIgnoreCase)
+                        || e.Snippet.Contains(PaletteQuery, StringComparison.OrdinalIgnoreCase)
+                        || (e.Keywords?.Contains(PaletteQuery, StringComparison.OrdinalIgnoreCase) ?? false))
+            .Take(12)
+            .ToList();
+
+    private async Task OpenHelpPalette()
+    {
+        ShowHelpPalette = true;
+        PaletteQuery = string.Empty;
+        AiAnswer = null;
+        SelectedIndex = 0;
+        StateHasChanged();
+        await Task.Yield();
+        try { await JSRuntime.InvokeVoidAsync("helpPalette.focus", paletteInput); } catch { }
+    }
+
+    [JSInvokable]
+    public Task ToggleHelpPaletteFromJs()
+    {
+        if (ShowHelpPalette)
+            CloseHelpPalette();
+        else
+            _ = OpenHelpPalette();
+        return Task.CompletedTask;
+    }
+
+    private void CloseHelpPalette()
+    {
+        ShowHelpPalette = false;
+        AiAnswer = null;
+        StateHasChanged();
+    }
+
+    private void OnPaletteKeyDown(KeyboardEventArgs e)
+    {
+        // Reset AI answer whenever the user keeps typing/navigating.
+        var results = PaletteResults;
+
+        switch (e.Key)
+        {
+            case "Escape":
+                CloseHelpPalette();
+                break;
+            case "ArrowDown":
+                if (results.Count > 0)
+                    SelectedIndex = (SelectedIndex + 1) % results.Count;
+                break;
+            case "ArrowUp":
+                if (results.Count > 0)
+                    SelectedIndex = (SelectedIndex - 1 + results.Count) % results.Count;
+                break;
+            case "Enter":
+                if (e.CtrlKey || e.MetaKey)
+                {
+                    AskAi();
+                }
+                else if (results.Count > 0 && SelectedIndex >= 0 && SelectedIndex < results.Count)
+                {
+                    GoToResult(results[SelectedIndex]);
+                }
+                break;
+            default:
+                // Typing changes the result set — keep the selection in range.
+                AiAnswer = null;
+                if (SelectedIndex >= results.Count)
+                    SelectedIndex = 0;
+                break;
+        }
+    }
+
+    private void AskAi()
+    {
+        // No AI backend is wired up yet — fail honestly and fall back to the
+        // most relevant guides so the user still gets help.
+        var top = PaletteResults;
+        AiAnswer = top.Any()
+            ? "The AI assistant isn't connected in this build yet. Meanwhile, here are the most relevant guides and pages for your question."
+            : "The AI assistant isn't connected in this build yet, and I couldn't find a matching guide. Try different keywords, or browse the menu on the left.";
+        SelectedIndex = 0;
+        StateHasChanged();
+    }
+
+    private void GoToResult(SearchEntry entry)
+    {
+        CloseHelpPalette();
+        // The dashboard's route is the empty string — relative to the app's base href so it keeps
+        // working under a sub-path — and NavigateTo needs something to resolve.
+        Navigation.NavigateTo(entry.Url.Length == 0 ? "./" : entry.Url);
+    }
+
+    private string SelectedCompany
+    {
+        get => CompanySelectionService.SelectedCompany;
+        set => CompanySelectionService.SelectCompany(value);
+    }
+
+    private void OnBreadcrumbChanged()
+    {
+        BreadcrumbItems = BreadcrumbService.Items;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    private IReadOnlyList<ClientBreadcrumbItem> GetEffectiveBreadcrumbs()
+    {
+        if (BreadcrumbItems != null && BreadcrumbItems.Count > 0)
+        {
+            return BreadcrumbItems;
+        }
+
+        return ResolveFallbackBreadcrumbs();
+    }
+
+    private List<ClientBreadcrumbItem> ResolveFallbackBreadcrumbs()
+    {
+        var relative = Navigation.ToBaseRelativePath(Navigation.Uri);
+        if (relative.Contains('?')) relative = relative.Split('?')[0];
+        if (relative.Contains('#')) relative = relative.Split('#')[0];
+        relative = relative.Trim('/');
+
+        var result = new List<ClientBreadcrumbItem>
+        {
+            new ClientBreadcrumbItem { Text = "Home", Url = "/", IsActive = string.IsNullOrEmpty(relative) }
+        };
+
+        if (string.IsNullOrEmpty(relative))
+        {
+            return result;
+        }
+
+        // 1. Try exact match in NavRegistry
+        var entry = NavRegistry.All.FirstOrDefault(e => e.Route.Equals(relative, StringComparison.OrdinalIgnoreCase));
+
+        // 2. If not found, try route prefix match (e.g. "exit/cases/12" matching "exit/cases")
+        if (entry == null)
+        {
+            entry = NavRegistry.All
+                .Where(e => !string.IsNullOrEmpty(e.Route) && relative.StartsWith(e.Route, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(e => e.Route.Length)
+                .FirstOrDefault();
+        }
+
+        if (entry != null)
+        {
+            var group = NavRegistry.Groups.FirstOrDefault(g => g.Key.Equals(entry.Group, StringComparison.OrdinalIgnoreCase));
+            if (group != null && !group.Label.Equals(entry.Label, StringComparison.OrdinalIgnoreCase))
+            {
+                var primary = NavRegistry.InGroup(group.Key).FirstOrDefault()?.Route ?? group.Key;
+                result.Add(new ClientBreadcrumbItem { Text = group.Label, Url = $"/{primary.TrimStart('/')}" });
+            }
+
+            var isExact = entry.Route.Equals(relative, StringComparison.OrdinalIgnoreCase);
+            result.Add(new ClientBreadcrumbItem
+            {
+                Text = entry.Label,
+                Url = isExact ? null : $"/{entry.Route.TrimStart('/')}",
+                IsActive = isExact
+            });
+
+            // If there's an extra subpath (like an ID in "exit/cases/123")
+            if (!isExact && relative.Length > entry.Route.Length)
+            {
+                var remainder = relative.Substring(entry.Route.Length).Trim('/');
+                if (!string.IsNullOrEmpty(remainder))
+                {
+                    var label = int.TryParse(remainder, out var id) ? $"#{id}" : System.Globalization.CultureInfo.CurrentCulture.TextInfo.ToTitleCase(remainder.Replace('-', ' '));
+                    result.Add(new ClientBreadcrumbItem { Text = label, IsActive = true });
+                }
+            }
+
+            return result;
+        }
+
+        // 3. Fallback: split path segments
+        var segments = relative.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var cur = "";
+        for (int i = 0; i < segments.Length; i++)
+        {
+            var seg = segments[i];
+            cur += "/" + seg;
+            var isLast = i == segments.Length - 1;
+            var label = System.Text.RegularExpressions.Regex.Replace(seg, "[-_]", " ");
+            if (int.TryParse(label, out _)) label = $"#{label}";
+            else label = System.Globalization.CultureInfo.CurrentCulture.TextInfo.ToTitleCase(label);
+
+            result.Add(new ClientBreadcrumbItem
+            {
+                Text = label,
+                Url = isLast ? null : cur,
+                IsActive = isLast
+            });
+        }
+
+        return result;
+    }
+
+    private void OnCompanySelectionChanged()
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnPermissionsLoaded() => InvokeAsync(StateHasChanged);
+
+    protected override async Task OnInitializedAsync()
+    {
+        BreadcrumbService.OnChange += OnBreadcrumbChanged;
+        Navigation.LocationChanged += OnLocationChanged;
+        BreadcrumbItems = BreadcrumbService.Items;
+
+        CompanySelectionService.OnChange += OnCompanySelectionChanged;
+        Grants.PermissionsLoaded += OnPermissionsLoaded;
+
+        // Grants are fetched once per session and shared with the sidebar, so the palette and the
+        // menu necessarily agree about what this user can reach.
+        try
+        {
+            await Grants.EnsureContextAsync();
+        }
+        catch
+        {
+            // No grants means an empty palette, which is the safe direction to fail in.
+        }
+
+        try
+        {
+            // Who am I — shown in the header so the signed-in account is never ambiguous.
+            var userInfo = await authStateProvider.GetUserInfo();
+            SignedInEmail = userInfo?.Email ?? string.Empty;
+            SignedInName = FriendlyName(userInfo?.UserName, SignedInEmail);
+            SignedInRole = userInfo?.Roles?.FirstOrDefault() ?? string.Empty;
+            SignedInRoles = userInfo?.Roles ?? new();
+            await LoadProfilePhotoAsync(SignedInEmail);
+        }
+        catch
+        {
+            // The chip falls back to initials and a blank role rather than blocking the header.
+        }
+
+        try
+        {
+            var companiesList = await HttpClient.GetFromJsonAsync<List<Company>>("api/Company/all-Company");
+            if (companiesList != null)
+            {
+                CompanyCodes = companiesList.Select(c => c.CompanyCode).Distinct().ToList();
+                CompanySelectionService.SetCompanies(CompanyCodes);
+                
+                if (string.IsNullOrEmpty(CompanySelectionService.SelectedCompany) && CompanyCodes.Any())
+                {
+                    CompanySelectionService.SelectCompany(CompanyCodes.First());
+                }
+            }
+        }
+        catch
+        {
+            CompanyCodes = new List<string>();
+        }
+
+        var theme = await JSRuntime.InvokeAsync<string>("localStorage.getItem", "theme");
+
+        if (theme == "dark")
+        {
+            DarkMode = true;
+            await JSRuntime.InvokeVoidAsync("document.body.classList.add", "dark-mode");
+        }
+        else
+        {
+            DarkMode = false;
+            await JSRuntime.InvokeVoidAsync("document.body.classList.remove", "dark-mode");
+        }
+
+        try
+        {
+            notifications = await HttpClient.GetFromJsonAsync<List<Notification>>("api/Notification") ?? new();
+        }
+        catch
+        {
+            notifications = new();
+        }
+
+        hubConnection = new HubConnectionBuilder()
+            .WithUrl(Navigation.ToAbsoluteUri("/notificationHub"))
+            .WithAutomaticReconnect()
+            .Build();
+
+        hubConnection.On<Notification>("ReceiveNotification", (note) =>
+        {
+            if (note == null) return;
+
+            // Client-side defense-in-depth: only display if addressed to current user or one of user's roles,
+            // or if broadcast (no recipient email and no recipient role).
+            bool isForMe = false;
+            if (!string.IsNullOrEmpty(note.RecipientEmail))
+            {
+                isForMe = string.Equals(note.RecipientEmail, SignedInEmail, StringComparison.OrdinalIgnoreCase);
+            }
+            else if (!string.IsNullOrEmpty(note.RecipientRole))
+            {
+                isForMe = SignedInRoles.Any(r => string.Equals(r, note.RecipientRole, StringComparison.OrdinalIgnoreCase));
+            }
+            else
+            {
+                // Unscoped/broadcast notification (e.g. general announcement/celebration)
+                isForMe = true;
+            }
+
+            if (isForMe)
+            {
+                notifications.Insert(0, note);
+                InvokeAsync(StateHasChanged);
+            }
+        });
+
+        hubConnection.On("NotificationUpdated", async () =>
+        {
+            try
+            {
+                notifications = await HttpClient.GetFromJsonAsync<List<Notification>>("api/Notification") ?? new();
+                await InvokeAsync(StateHasChanged);
+            }
+            catch {}
+        });
+
+        await hubConnection.StartAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // Register the global Ctrl+/ shortcut that toggles the help palette.
+            _selfRef ??= DotNetObjectReference.Create(this);
+            try { await JSRuntime.InvokeVoidAsync("helpPalette.register", _selfRef); } catch { }
+        }
+    }
+
+    private async Task ToggleSidebar()
+    {
+        await OnSidebarToggle.InvokeAsync();
+    }
+
+    private async Task ToggleMode()
+    {
+        DarkMode = !DarkMode;
+        if (DarkMode)
+        {
+            await JSRuntime.InvokeVoidAsync("document.body.classList.add", "dark-mode");
+            await JSRuntime.InvokeVoidAsync("localStorage.setItem", "theme", "dark");
+        }
+        else
+        {
+            await JSRuntime.InvokeVoidAsync("document.body.classList.remove", "dark-mode");
+            await JSRuntime.InvokeVoidAsync("localStorage.setItem", "theme", "light");
+        }
+
+        await OnModeToggle.InvokeAsync();
+    }
+
+    private async Task ToggleFullScreen()
+    {
+        ToggleScreen = !ToggleScreen;
+        await JSRuntime.InvokeVoidAsync("toggleFullScreen");
+    }
+
+    private async Task BeginSignOut()
+    {
+        // Same as the sidebar's logout: the grant cache outlives the sign-out otherwise, and the
+        // next user in this browser session would inherit it. Logging out only raises
+        // NotifyAuthenticationStateChanged — nothing reloads the app — so the cache has to be
+        // cleared by hand.
+        Grants.Invalidate();
+        await authStateProvider.Logout();
+        Navigation.NavigateTo("/");
+    }
+
+    private async Task MarkAllAsRead()
+    {
+        try
+        {
+            await HttpClient.PostAsync("api/Notification/mark-all-read", null);
+            foreach (var notification in notifications)
+            {
+                notification.IsRead = true;
+            }
+            StateHasChanged();
+        }
+        catch
+        {
+            // Handle error
+        }
+    }
+
+    private async Task ClearAllNotifications()
+    {
+        try
+        {
+            await HttpClient.DeleteAsync("api/Notification/clear-all");
+            notifications.Clear();
+            StateHasChanged();
+        }
+        catch
+        {
+            // Handle error
+        }
+    }
+
+    private string GetInitials(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return "?";
+
+        var words = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length >= 2)
+            return $"{words[0][0]}{words[1][0]}".ToUpper();
+
+        return words[0][0].ToString().ToUpper();
+    }
+
+    /// <summary>Picks an icon + accent from what the notification is about, so each row is
+    /// identifiable at a glance. Most notifications are system-raised with no sender, which is why
+    /// an initials bubble ("?") was meaningless here.</summary>
+    private static (string Icon, string Accent) NoteVisual(string? message)
+    {
+        var m = (message ?? string.Empty).ToLowerInvariant();
+
+        if (m.Contains("onboard")) return ("bi-person-plus-fill", "linear-gradient(135deg,#818cf8,#4f46e5)");
+        if (m.Contains("leave")) return ("bi-calendar2-check-fill", "linear-gradient(135deg,#38bdf8,#0284c7)");
+        if (m.Contains("attendance") || m.Contains("check-out") || m.Contains("regulari"))
+            return ("bi-fingerprint", "linear-gradient(135deg,#2dd4bf,#0d9488)");
+        if (m.Contains("birthday") || m.Contains("anniversary") || m.Contains("wished"))
+            return ("bi-stars", "linear-gradient(135deg,#f472b6,#db2777)");
+        if (m.Contains("asset") || m.Contains("allocat")) return ("bi-box-seam-fill", "linear-gradient(135deg,#fbbf24,#d97706)");
+        if (m.Contains("announce")) return ("bi-megaphone-fill", "linear-gradient(135deg,#a78bfa,#7c3aed)");
+        if (m.Contains("approve") || m.Contains("reject")) return ("bi-check2-circle", "linear-gradient(135deg,#4ade80,#16a34a)");
+
+        return ("bi-bell-fill", "linear-gradient(135deg,#94a3b8,#475569)");
+    }
+
+    /// <summary>True only for a real person — "System" and blanks are not worth a byline.</summary>
+    private static bool HasRealSender(string? sender) =>
+        !string.IsNullOrWhiteSpace(sender) && !sender.Equals("System", StringComparison.OrdinalIgnoreCase);
+
+    // ---- Signed-in user (shown in the header) ----
+    private string SignedInName = string.Empty;
+    private string SignedInEmail = string.Empty;
+    private string SignedInRole = string.Empty;
+    private List<string> SignedInRoles = new();
+    private string? SignedInPhoto;
+
+    /// <summary>
+    /// A name worth showing. Identity's UserName is usually the email address, which is not a name —
+    /// in that case the local part is prettified ("priya.sharma" → "Priya Sharma").
+    /// </summary>
+    private static string FriendlyName(string? userName, string email)
+    {
+        var candidate = !string.IsNullOrWhiteSpace(userName) ? userName! : email;
+        if (string.IsNullOrWhiteSpace(candidate)) return "Account";
+
+        var at = candidate.IndexOf('@');
+        if (at > 0) candidate = candidate[..at];
+
+        var words = candidate.Split(new[] { '.', '_', '-', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0) return candidate;
+
+        return string.Join(' ', words.Select(w =>
+            w.Length == 1 ? w.ToUpperInvariant() : char.ToUpperInvariant(w[0]) + w[1..]));
+    }
+
+    /// <summary>The user's uploaded profile picture as a data URL. Best-effort — with none, the
+    /// header falls back to their initials.</summary>
+    private async Task LoadProfilePhotoAsync(string email)
+    {
+        if (string.IsNullOrWhiteSpace(email)) return;
+        try
+        {
+            var pic = await HttpClient.GetFromJsonAsync<AssetManagement.Dto.UserProfilePicUpld>(
+                $"api/App/GetProfilePicByEmail/{Uri.EscapeDataString(email)}");
+            if (pic?.ProfileImage is { Length: > 0 } bytes)
+                SignedInPhoto = $"data:image/png;base64,{Convert.ToBase64String(bytes)}";
+        }
+        catch
+        {
+            // No picture on file (or the call failed) — initials are a fine fallback.
+        }
+    }
+
+    private string GetTimeAgo(DateTime createdAt)
+    {
+        var timeSpan = DateTime.Now - createdAt;
+
+        if (timeSpan.TotalMinutes < 1)
+            return "just now";
+        if (timeSpan.TotalMinutes < 60)
+            return $"{(int)timeSpan.TotalMinutes} min";
+        if (timeSpan.TotalHours < 24)
+            return $"{(int)timeSpan.TotalHours}h";
+        if (timeSpan.TotalDays < 7)
+            return $"{(int)timeSpan.TotalDays}d";
+
+        return createdAt.ToDayMonth();
+    }
+
+    private async Task NavigateToNotification(Notification note)
+    {
+        if (!note.IsRead)
+        {
+            try
+            {
+                await HttpClient.PostAsync($"api/Notification/mark-read/{note.Id}", null);
+                note.IsRead = true;
+            }
+            catch {}
+        }
+        Navigation.NavigateTo("/notifications");
+    }
+
+    public void Dispose()
+    {
+        BreadcrumbService.OnChange -= OnBreadcrumbChanged;
+        Navigation.LocationChanged -= OnLocationChanged;
+        CompanySelectionService.OnChange -= OnCompanySelectionChanged;
+        Grants.PermissionsLoaded -= OnPermissionsLoaded;
+        if (hubConnection != null)
+        {
+            _ = hubConnection.DisposeAsync();
+        }
+        try { _ = JSRuntime.InvokeVoidAsync("helpPalette.unregister"); } catch { }
+        _selfRef?.Dispose();
+    }
+
+    public bool IsConnected => hubConnection?.State == HubConnectionState.Connected;
+}

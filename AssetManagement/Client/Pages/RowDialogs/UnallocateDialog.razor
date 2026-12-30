@@ -1,0 +1,80 @@
+@using AssetManagement.Dto.Models
+@inherits RowDialogBase<Allocation>
+
+@* Returns an allocated asset (was UnAllocationButton). *@
+<SimpleDailog Title="UnAllocate" Show="@show" OnCloseDialog="CloseAsync">
+    @if (show)
+    {
+        @if (!completed && !processing)
+        {
+            <div class="text-center p-2">
+                <p class="mb-3">Are you sure want to unallocate?</p>
+                <div class="mb-3 text-start">
+                    <label class="form-label small mb-1">Return Date</label>
+                    @* A local copy, not Item.ReturnDate: Item is the grid row, and Cancel must leave it as it was. *@
+                    <InputDate class="form-control form-control-sm" @bind-Value="returnDate"
+                               min="@Allocation.EarliestReturnDate(Item.IssueDate, today).ToString("yyyy-MM-dd")" max="@today.ToString("yyyy-MM-dd")" />
+                    <p class="text-danger small mt-1 mb-0">@returnDateValidation</p>
+                </div>
+                <div class="d-flex gap-2 justify-content-center flex-wrap">
+                    <button class="btn btn-sm btn-danger" @onclick="UnallocateAsync">
+                        <i class="bi bi-box-arrow-in-left"></i> Yes, Unallocate
+                    </button>
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="CloseAsync">Cancel</button>
+                </div>
+            </div>
+        }
+        else if (completed)
+        {
+            <div style="text-align:center;">@message</div>
+            <br />
+        }
+        else
+        {
+            <div style="text-align:center">
+                <div class="lds-ellipsis"><div></div><div></div><div></div><div></div></div>
+            </div>
+        }
+    }
+</SimpleDailog>
+
+@code {
+    private bool processing;
+    private bool completed;
+    private string message = string.Empty;
+    private string returnDateValidation = string.Empty;
+    private DateTime today;
+    private DateTime? returnDate;
+
+    protected override Task OpenAsync()
+    {
+        // The asset is usually handed back the day it is un-allocated, so offer today.
+        today = IndianStandardTime.Now.Date;
+        returnDate = today;
+        return Task.CompletedTask;
+    }
+
+    private async Task UnallocateAsync()
+    {
+        returnDateValidation = string.Empty;
+        // The same rule the server applies: from the issue day up to today. A same-day return is fine.
+        if (returnDate is not { } chosen)
+        {
+            returnDateValidation = "Pick the day the asset was returned.";
+            return;
+        }
+        if (!Allocation.IsValidReturnDate(Item.IssueDate, chosen))
+        {
+            returnDateValidation = chosen.Date > today
+                ? "The return date can't be in the future."
+                : $"The return date can't be before the issue date ({Item.IssueDate.ToDisplayDate()}).";
+            return;
+        }
+
+        processing = true;
+        var ok = await client.UnAllocation(Item.Id, chosen);
+        message = ok ? "Successfully UnAllocated!" : "Something went wrong while UnAllocation :(";
+        completed = true;
+        await ChangedAsync();
+    }
+}

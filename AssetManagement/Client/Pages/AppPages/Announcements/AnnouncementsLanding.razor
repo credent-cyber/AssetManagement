@@ -1,0 +1,457 @@
+@page "/announcements"
+@using AssetManagement.Client.Modules.Announcements
+@using AssetManagement.Dto.Modules.Announcements
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.SignalR.Client
+@attribute [Authorize]
+@inject AnnouncementClient Client
+@inject NavigationManager Navigation
+@inject ILogger<AnnouncementsLanding> Logger
+@implements IAsyncDisposable
+
+<PageTitle>Announcements</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="ann">
+    <div class="ann-head">
+        <div class="ann-title">
+            <span class="ann-ic"><i class="bi bi-megaphone"></i></span>
+            <div>
+                <h3>Announcements</h3>
+                <span class="ann-sub">
+                    @if (unreadCount > 0)
+                    {
+                        <text>@unreadCount unread</text>
+                    }
+                    else
+                    {
+                        <text>You're all caught up.</text>
+                    }
+                </span>
+            </div>
+        </div>
+        @* The permission the manage page and its endpoints require, not the role names that used to
+           stand in for it. *@
+        <RequirePermission Permission="@AssetManagement.Dto.RBAC.Permissions.Announcements.Publish">
+            <a href="/announcements/manage" class="btn btn-sm btn-soft-primary"><i class="bi bi-gear"></i> Manage</a>
+        </RequirePermission>
+    </div>
+
+    @if (todayCelebrations.Count > 0)
+    {
+        <div class="cel-banner">
+            <span class="cel-banner-emoji">🎉</span>
+            <div class="cel-banner-tx">
+                <div class="cel-banner-title">@bannerTitle</div>
+                <div class="cel-banner-sub">Send them your good wishes from the celebrations panel 🎈</div>
+            </div>
+        </div>
+    }
+
+    @if (showConfetti)
+    {
+        <div class="confetti" aria-hidden="true">
+            @foreach (var p in confetti)
+            {
+                <i style="left:@(p.Left)%; background:@p.Color; width:@(p.W)px; height:@(p.H)px; animation-duration:@(p.Dur)s; animation-delay:@(p.Delay)s;"></i>
+            }
+        </div>
+    }
+
+    <div class="ann-grid @(celebrations.Count > 0 ? "has-side" : "")">
+        <div class="ann-main">
+            @if (loading)
+            {
+                <div class="loader-container mt-4"><div class="loader-progress"></div></div>
+            }
+            else if (feed.Count == 0)
+            {
+                <div class="in-card"><div class="ann-empty"><i class="bi bi-inbox"></i> There are no announcements for you right now.</div></div>
+            }
+            else
+            {
+                <div class="ann-feed">
+                    @foreach (var item in feed)
+                    {
+                        <div class="ann-item @(item.IsRead ? "" : "unread")">
+                            <div class="ann-item-top">
+                                <div class="ann-item-title">
+                                    @if (item.IsPinned)
+                                    {
+                                        <span class="ann-tag pin"><i class="bi bi-pin-angle-fill"></i> Pinned</span>
+                                    }
+                                    @if (!item.IsRead)
+                                    {
+                                        <span class="ann-tag new">New</span>
+                                    }
+                                    <span class="ann-item-headline">@item.Title</span>
+                                </div>
+                                @if (!item.IsRead)
+                                {
+                                    <button class="ann-markread" disabled="@(_busyKey is not null)" @onclick="() => MarkRead(item)">
+                                    @if (_busyKey == $"read-{item.Id}")
+                                    {
+                                        <span class="btn-dots"><span></span><span></span><span></span></span>
+                                    }
+                                    else
+                                    {
+                                        <i class="bi bi-check2"></i> <text>Mark read</text>
+                                    }
+                                </button>
+                                }
+                            </div>
+                            <p class="ann-item-body">@item.Body</p>
+                            @if (item.Attachments.Count > 0)
+                            {
+                                @* Each link is the authorized download endpoint, not a file path —
+                                   it re-checks that this reader can see this announcement before it
+                                   opens anything. The cookie rides along on the plain navigation,
+                                   the same way the celebration photo above is fetched. *@
+                                <div class="ann-files">
+                                    @foreach (var file in item.Attachments)
+                                    {
+                                        <a class="ann-file" href="@AnnouncementClient.AttachmentUrl(item.Id, file.Id)"
+                                           download="@file.FileName" title="Download @file.FileName">
+                                            <span class="ann-file-ic @AttachmentDisplay.Tone(file.FileName)"><i class="bi @AttachmentDisplay.Icon(file.FileName)"></i></span>
+                                            <span class="ann-file-tx">
+                                                <span class="ann-file-name">@file.FileName</span>
+                                                <span class="ann-file-size">@AttachmentDisplay.Size(file.SizeBytes)</span>
+                                            </span>
+                                            <i class="bi bi-download ann-file-dl"></i>
+                                        </a>
+                                    }
+                                </div>
+                            }
+                            <div class="ann-item-meta">
+                                <i class="bi bi-person-circle"></i> @item.PublishedBy
+                                @if (item.PublishedAt.HasValue)
+                                {
+                                    <span class="ann-dot">&middot;</span>@item.PublishedAt.Value.ToLocalTime().ToDisplayDateTime()
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+        @if (celebrations.Count > 0)
+        {
+            <aside class="ann-side">
+                <div class="cel-card">
+                    <div class="cel-head"><i class="bi bi-stars"></i><span>Celebrations &amp; upcoming events</span></div>
+                    @if (wishError is not null)
+                    {
+                        <div class="cel-err"><i class="bi bi-exclamation-triangle"></i> @wishError</div>
+                    }
+                    <div class="cel-list">
+                        @foreach (var c in celebrations)
+                        {
+                            <div class="cel-item @(c.DaysAway == 0 ? "today" : "")">
+                                <div class="cel-row">
+                                    <span class="cel-ic @(c.Type == CelebrationType.Birthday ? "bday" : "anniv") @(c.HasPhoto ? "has-photo" : "")">
+                                        @if (c.HasPhoto)
+                                        {
+                                            <img src="api/Announcements/celebrations/photo/@c.EmployeeId" alt="@c.EmployeeName" />
+                                            <span class="cel-badge @(c.Type == CelebrationType.Birthday ? "bday" : "anniv")">
+                                                <i class="bi @(c.Type == CelebrationType.Birthday ? "bi-cake2-fill" : "bi-award-fill")"></i>
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <i class="bi @(c.Type == CelebrationType.Birthday ? "bi-cake2-fill" : "bi-award-fill")"></i>
+                                        }
+                                    </span>
+                                    <div class="cel-tx">
+                                        <div class="cel-name">@c.EmployeeName</div>
+                                        <div class="cel-meta">
+                                            @(c.Type == CelebrationType.Birthday
+                                                ? $"Birthday · turning {c.Years}"
+                                                : $"{c.Years} year{(c.Years == 1 ? "" : "s")} with us")
+                                        </div>
+                                    </div>
+                                    <span class="cel-when @(c.DaysAway == 0 ? "now" : "")">
+                                        @(c.DaysAway == 0 ? "Today" : c.DaysAway == 1 ? "Tomorrow" : c.Date.ToWeekdayDate())
+                                    </span>
+                                </div>
+                                @if (c.DaysAway == 0)
+                                {
+                                    <div class="cel-act">
+                                        @if (c.WishedByMe)
+                                        {
+                                            <span class="cel-wished"><i class="bi bi-check2-circle"></i> You wished</span>
+                                        }
+                                        else
+                                        {
+                                            <button class="cel-wish" disabled="@(_wishKey is not null)" @onclick="() => Wish(c)">
+                                                @if (_wishKey == WishKey(c))
+                                                {
+                                                    <span class="btn-dots"><span></span><span></span><span></span></span>
+                                                }
+                                                else
+                                                {
+                                                    <i class="bi bi-emoji-smile"></i> <text>Wish</text>
+                                                }
+                                            </button>
+                                        }
+                                        @if (c.AutoWished)
+                                        {
+                                            <span class="cel-auto" title="The portal already sent an automated wish"><i class="bi bi-robot"></i> auto-wished</span>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            </aside>
+        }
+    </div>
+</div>
+
+<style>
+    .ann { padding: 4px 2px 20px; }
+    .ann-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
+
+    /* Feed fills the width; celebrations sit in a right rail so the page uses the whole row. */
+    .ann-grid { display:grid; grid-template-columns:1fr; gap:16px; align-items:start; }
+    .ann-grid.has-side { grid-template-columns:minmax(0,1fr) 340px; }
+    .ann-main { min-width:0; }
+    /* min-width:0 for the same reason .ann-main has it — a grid item defaults to min-width:auto
+       and will not shrink below its content, so without this the rail can push past its track. */
+    .ann-side { position:sticky; top:12px; min-width:0; }
+    @@media (max-width: 900px) { .ann-grid.has-side { grid-template-columns:1fr; } .ann-side { position:static; } }
+    .ann-title { display:flex; align-items:center; gap:12px; }
+    .ann-ic { width:40px; height:40px; border-radius:11px; background:var(--color-primary-soft); color:var(--color-primary);
+        display:flex; align-items:center; justify-content:center; font-size:18px; }
+    .ann-title h3 { margin:0; font-size:1.2rem; font-weight:800; letter-spacing:-.3px; color:var(--color-text); }
+    .ann-sub { font-size:12.5px; color:var(--color-text-subtle); }
+
+    .in-card { background:var(--color-surface); border:1px solid var(--color-border); border-radius:14px; box-shadow:var(--shadow-xs); }
+    .ann-empty { text-align:center; color:var(--color-text-subtle); font-size:13.5px; padding:26px; }
+
+    .ann-feed { display:flex; flex-direction:column; gap:11px; }
+    .ann-item { background:var(--color-surface); border:1px solid var(--color-border); border-radius:14px;
+        box-shadow:var(--shadow-xs); padding:14px 16px; position:relative; }
+    .ann-item.unread { border-left:3px solid var(--color-primary); }
+    .ann-item-top { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; margin-bottom:6px; }
+    .ann-item-title { display:flex; align-items:center; flex-wrap:wrap; gap:7px; }
+    .ann-item-headline { font-size:14.5px; font-weight:700; color:var(--color-text); }
+    .ann-tag { font-size:10.5px; font-weight:700; border-radius:99px; padding:2px 9px; display:inline-flex; align-items:center; gap:4px; }
+    .ann-tag.pin { background:var(--color-warning-soft); color:#92400e; }
+    .ann-tag.new { background:var(--color-primary); color:#fff; }
+    .ann-markread { border:none; background:transparent; color:var(--color-primary); cursor:pointer; font-size:12px;
+        font-weight:600; white-space:nowrap; display:inline-flex; align-items:center; gap:4px; }
+    .ann-item-body { font-size:13.5px; color:var(--color-text); white-space:pre-wrap; overflow-wrap:anywhere; margin:0 0 9px; line-height:1.5; }
+    .ann-item-meta { font-size:11.5px; color:var(--color-text-subtle); display:flex; align-items:center; gap:5px; }
+    .ann-dot { margin:0 2px; }
+
+    /* Attachments. auto-fill with a minmax floor so one file does not stretch across the feed and
+       four still wrap instead of overflowing the card. */
+    .ann-files { display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:7px; margin:0 0 9px; }
+    .ann-file { display:flex; align-items:center; gap:9px; padding:7px 10px; border:1px solid var(--color-border);
+        border-radius:10px; background:var(--color-surface-alt); text-decoration:none; min-width:0; transition:border-color .12s; }
+    .ann-file:hover { border-color:var(--color-primary); }
+    .ann-file-ic { width:28px; height:28px; flex-shrink:0; border-radius:8px; display:flex; align-items:center;
+        justify-content:center; font-size:14px; color:#fff; background:var(--color-text-subtle); }
+    .ann-file-ic.pdf { background:#dc2626; } .ann-file-ic.doc { background:#2563eb; }
+    .ann-file-ic.xls { background:#16a34a; } .ann-file-ic.img { background:#7c3aed; }
+    .ann-file-tx { flex:1; min-width:0; display:flex; flex-direction:column; }
+    .ann-file-name { font-size:12.5px; font-weight:600; color:var(--color-text);
+        white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .ann-file-size { font-size:10.5px; color:var(--color-text-subtle); }
+    .ann-file-dl { flex-shrink:0; font-size:12px; color:var(--color-text-subtle); }
+    .ann-file:hover .ann-file-dl { color:var(--color-primary); }
+
+    /* ── Celebrations / upcoming events ── */
+    .cel-card { background:var(--color-surface); border:1px solid var(--color-border); border-radius:14px; box-shadow:var(--shadow-xs); padding:13px 15px; margin-bottom:14px; }
+    .cel-head { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:700; color:var(--color-text); margin-bottom:10px; }
+    .cel-head i { color:var(--color-primary); }
+    /* minmax(0,1fr), not 1fr: a bare 1fr track is minmax(auto,1fr), and that auto floor is the
+       item's min-content width, so the track grows to fit rather than making the item fit. The
+       longest name plus a nowrap date needed 346px inside a 340px rail, which pushed the whole
+       panel past the right edge — and .main-body is overflow-x:hidden, so it was clipped rather
+       than scrollable. Clamping the floor to 0 lets .cel-tx shrink and the name ellipsise, which
+       is what it was already dressed for. */
+    .cel-list { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
+    .cel-item { display:flex; flex-direction:column; gap:8px; padding:8px 10px; border:1px solid var(--color-border); border-radius:11px; background:var(--color-surface-alt); }
+    .cel-item.today { border-color:var(--color-primary); background:var(--color-primary-soft); }
+    .cel-row { display:flex; align-items:center; gap:10px; }
+    .cel-act { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding-left:42px; }
+    .cel-wish { display:inline-flex; align-items:center; gap:5px; border:none; border-radius:8px; background:var(--color-primary); color:#fff; font-size:11.5px; font-weight:700; padding:5px 12px; cursor:pointer; }
+    .cel-wish:hover { filter:brightness(1.06); } .cel-wish:disabled { opacity:.75; cursor:default; }
+    .cel-wished { display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; color:var(--color-success); }
+    .cel-auto { display:inline-flex; align-items:center; gap:4px; font-size:10.5px; font-weight:600; color:var(--color-text-subtle); }
+    .cel-err { display:flex; align-items:center; gap:6px; font-size:11.5px; font-weight:600; color:#b91c1c; background:var(--color-danger-soft); border:1px solid #fecaca; border-radius:9px; padding:7px 10px; margin-bottom:9px; }
+
+    /* Today banner + one-shot confetti */
+    .cel-banner { display:flex; align-items:center; gap:13px; background:var(--color-primary-soft); border:1px solid var(--color-primary); border-radius:14px; padding:12px 16px; margin-bottom:14px; }
+    .cel-banner-emoji { font-size:26px; line-height:1; }
+    .cel-banner-title { font-size:14px; font-weight:800; color:var(--color-text); }
+    .cel-banner-sub { font-size:12px; color:var(--color-text-muted); margin-top:2px; }
+    .confetti { position:fixed; inset:0; pointer-events:none; overflow:hidden; z-index:3000; }
+    .confetti i { position:absolute; top:-18px; border-radius:2px; opacity:.9; animation-name:confetti-fall; animation-timing-function:linear; animation-iteration-count:1; animation-fill-mode:forwards; }
+    @@keyframes confetti-fall { 0% { transform:translateY(0) rotate(0); } 100% { transform:translateY(105vh) rotate(720deg); } }
+    .cel-ic { position:relative; width:32px; height:32px; flex-shrink:0; border-radius:9px; display:flex; align-items:center; justify-content:center; color:#fff; font-size:15px; }
+    .cel-ic.bday { background:linear-gradient(135deg,#f472b6,#db2777); }
+    .cel-ic.anniv { background:linear-gradient(135deg,#8b5cf6,#6d28d9); }
+    .cel-ic.has-photo { background:none; }
+    .cel-ic img { width:32px; height:32px; border-radius:9px; object-fit:cover; display:block; }
+    .cel-badge { position:absolute; bottom:-4px; right:-4px; width:16px; height:16px; border-radius:50%; background:var(--color-surface); display:flex; align-items:center; justify-content:center; font-size:8px; box-shadow:0 0 0 1.5px var(--color-surface); }
+    .cel-badge.bday { color:#db2777; } .cel-badge.anniv { color:#7c3aed; }
+    .cel-tx { flex:1; min-width:0; }
+    .cel-name { font-size:13px; font-weight:700; color:var(--color-text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .cel-meta { font-size:11px; color:var(--color-text-subtle); }
+    .cel-when { font-size:11px; font-weight:600; color:var(--color-text-subtle); white-space:nowrap; }
+    .cel-when.now { color:var(--color-primary); font-weight:800; }
+</style>
+
+@code {
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Announcements", IsActive = true }
+    };
+    private List<AnnouncementView> feed = new();
+    private List<CelebrationDto> celebrations = new();
+    private bool loading = true;
+    private HubConnection? hub;
+    private string? _busyKey;
+    private string? _wishKey;
+    private string? wishError;
+
+    private List<CelebrationDto> todayCelebrations = new();
+    private string bannerTitle = "";
+    private bool showConfetti;
+    private List<Confetto> confetti = new();
+    private System.Threading.Timer? _confettiTimer;
+    private record Confetto(int Left, string Color, double Dur, double Delay, int W, int H);
+
+    private static string WishKey(CelebrationDto c) => $"wish-{c.EmployeeId}-{(int)c.Type}";
+
+    private int unreadCount => feed.Count(a => !a.IsRead);
+
+    protected override async Task OnInitializedAsync()
+    {
+        feed = await Client.GetFeedAsync();
+        loading = false;
+
+        // A miss here must not delay or break the feed above, so it is fetched after and swallows
+        // its own failure inside the client.
+        celebrations = await Client.CelebrationsAsync(14);
+        SetupCelebrations();
+
+        await ConnectAsync();
+    }
+
+    /// <summary>Works out today's celebrants, the banner line, and fires a one-shot confetti burst.</summary>
+    private void SetupCelebrations()
+    {
+        todayCelebrations = celebrations.Where(c => c.DaysAway == 0).ToList();
+        if (todayCelebrations.Count == 0) return;
+
+        var names = todayCelebrations.Select(c => c.Type == CelebrationType.Birthday
+            ? $"{c.EmployeeName}'s birthday 🎂"
+            : $"{c.EmployeeName}'s {c.Years}-year work anniversary 🎊").ToList();
+        var joined = names.Count == 1
+            ? names[0]
+            : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1];
+        bannerTitle = $"Today we're celebrating {joined}!";
+
+        var rng = new Random();
+        var colors = new[] { "#f472b6", "#a855f7", "#6366f1", "#22d3ee", "#f59e0b", "#34d399", "#fb7185" };
+        confetti = Enumerable.Range(0, 44).Select(_ => new Confetto(
+            Left: rng.Next(0, 100),
+            Color: colors[rng.Next(colors.Length)],
+            Dur: Math.Round(2.5 + rng.NextDouble() * 2.5, 2),
+            Delay: Math.Round(rng.NextDouble() * 2.5, 2),
+            W: rng.Next(6, 11),
+            H: rng.Next(10, 18))).ToList();
+
+        showConfetti = true;
+        // Let the burst finish, then drop the elements from the DOM.
+        _confettiTimer = new System.Threading.Timer(_ =>
+        {
+            showConfetti = false;
+            InvokeAsync(StateHasChanged);
+        }, null, 7000, System.Threading.Timeout.Infinite);
+    }
+
+    private async Task Wish(CelebrationDto c)
+    {
+        _wishKey = WishKey(c);
+        wishError = null;
+        try
+        {
+            var err = await Client.WishAsync(c.EmployeeId, c.Type);
+            if (err is null)
+            {
+                c.WishedByMe = true;
+            }
+            else
+            {
+                // Surface it — a silently-swallowed failure just looks like a dead button.
+                wishError = err;
+                Logger.LogWarning("Celebration wish failed: {Error}", err);
+            }
+        }
+        finally
+        {
+            _wishKey = null;
+        }
+    }
+
+    // The server only pushes to the role groups an announcement targets, so anything arriving
+    // here is already meant for this reader.
+    private async Task ConnectAsync()
+    {
+        try
+        {
+            hub = new HubConnectionBuilder()
+                .WithUrl(Navigation.ToAbsoluteUri("/notificationHub"))
+                .WithAutomaticReconnect()
+                .Build();
+
+            hub.On<AnnouncementView>("ReceiveAnnouncement", incoming =>
+            {
+                if (feed.All(a => a.Id != incoming.Id))
+                {
+                    feed.Insert(0, incoming);
+                    feed = feed.OrderByDescending(a => a.IsPinned)
+                               .ThenByDescending(a => a.PublishedAt)
+                               .ToList();
+                    InvokeAsync(StateHasChanged);
+                }
+            });
+
+            await hub.StartAsync();
+        }
+        catch (Exception ex)
+        {
+            // Live updates are a bonus; the feed above already loaded over HTTP. Header.razor
+            // leaves this unguarded and takes the page down with it — don't copy that.
+            Logger.LogError(ex, "Live announcement updates are unavailable.");
+        }
+    }
+
+    private async Task MarkRead(AnnouncementView item)
+    {
+        _busyKey = $"read-{item.Id}";
+        try
+        {
+            await Client.MarkReadAsync(item.Id);
+            item.IsRead = true;
+        }
+        finally
+        {
+            _busyKey = null;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _confettiTimer?.Dispose();
+        if (hub is not null)
+            await hub.DisposeAsync();
+    }
+}

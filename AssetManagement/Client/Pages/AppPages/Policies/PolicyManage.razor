@@ -1,0 +1,48 @@
+@page "/policies/manage"
+@using AssetManagement.Client.Modules.Security
+@using AssetManagement.Dto.RBAC
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize]
+@inject RoleGrantClient Grants
+@inject NavigationManager Nav
+
+<PageTitle>Support &amp; Policies — Manage Policies</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="pg-head">
+    <div class="pg-head-l">
+        <span class="pg-head-ic"><i class="bi bi-file-earmark-lock"></i></span>
+        <div class="pg-head-t">
+            <h3>Manage Company Policies</h3>
+            <span class="pg-head-sub">Upload PDF policies, update versions, target companies, or deactivate/remove outdated policies.</span>
+        </div>
+    </div>
+    <div class="pg-head-actions">
+        <a href="/help?tab=policies" class="btn btn-sm btn-outline-secondary">
+            <i class="bi bi-arrow-left me-1"></i> Back to Support &amp; Policies
+        </a>
+    </div>
+</div>
+
+@if (allowed)
+{
+    <PoliciesTabContent ManagementOnly="true" />
+}
+
+@code {
+    private bool allowed;
+
+    private readonly List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Support & Policies", Url = "/help?tab=policies" },
+        new ClientBreadcrumbItem { Text = "Manage Policies", IsActive = true }
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        allowed = await Grants.CanOpenAsync(Permissions.Policies.Manage);
+        if (!allowed)
+            Nav.NavigateTo("/unauthorized");
+    }
+}

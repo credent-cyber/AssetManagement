@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
+    <title>Credent Suite</title>
+    <base href="/" />
+
+    <!-- The same brand mark the mobile app uses. SVG first so the badge stays crisp at any
+         tab or home-screen size; the PNG is the fallback for anything that cannot take SVG. -->
+    <link rel="apple-touch-icon" sizes="96x96" href="assets/img/credent-logo-mark.png?v=6">
+    <link rel="icon" type="image/svg+xml" href="assets/img/credent-logo-mark.svg?v=6">
+    <link rel="icon" type="image/png" href="assets/img/credent-logo-mark.png?v=6">
+
+
+    <link href="assets/bootstrap-5.3.3/css/bootstrap.min.css" rel="stylesheet" />
+    <!-- Bump ?v on the app's own CSS whenever it changes: without it browsers cache these files
+         indefinitely and never see a style update after a deploy. -->
+    <link href="assets/css/theme.css?v=10" rel="stylesheet" />
+    <link href="assets/css/app.css?v=14" rel="stylesheet" />
+    <link href="assets/css/custom.css?v=9" rel="stylesheet" />
+    <link href="assets/css/GridBlazor.css" rel="stylesheet" />
+    <link rel="stylesheet" href="assets/font-awesome/css/font-awesome.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
+
+    <link rel="stylesheet" href="assets/select2/css/select2.min.css" />
+    <link rel="stylesheet" href="assets/select2-bootstrap-5-theme/select2-bootstrap-5-theme.min.css" />
+
+
+    <!-- NexGrid: the data grid. Served by the NexGrid.AspNetCore package on the Server — the
+         WebAssembly client cannot reference it, it needs the server framework. The theme file
+         after it maps the grid onto the app's own colour tokens. -->
+    <link href="_content/NexGrid.AspNetCore/tablex.css" rel="stylesheet" />
+    <link href="assets/css/nexgrid-theme.css?v=5" rel="stylesheet" />
+
+</head>
+
+<body>
+    <div id="app">
+        <div class="loader">
+            <div id="loader1"></div>
+            <div id="loader2"></div>
+            <div id="loader3"></div>
+        </div>
+    </div>
+
+    <div id="blazor-error-ui">
+        An unhandled error has occurred.
+        <a href="" class="reload">Reload</a>
+        <a class="dismiss">🗙</a>
+    </div>
+    <script src="_framework/blazor.webassembly.js"></script>
+
+    <script src="assets/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script type="text/javascript" src="assets/js/my-chart-js.js"></script>
+    <script src="_content/NexGrid.AspNetCore/tablex.global.js"></script>
+
+    <script type="text/javascript" src="assets/js/tools.js"></script>
+    <script type="text/javascript" src="assets/js/attendance.js?v=8"></script>
+
+    <script type="text/javascript" src="assets/js/Utilities.js?v=2"></script>
+    <!-- Faithful Word (.docx) renderer for the letter preview -->
+    <script type="text/javascript" src="assets/js/jszip.min.js"></script>
+    <script type="text/javascript" src="assets/js/docx-preview.min.js"></script>
+    <script type="text/javascript">
+        window.docxViewer = {
+            render: async function (el, base64) {
+                if (!el) return;
+                try {
+                    const bin = atob(base64);
+                    const bytes = new Uint8Array(bin.length);
+                    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                    const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+                    el.innerHTML = '';
+                    await window.docx.renderAsync(blob, el, el, {
+                        className: 'docx',
+                        inWrapper: true,
+                        ignoreWidth: false,
+                        ignoreHeight: false,
+                        ignoreFonts: false,
+                        breakPages: true,
+                        ignoreLastRenderedPageBreak: false,
+                        experimental: true,
+                        trimXmlDeclaration: true,
+                        useBase64URL: true,
+                        renderHeaders: true,
+                        renderFooters: true,
+                        renderFootnotes: true,
+                        renderEndnotes: true,
+                        renderChanges: false
+                    });
+                } catch (e) {
+                    el.innerHTML = '<div style="padding:24px;color:#b91c1c;font-size:14px;">Could not render the document preview: ' + e + '</div>';
+                }
+            }
+        };
+    </script>
+    <script type="text/javascript" src="assets/jquery/jquery.min.js"></script>
+    <script type="text/javascript" src="assets/select2/js/select2.full.min.js"></script>
+    <script type="text/javascript" src="assets/js/dropdown-select2.js"></script>
+
+    <script>
+        window.registerViewportChangeCallback = (dotnetHelper) => {
+            window.addEventListener('load', () => {
+                dotnetHelper.invokeMethodAsync('OnResize', window.innerWidth, window.innerHeight);
+            });
+            window.addEventListener('resize', () => {
+                dotnetHelper.invokeMethodAsync('OnResize', window.innerWidth, window.innerHeight);
+            });
+        }
+
+        // The app shell's page area scrolls, not the window (app.css, main.app-shell), and a
+        // browser only puts the WINDOW back at the top on navigation. ScrollToTopOnNavigate calls
+        // this so each new page starts at its top instead of where the last one was left.
+        window.appShell = {
+            scrollPageToTop: function () {
+                var area = document.querySelector('main.app-shell > .content > .main-body');
+                if (area) area.scrollTop = 0;
+            },
+            scrollToSection: function (id) {
+                var el = document.getElementById(id);
+                if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+        };
+
+        window.getDimensions = function () {
+            return {
+                width: window.innerWidth,
+                height: window.innerHeight
+            };
+        };
+
+        // Global help/search palette: Ctrl+/ (or Cmd+/) toggles it open/closed.
+        window.helpPalette = {
+            register: function (dotnetHelper) {
+                window.helpPalette.unregister();
+                window.__helpPaletteHandler = function (e) {
+                    if ((e.ctrlKey || e.metaKey) && e.key === '/') {
+                        e.preventDefault();
+                        dotnetHelper.invokeMethodAsync('ToggleHelpPaletteFromJs');
+                    }
+                };
+                document.addEventListener('keydown', window.__helpPaletteHandler);
+            },
+            unregister: function () {
+                if (window.__helpPaletteHandler) {
+                    document.removeEventListener('keydown', window.__helpPaletteHandler);
+                    window.__helpPaletteHandler = null;
+                }
+            },
+            focus: function (el) {
+                if (el) { setTimeout(function () { try { el.focus(); } catch (_) { } }, 30); }
+            }
+        };
+
+    </script>
+
+</body>
+
+</html>

@@ -1,0 +1,50 @@
+@using AssetManagement.Client.Shared
+@using Microsoft.AspNetCore.Components.Authorization
+
+<CascadingAuthenticationState>
+    <Router AppAssembly="@typeof(App).Assembly">
+        <Found Context="routeData">
+
+            @{
+                var path = Nav.ToBaseRelativePath(Nav.Uri);
+                if (path.Contains("?")) path = path.Split('?')[0];
+                path = path.TrimEnd('/');
+            }
+
+            @if (path.StartsWith("reference-confirm", StringComparison.OrdinalIgnoreCase)
+                || path.Equals("privacy-policy", StringComparison.OrdinalIgnoreCase))
+            {
+                <RouteView RouteData="@routeData" DefaultLayout="@typeof(EmptyLayout)" />
+            }
+            else
+            {
+                @* 🔒 Protected: rest of the app *@
+                <AuthorizeRouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)">
+                    <NotAuthorized Context="authContext">
+                        @if (authContext.User.Identity?.IsAuthenticated != true)
+                        {
+                            <RedirectToLogin />
+                        }
+                        else
+                        {
+                            <p role="alert">You are not authorized to access this resource.</p>
+                        }
+                    </NotAuthorized>
+                </AuthorizeRouteView>
+            }
+
+            <FocusOnNavigate RouteData="@routeData" Selector="h1" />
+        </Found>
+
+        <NotFound>
+            <PageTitle>Not found</PageTitle>
+            <LayoutView Layout="@typeof(EmptyLayout)">
+                <p role="alert">Sorry, there's nothing at this address.</p>
+            </LayoutView>
+        </NotFound>
+    </Router>
+</CascadingAuthenticationState>
+
+@code {
+    [Inject] NavigationManager Nav { get; set; } = default!;
+}

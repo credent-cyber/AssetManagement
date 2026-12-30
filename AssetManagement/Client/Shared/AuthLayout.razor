@@ -1,0 +1,12 @@
+@inherits LayoutComponentBase
+@using AssetManagement.Client.Shared
+
+<div class="auth-shell">
+    <CascadingValue TValue="AlertModel" Value="alert">
+        @Body
+    </CascadingValue>
+</div>
+
+@code {
+    private AlertModel alert = new();
+}

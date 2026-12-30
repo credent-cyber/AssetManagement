@@ -1,0 +1,481 @@
+@page "/allocation-config"
+@page "/allocation-config/{Id:int}"
+@using AssetManagement.Client.Client;
+@using AssetManagement.Client.Shared.Popup
+@using AssetManagement.Client.Shared
+@using AssetManagement.Dto.Models
+@using AssetManagement.Client.Modules.Security
+@using AssetManagement.Dto.RBAC
+@inject AppClient client
+@inject RoleGrantClient Grants
+@inject ILogger<AllocationConfig> logger
+@inject IJSRuntime JSRuntime
+@inject NavigationManager NavigationManager
+@attribute [Authorize]
+
+<Breadcrumb Items="breadcrumbItems" />
+
+@if (accessDenied)
+{
+    <DataUnavailable Title="You do not have access to this page"
+                     Message="Your role doesn't include access to allocate assets or read the employee and asset lists required by this form."
+                     ShowBackButton="true" />
+}
+else if (loadFailed)
+{
+    <DataUnavailable Title="Could not load allocation data"
+                     Message="The companies, employees or assets needed by this form couldn't be loaded right now. Refresh to try again, and ask an administrator if it keeps happening."
+                     ShowBackButton="true" />
+}
+else if (!canView)
+{
+    <div class="col-12 text-center mt-5">
+        <div class="loader-progress"></div>
+    </div>
+}
+else
+{
+    <div class="mt-4">
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <EditForm Model="@model" OnValidSubmit="@OnValidSubmit">
+                    <DataAnnotationsValidator />
+
+                    @* ========== SECTION 1: Asset Selection ========== *@
+                    <div class="form-section">
+                        <div class="form-section-head">
+                            <i class="bi bi-box-seam"></i> Asset Selection
+                        </div>
+                        <div class="form-section-body">
+                            <div class="row g-2">
+                                <div class="col-md-6">
+                                    <label class="form-label required-field">Company Code</label>
+                                    <DropdownSelect @bind-Value="model.CompanyId"
+                                                    EventDropdown="OnCompanyChanged"
+                                                    DataSource="CompanyDropdown"
+                                                    EmptyText="-- Select Company --"
+                                                    Css="form-select"
+                                                    Disabled="@(model.Id > 0)" />
+                                    <ValidationMessage For="() => model.CompanyCode" />
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label required-field">Asset Type</label>
+                                    <DropdownSelect @bind-Value="model.AssetType"
+                                                    EventDropdown="OnAssetTypeChange"
+                                                    DataSource="AssetTypeDropdown"
+                                                    EmptyText="-- Select Asset Type --"
+                                                    Css="form-select"
+                                                    Disabled="@(model.Id > 0 || model.CompanyId == 0)" />
+                                    <ValidationMessage For="() => model.AssetType" />
+                                </div>
+                                <div class="col-md-12">
+                                    <label class="form-label required-field">Asset</label>
+                                    <DropdownSelect @bind-Value="model.AssetId"
+                                                    DataSource="AssetDropdown"
+                                                    EmptyText="-- Select Asset --"
+                                                    Css="form-select"
+                                                    Disabled="@(model.Id > 0 || string.IsNullOrEmpty(model.AssetType))" />
+                                    <ValidationMessage For="() => model.AssetId" />
+                                </div>
+                                <div class="col-md-12">
+                                    <label class="form-label">Asset Details</label>
+                                    <div class="card section-panel">
+                                        <div class="card-body py-2">
+                                            @if (!model.AssetId.HasValue || model.AssetId == 0)
+                                            {
+                                                <p class="mb-0 text-muted">No Asset Selected!</p>
+                                            }
+                                            else
+                                            {
+                                                <p class="mb-0">@asset.FirstOrDefault(a => a.Id == model.AssetId)?.Description</p>
+                                            }
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    @* ========== SECTION 2: Assign To ========== *@
+                    <div class="form-section">
+                        <div class="form-section-head">
+                            <i class="bi bi-person-check"></i> Assign To
+                        </div>
+                        <div class="form-section-body">
+                            <div class="row g-2 align-items-end">
+                                @if (model.Id == 0)
+                                {
+                                    <div class="col-md-4">
+                                        <label class="form-label d-block">Inter Company Allocation</label>
+                                        <div class="form-check mt-2">
+                                            <input class="form-check-input" type="checkbox" id="interCompany" @bind="model.Checkbox" @oninput="IntraAllocation">
+                                            <label class="form-check-label" for="interCompany">Allocate to another company&#39;s employee</label>
+                                        </div>
+                                    </div>
+                                }
+                                @if (model.Checkbox)
+                                {
+                                    <div class="col-md-4">
+                                        <label class="form-label">Employee&#39;s Company</label>
+                                        <DropdownSelect @bind-Value="model.EmployeeCompanyCode"
+                                                        DataSource="EmployeeCompanyDropdown"
+                                                        EmptyText="-- Select Employee Company --"
+                                                        Css="form-select"
+                                                        Disabled="@(model.Id > 0)" />
+                                    </div>
+                                }
+                                <div class="col-md-4">
+                                    <label class="form-label required-field">Employee</label>
+                                    <DropdownSelect @bind-Value="model.EmployeeId"
+                                                    DataSource="EmployeeDropdown"
+                                                    EmptyText="-- Select Employee --"
+                                                    Css="form-select"
+                                                    Disabled="@(model.Id > 0 || (model.Checkbox && string.IsNullOrEmpty(model.EmployeeCompanyCode)))" />
+                                    <ValidationMessage For="() => model.EmployeeId" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    @* ========== SECTION 3: Allocation Period ========== *@
+                    <div class="form-section">
+                        <div class="form-section-head">
+                            <i class="bi bi-calendar-range"></i> Allocation Period
+                        </div>
+                        <div class="form-section-body">
+                            <div class="row g-2">
+                                <div class="col-md-4">
+                                    <label class="form-label required-field">Allocation Type</label>
+                                    <InputSelect id="AllocationType" @bind-Value="model.AllocationType" class="form-select">
+                                        @foreach (var al in Enum.GetValues<AllocationType>())
+                                        {
+                                            <option value="@al">@al</option>
+                                        }
+                                    </InputSelect>
+                                    <ValidationMessage For="() => model.AllocationType" />
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label required-field">Allocated On</label>
+                                    <input type="date" id="allocationdate" name="allocationdate" @bind="model.IssueDate" max="@maxDateAttribute" class="form-control">
+                                    <ValidationMessage For="() => model.IssueDate" />
+                                </div>
+                                @if (model.AllocationType == AllocationType.Temporary)
+                                {
+                                    <div class="col-md-4">
+                                        <label class="form-label required-field">Allocated Till</label>
+                                        <input type="date" id="allocationtilldate" name="allocationtilldate" @bind="model.IssueTill" min=@model.IssueDate.Date.ToString("yyyy-MM-dd") class="form-control">
+                                        <ValidationMessage For="() => model.IssueTill" />
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+
+                    @* ========== Actions ========== *@
+                    <div class="d-flex flex-wrap justify-content-center gap-2 mt-3">
+                        @if (model.Id > 0)
+                        {
+                            <button type="submit" class="btn btn-success px-4">
+                                <i class="fa fa-edit me-1"></i> Update
+                            </button>
+                        }
+                        else
+                        {
+                            <button type="submit" class="btn btn-success px-4">
+                                <i class="fa fa-plus me-1"></i> Allocate
+                            </button>
+                        }
+
+                        <button type="button" class="btn btn-secondary px-4" @onclick="OnClose">
+                            <i class="fa fa-times me-1"></i> Close
+                        </button>
+
+                        @if (model.Id > 0)
+                        {
+                            <button type="button" class="btn btn-danger px-4" @onclick="() => { unallocate = true; }">
+                                <i class="fa fa-trash-alt me-1"></i> UnAllocate
+                            </button>
+                        }
+                    </div>
+                </EditForm>
+
+                <Dailog Title="@Message" Show="@show" OnCloseDialog="ResetForm">
+                    @if (show)
+                    {
+                        @if (TaskCompleted)
+                        {
+                            <div style="text-align:center;">
+                                @MessageBody
+                            </div>
+                        }
+                        else
+                        {
+                            <div style="text-align:center">
+                                <div class="lds-ellipsis"><div></div><div></div><div></div><div></div></div>
+                            </div>
+                        }
+                    }
+                </Dailog>
+                <SimpleDailog Title="UnAllocate" Show="@unallocate" OnCloseDialog="ResetForm">
+                    @if (unallocate)
+                    {
+                        @if (!TaskCompleted && !process)
+                        {
+                            <div style="text-align:center;">
+                                <h6>Are you sure want to UnAllocate?</h6>
+                                <div class="mb-3 mr-2 ml-2">
+                                    <label class="col-form-label bold-font float-start">ReturnDate</label>
+                                    <InputDate class="form-control" @bind-Value="model.ReturnDate" @oninput="DateCheck" />
+                                    <p class="text-danger">@ReturnDateValidation</p>
+                                </div>
+
+                                <button class="btn btn-danger" @onclick="UnAllocate">Yes</button>
+                                <button class="btn btn-primary" @onclick="() => { unallocate = false; }">No</button>
+                            </div>
+                        }
+                        else if (TaskCompleted && !process)
+                        {
+                            <div style="text-align:center;">
+                                @MessageBody
+                            </div>
+                        }
+                        else
+                        {
+                            <div style="text-align:center">
+                                <div class="lds-ellipsis"><div></div><div></div><div></div><div></div></div>
+                            </div>
+                        }
+                    }
+                </SimpleDailog>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+    public string Title
+    {
+        get
+        {
+            return model?.Id > 0 ? "Modify Allocation" : "New Allocation";
+        }
+    }
+    private bool canView;
+    private bool show = false;
+    private bool unallocate = false;
+    bool process = false;
+    string Message = string.Empty;
+    string MessageBody = "Thank you!";
+    string ReturnDateValidation = string.Empty;
+    bool IsError = false;
+    bool IsSuccess = false;
+    bool TaskCompleted = false;
+    Allocation model = new();
+    private List<ClientBreadcrumbItem> breadcrumbItems = new();
+    List<Company> company = new();
+    List<AssetType> assetType = new();
+    List<Asset> asset = new();
+    List<Employee> employee = new();
+
+    private bool accessDenied;
+    private bool loadFailed;
+
+    private string maxDateAttribute { get; set; } = DateTime.Now.Date.ToString("yyyy-MM-dd");
+
+    protected override async Task OnInitializedAsync()
+    {
+        breadcrumbItems = new()
+        {
+            new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+            // From Id rather than Title: the model has not been loaded yet, so Title would always say "New".
+            new ClientBreadcrumbItem { Text = Id > 0 ? "Modify Allocation" : "New Allocation", IsActive = true }
+        };
+        // Menu gate == page gate: creating/editing an allocation needs Allocations.Manage
+        // plus Assets.View and Employees.View to populate the pickers.
+        canView = await Grants.CanOpenAllocationFormAsync();
+        if (!canView)
+        {
+            accessDenied = true;
+            return;
+        }
+
+        // Every one of these is behind a permission of its own on the server, and each throws on a
+        // 403. Unhandled in OnInitializedAsync that lands in blazor-error-ui and takes the whole app
+        // down, so the page refuses itself instead.
+        try
+        {
+            company = new List<Company>(await client.GetAllCompany());
+            assetType = new List<AssetType>(await client.GetAllAssetType());
+            employee = new List<Employee>(await client.GetAllEmployee());
+            asset = new List<Asset>(await client.GetAllAsset());
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Forbidden)
+        {
+            logger.LogWarning(ex, "Allocation form access denied by server.");
+            accessDenied = true;
+            return;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "The allocation form's reference data could not be loaded.");
+            loadFailed = true;
+            return;
+        }
+
+        if (Id > 0)
+        {
+            model = await client.GetAllocationById(Id);
+        }
+        else
+        {
+            asset = asset.Where(a => a.Status == AllocationStatus.Free && a._AssetStatus == AssetStatus.Active).ToList();
+        }
+    }
+
+    protected async Task OnValidSubmit()
+    {
+        Message = string.Empty;
+        MessageBody = "Thank you!";
+        IsError = false;
+        IsSuccess = false;
+        show = true;
+        TaskCompleted = false;
+        try
+        {
+            Message = "Please wait";
+            int Id = model.Id;
+            model.Responce = Responce.NotShared;
+            model.CompanyId = company.Where(o => o.CompanyCode == model.CompanyCode).Select(o => o.Id).First();
+            model.EmployeeName = employee.Where(o => o.Id == model.EmployeeId).Select(o => o.EmployeeName).First();
+            model.EmployeeCompanyCode = employee.Where(o => o.Id == model.EmployeeId).Select(o => o.CompanyCode).First();
+            model.EmployeeEmail = employee.Where(o => o.Id == model.EmployeeId).Select(o => o.EmailId).First();
+            model.AssetModel = $"{asset.Where(o => o.Id == model.AssetId).Select(o => o.Brand).First()} - {asset.Where(o => o.Id == model.AssetId).Select(o => o.Model).First()} (SN - {asset.Where(o => o.Id == model.AssetId).Select(o => o.SerialNumber).First()})";
+            if (!model.Checkbox) { model.EmployeeCompanyCode = model.CompanyCode; }
+
+            var response = await client.UpsertAllocationAsync(model);
+            if (response.IsSuccess)
+            {
+                Message = Id > 0 ? "Successfully Updated" : "Successfully Added";
+                TaskCompleted = true;
+            }
+            else
+            {
+                Message = "Error!";
+                MessageBody = response.Message;
+                TaskCompleted = true;
+            }
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, ex.Message);
+            IsError = true;
+            Message = "Error!";
+            MessageBody = ex.Message;
+            TaskCompleted = true;
+        }
+    }
+
+    private async void ResetForm()
+    {
+        show = false;
+        if (Message.Contains("Successfully Added"))
+        {
+            model = new();
+        }
+        // async void, so a throw here has nowhere to go but the renderer. The page is navigating
+        // away on the next line regardless, which makes a failed refresh of the list not worth
+        // taking the app down for.
+        try
+        {
+            asset = new List<Asset>(await client.GetAllAsset());
+            asset = asset.Where(a => a.Status == AllocationStatus.Free && a._AssetStatus == AssetStatus.Active).ToList();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "The free-asset list could not be refreshed after saving.");
+        }
+        OnClose();
+    }
+
+    private void OnClose() => NavigationManager.NavigateTo("/allocations");
+
+    protected async Task UnAllocate()
+    {
+        ReturnDateValidation = string.Empty;
+        if (model.IssueDate > model.ReturnDate)
+        {
+            ReturnDateValidation = "Return Date is Invalid!";
+            return;
+        }
+        var result = await client.UnAllocation(model.Id);
+        NavigationManager.NavigateTo("/allocations");
+    }
+
+    public void DateCheck()
+    {
+        ReturnDateValidation = model.IssueDate > model.ReturnDate ? "Return Date is Invalid!" : string.Empty;
+    }
+
+    public void IntraAllocation()
+    {
+        model.EmployeeId = null;
+    }
+
+    private void OnCompanyCodeChange(ChangeEventArgs e)
+    {
+        model.AssetType = null;
+        model.AssetId = null;
+    }
+
+    public void OnAssetTypeChange()
+    {
+        model.AssetId = null;
+    }
+
+    private Task OnCompanyChanged(string val)
+    {
+        model.CompanyId = int.Parse(val);
+        model.CompanyCode = company.FirstOrDefault(c => c.Id == model.CompanyId)?.CompanyCode;
+        return Task.CompletedTask;
+    }
+
+    private List<KeyValuePair<string, string>> CompanyDropdown =>
+        company.Select(c => new KeyValuePair<string, string>(c.Id.ToString(), $"{c.Name} ({c.CompanyCode})")).ToList();
+
+    private List<KeyValuePair<string, string>> EmployeeCompanyDropdown =>
+        company.Select(c => new KeyValuePair<string, string>(c.CompanyCode, $"{c.Name} ({c.CompanyCode})")).ToList();
+
+    private List<KeyValuePair<string, string>> AssetTypeDropdown =>
+        assetType.Select(a => new KeyValuePair<string, string>(a.Name, a.Name)).ToList();
+
+    private List<KeyValuePair<string, string>> AssetDropdown =>
+        asset.Where(a => a.CompanyCode == model.CompanyCode &&
+                       a.AssetType == model.AssetType &&
+                       a._AssetStatus == AssetStatus.Active)
+             .Select(a => new KeyValuePair<string, string>(a.Id.ToString(), $"{a.Brand} - {a.Model} (SN: {a.SerialNumber})"))
+             .ToList();
+
+    private List<KeyValuePair<string, string>> EmployeeDropdown
+    {
+        get
+        {
+            if (model.Checkbox)
+            {
+                return employee.Where(e => e.CompanyCode == model.EmployeeCompanyCode &&
+                                        e.Status != EmployeeStatus.Resigned)
+                             .Select(e => new KeyValuePair<string, string>(e.Id.ToString(), $"{e.EmployeeName} (EmpID: {e.EmployeeId})"))
+                             .ToList();
+            }
+            else
+            {
+                return employee.Where(e => e.CompanyCode == model.CompanyCode &&
+                                        e.Status != EmployeeStatus.Resigned)
+                             .Select(e => new KeyValuePair<string, string>(e.Id.ToString(), $"{e.EmployeeName} (EmpID: {e.EmployeeId})"))
+                             .ToList();
+            }
+        }
+    }
+}

@@ -1,0 +1,71 @@
+@using AssetManagement.Client.Modules.Security
+@using AssetManagement.Dto.RBAC
+@implements IDisposable
+@inject RoleGrantClient Grants
+
+@* Shaped like AuthorizeView on purpose — same two fragments, same reflex. The difference is that
+   this asks the permission catalogue rather than the identity's roles, so it answers "may you do
+   this, to whose records" instead of "what are you called". *@
+@if (allowed)
+{
+    @ChildContent
+}
+else if (resolved)
+{
+    @NotAuthorized
+}
+
+@code {
+    /// <summary>A name from <see cref="Permissions"/>. Anything else is simply never granted.</summary>
+    [Parameter, EditorRequired]
+    public string Permission { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The narrowest scope that qualifies. Ignored for permissions the catalogue marks unscoped,
+    /// where holding the grant at all is the whole answer.
+    /// </summary>
+    [Parameter]
+    public PermissionScope AtLeast { get; set; } = PermissionScope.Self;
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>
+    /// Optional. Left unset, a refusal renders nothing at all — which is the point: an action
+    /// nobody can take should not be visible, greyed out, or explained.
+    /// </summary>
+    [Parameter]
+    public RenderFragment? NotAuthorized { get; set; }
+
+    private bool allowed;
+
+    // Until grants have arrived "not allowed" only means "not known yet", and rendering the
+    // NotAuthorized fragment then would flash a refusal at someone who is about to be let in.
+    private bool resolved;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Grants.PermissionsLoaded += OnPermissionsLoaded;
+        await Grants.MineAsync();
+        Evaluate();
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (resolved) Evaluate();
+    }
+
+    private void Evaluate()
+    {
+        resolved = true;
+        allowed = Grants.Has(Permission, AtLeast);
+    }
+
+    private void OnPermissionsLoaded()
+    {
+        Evaluate();
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() => Grants.PermissionsLoaded -= OnPermissionsLoaded;
+}

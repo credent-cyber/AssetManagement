@@ -1,0 +1,1682 @@
+@page "/EmployeeOnBoarding/{param}/{Id:int}"
+@page "/EmployeeOnBoarding/{key}"
+@page "/EmployeeOnBoarding"
+
+@using AssetManagement.Client.Client;
+@using System.Text.RegularExpressions;
+@using AssetManagement.Dto.Enum;
+@using AssetManagement.Client.Pages.AppPages.Employees.Component
+@using AssetManagement.Client.Shared.Popup
+@using AssetManagement.Dto.Models
+@using AssetManagement.Dto;
+@using System.Text.Json;
+@using System.Linq;
+@using Microsoft.AspNetCore.Authorization
+@using Newtonsoft.Json;
+@inject AppClient client
+@inject HttpClient _httpClient
+@inject ILogger<EmployeeOnBoardingLanding> logger
+@inject IJSRuntime JSRuntime
+@inject NavigationManager NavigationManager
+@inject IdentityAuthenticationStateProvider authStateProvider
+@attribute [AllowAnonymous]
+@inject ILocalStorageService _localstorage;
+
+
+
+<div class="container-fluid onboard-scroll" style="padding: 14px; max-width: 100%; margin: 0 auto;">
+    <div class="d-flex align-items-center gap-2 mb-3">
+        <CredentLogo Size="40" ShowText="false" />
+        <div>
+            <h5 class="m-0 fw-semibold">Employee Onboarding</h5>
+            <small class="text-muted">Please fill out your details. You can save a draft at any time.</small>
+        </div>
+    </div>
+
+    @if (LoadFailed)
+    {
+        <div class="alert alert-danger d-flex align-items-center justify-content-between p-3 mt-3" role="alert">
+            <div class="d-flex align-items-center">
+                <i class="bi bi-exclamation-triangle-fill fs-4 me-3"></i>
+                <div>
+                    <h6 class="alert-heading mb-1">Could Not Load Onboarding Record</h6>
+                    <p class="mb-0">@(string.IsNullOrWhiteSpace(LoadErrorMessage) ? "You do not have access to this onboarding record or it does not exist." : LoadErrorMessage)</p>
+                </div>
+            </div>
+            <button type="button" class="btn btn-outline-danger btn-sm" @onclick="GoBack">
+                <i class="bi bi-arrow-left"></i> Go Back
+            </button>
+        </div>
+    }
+    else if (model == null && !TaskCompleted)
+    {
+        <div class="loader-container mt-4"><div class="loader-progress"></div></div>
+    }
+    else if (model == null && TaskCompleted)
+    {
+        <div class="alert alert-info d-flex align-items-center" role="alert">
+            <i class="bi bi-check-circle-fill me-2"></i>
+            You have already submitted. For any further assistance, please contact your administrator.
+        </div>
+    }
+    else if (Onload)
+    {
+        <div class="text-center my-4"><div class="lds-ellipsis"><div></div><div></div><div></div><div></div></div></div>
+    }
+    else
+    {
+        <EditForm Model="@model" OnValidSubmit="OnValidSubmit">
+            <DataAnnotationsValidator />
+
+            @* ========== SECTION 1: Basic Info ========== *@
+            <div class="form-section">
+                <div class="form-section-head">
+                    <i class="bi bi-person-badge"></i> Basic Information
+                </div>
+                <div class="form-section-body">
+                    <div class="row g-2">
+                        @if (param != null)
+                        {
+                            <div class="col-md-3">
+                                <label class="form-label required-field">Company Code</label>
+                                <DropdownSelect @bind-Value="model.CompanyCode"
+                                               DataSource="CompanyDropdown"
+                                               EmptyText="Select Company"
+                                               Css="form-select" />
+                                <ValidationMessage For="() => model.CompanyCode" />
+                            </div>
+                        }
+                        <div class="col-md-2">
+                            <label class="form-label required-field">Title</label>
+                            <InputSelect @bind-Value="model.Title" class="form-select">
+                                <option value="">- Select -</option>
+                                <option value="Mr.">Mr.</option>
+                                <option value="Ms.">Ms.</option>
+                                <option value="Mrs.">Mrs.</option>
+                            </InputSelect>
+                            <ValidationMessage For="() => model.Title" />
+                        </div>
+                        <div class="col-md-@(param != null ? "3" : "4")">
+                            <label class="form-label required-field">Name</label>
+                            <InputText id="name" @bind-Value="model.Name" class="form-control" />
+                            <ValidationMessage For="() => model.Name" />
+                        </div>
+                        <div class="col-md-@(param != null ? "3" : "4")">
+                            <label class="form-label required-field">Father's Name</label>
+                            <InputText id="fatherName" @bind-Value="model.fatherName" class="form-control" />
+                            <ValidationMessage For="() => model.fatherName" />
+                        </div>
+                        <div class="col-md-@(param != null ? "3" : "4")">
+                            <label class="form-label required-field">Date of Birth</label>
+                            <InputDate id="DateOfBirth" @bind-Value="model.DateOfBirth" class="form-control" />
+                            <ValidationMessage For="() => model.DateOfBirth" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            @* ========== SECTION 2: Contact ========== *@
+            <div class="form-section">
+                <div class="form-section-head">
+                    <i class="bi bi-telephone"></i> Contact
+                </div>
+                <div class="form-section-body">
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <label class="form-label required-field">Email</label>
+                            <InputText id="ExternalEmailId" @bind-Value="model.ExternalEmailId" class="form-control" />
+                            <ValidationMessage For="() => model.ExternalEmailId" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label required-field">Mobile Number</label>
+                            <InputText id="MobileNumber" @bind-Value="model.MobileNumber" class="form-control" />
+                            <ValidationMessage For="() => model.MobileNumber" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label required-field">Emergency Number</label>
+                            <InputText id="EmergencyContactNumber" @bind-Value="model.EmergencyContactNumber" class="form-control" />
+                            <ValidationMessage For="() => model.EmergencyContactNumber" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            @* ========== SECTION 3: Identity Numbers ========== *@
+            <div class="form-section">
+                <div class="form-section-head">
+                    <i class="bi bi-person-vcard"></i> Identity Numbers
+                </div>
+                <div class="form-section-body">
+                    <div class="row g-2">
+                        <div class="col-md-4">
+                            <label class="form-label required-field">Aadhaar Number</label>
+                            <InputText id="AadhaarNumber" @bind-Value="model.AadhaarNumber" class="form-control" />
+                            <ValidationMessage For="() => model.AadhaarNumber" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label required-field">PAN Number</label>
+                            <InputText id="PANNumber" @bind-Value="model.PANNumber" class="form-control" />
+                            <ValidationMessage For="() => model.PANNumber" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">UAN Number</label>
+                            <InputText id="UANNo" @bind-Value="model.UANNo" class="form-control" />
+                            <ValidationMessage For="() => model.UANNo" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            @* ========== SECTION 4: Education & Role ========== *@
+            <div class="form-section">
+                <div class="form-section-head">
+                    <i class="bi bi-mortarboard"></i> Education &amp; Role
+                </div>
+                <div class="form-section-body">
+                    <div class="row g-2">
+                        <div class="col-md-3">
+                            <label class="form-label required-field">Gender</label>
+                            <InputSelect @bind-Value="model.Gender" class="form-select">
+                                @foreach (GenderEnum gender in Enum.GetValues(typeof(GenderEnum)))
+                                {
+                                    <option value="@gender">@gender</option>
+                                }
+                            </InputSelect>
+                            <ValidationMessage For="() => model.Gender" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label required-field">Marital Status</label>
+                            <InputSelect @bind-Value="model.MaritalStatus" class="form-select">
+                                @foreach (MaritalStatusEnum status in Enum.GetValues(typeof(MaritalStatusEnum)))
+                                {
+                                    <option value="@status">@status</option>
+                                }
+                            </InputSelect>
+                            <ValidationMessage For="() => model.MaritalStatus" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label required-field">Qualification</label>
+                            <InputSelect id="EmployeeGraduation" @bind-Value="model.EmployeeGraduation" class="form-select">
+                                <option>- Select -</option>
+                                <option value="Graduate">Graduate</option>
+                                <option value="Postgraduate">Postgraduate</option>
+                                <option value="Undergraduate">Undergraduate</option>
+                            </InputSelect>
+                            <ValidationMessage For="() => model.EmployeeGraduation" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">Designation</label>
+                            @if (param != null)
+                            {
+                                <DropdownSelect @bind-Value="model.Designation"
+                                               DataSource="DesignationDropdown"
+                                               EmptyText="-- Select --"
+                                               Css="form-select" />
+                                <ValidationMessage For="() => model.Designation" />
+                            }
+                            else
+                            {
+                                <input class="form-control" value="@model.Designation" disabled />
+                            }
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Skills</label>
+                            <div class="multi-select-dropdown-scroll">
+                                <HxMultiSelect TItem="EmployeeSkills"
+                                               AutoSort="false"
+                                               TValue="int"
+                                               Data="@SkillOptions"
+                                               Value="@SelectedSkill"
+                                               ValueChanged="OnSkillChanged"
+                                               ValueExpression="@(() => SelectedSkill)"
+                                               TextSelector="@(p => p.Skill)"
+                                               ValueSelector="@(p => p.Id)"
+                                               EmptyText="- select -"
+                                               NullDataText="Loading..." />
+                            </div>
+                        </div>
+                        @* ----- Structured education: 10th, 12th, Graduation, Post Graduation ----- *@
+                        @foreach (var block in EducationBlocks)
+                        {
+                            @if (IsLevelEnabled(block.Level))
+                            {
+                                <div class="col-12 mt-2"><strong>@block.Heading</strong><hr class="my-1" /></div>
+                                <div class="col-md-4">
+                                    <label class="form-label">@block.InstitutionLabel</label>
+                                    <InputText @bind-Value="block.Entry.InstitutionName" class="form-control" />
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label">Percentage / CGPA</label>
+                                    <InputText @bind-Value="block.Entry.PercentageOrCgpa" class="form-control" />
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label">Passing Year</label>
+                                    <InputSelect @bind-Value="block.Entry.PassingYear" class="form-select">
+                                        <option value="">- Select -</option>
+                                        @foreach (var year in PassingYears)
+                                        {
+                                            <option value="@year">@year</option>
+                                        }
+                                    </InputSelect>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label">@block.UploadLabel</label>
+                                    <InputFile OnChange="@(e => LoadEduCert(e, block.Level))" class="form-control" accept=".pdf, image/jpeg, image/jpg, image/png" />
+                                    @if (!string.IsNullOrEmpty(block.Entry.CertificateFile))
+                                    {
+                                        <div class="small text-success text-truncate">Uploaded: @block.Entry.CertificateFile</div>
+                                    }
+                                </div>
+                            }
+                        }
+                        @if (!string.IsNullOrWhiteSpace(model.EmployeeGraduation) && model.EmployeeGraduation != "- Select -")
+                        {
+                            <div class="col-12 text-danger small">@SizeLimitInfoEdu</div>
+                        }
+
+                        <div class="col-12">
+                            <label class="form-label required-field">Education Details</label>
+                            <InputTextArea id="EmployeeEducationDetails" @bind-Value="model.EmployeeEducationDetails" class="form-control" rows="2" />
+                            <ValidationMessage For="() => model.EmployeeEducationDetails" />
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">Other Skills</label>
+                            <InputTextArea id="OtherSkills" @bind-Value="model.OtherSkills" class="form-control" rows="2" />
+                            <ValidationMessage For="() => model.OtherSkills" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            @* ========== SECTION 5: Work Experience ========== *@
+            <div class="form-section">
+                <div class="form-section-head">
+                    <i class="bi bi-briefcase"></i> Work Experience
+                </div>
+                <div class="form-section-body">
+                    <div class="row g-2">
+                        <div class="col-md-12">
+                            <label class="form-label required-field d-block">Are you a Fresher or Experienced?</label>
+                            <InputRadioGroup @bind-Value="model.EmploymentType">
+                                <div class="form-check form-check-inline">
+                                    <InputRadio class="form-check-input" Value="EmploymentType.Fresher" id="freshRadio" />
+                                    <label class="form-check-label" for="freshRadio">Fresher</label>
+                                </div>
+                                <div class="form-check form-check-inline">
+                                    <InputRadio class="form-check-input" Value="EmploymentType.Experienced" id="expRadio" />
+                                    <label class="form-check-label" for="expRadio">Experienced</label>
+                                </div>
+                            </InputRadioGroup>
+                        </div>
+
+                        @if (model.EmploymentType == EmploymentType.Experienced)
+                        {
+                            <div class="col-md-4">
+                                <label class="form-label required-field">Previous Company Name</label>
+                                <InputText @bind-Value="model.PreviousCompanyName" class="form-control" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label required-field">Designation</label>
+                                <InputText @bind-Value="model.PreviousDesignation" class="form-control" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label required-field">Total Years of Experience</label>
+                                <div class="row g-2">
+                                    <div class="col-6">
+                                        <select class="form-select" @bind="SelectedExperienceYears">
+                                            @for (int i = 0; i <= 40; i++)
+                                            {
+                                                <option value="@i">@i Years</option>
+                                            }
+                                        </select>
+                                    </div>
+                                    <div class="col-6">
+                                        <select class="form-select" @bind="SelectedExperienceMonths">
+                                            @for (int i = 0; i <= 11; i++)
+                                            {
+                                                <option value="@i">@i Months</option>
+                                            }
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label required-field">Date of Joining (DOJ)</label>
+                                <InputDate TValue="DateTime?" @bind-Value="model.PreviousDateOfJoining" class="form-control" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label required-field">Last Working Day (LWD)</label>
+                                <InputDate TValue="DateTime?" @bind-Value="model.LastWorkingDay" class="form-control" />
+                            </div>
+                            <div class="col-12"><strong>Last 3 Months' Payslips</strong><hr class="my-1" /></div>
+                            <div class="col-md-4">
+                                <label class="form-label">Payslip 1</label>
+                                <InputFile OnChange="@(e => LoadPayslip(e, 1))" class="form-control" accept=".pdf, image/jpeg, image/jpg, image/png" />
+                                @if (!string.IsNullOrEmpty(model.Payslip1File)) { <div class="small text-success text-truncate">Uploaded: @model.Payslip1File</div> }
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Payslip 2</label>
+                                <InputFile OnChange="@(e => LoadPayslip(e, 2))" class="form-control" accept=".pdf, image/jpeg, image/jpg, image/png" />
+                                @if (!string.IsNullOrEmpty(model.Payslip2File)) { <div class="small text-success text-truncate">Uploaded: @model.Payslip2File</div> }
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Payslip 3</label>
+                                <InputFile OnChange="@(e => LoadPayslip(e, 3))" class="form-control" accept=".pdf, image/jpeg, image/jpg, image/png" />
+                                @if (!string.IsNullOrEmpty(model.Payslip3File)) { <div class="small text-success text-truncate">Uploaded: @model.Payslip3File</div> }
+                            </div>
+                            <div class="col-12 text-danger small">@SizeLimitInfoPayslip</div>
+                        }
+                        <div class="col-12 text-danger small">@ExperienceValidationMessage</div>
+                    </div>
+                </div>
+            </div>
+
+            @* ========== SECTION 6: Permanent Address ========== *@
+            <div class="form-section">
+                <div class="form-section-head">
+                    <i class="bi bi-geo-alt"></i> Permanent Address
+                    <span class="form-section-sub">enter PIN first — state &amp; country auto-fill</span>
+                </div>
+                <div class="form-section-body">
+                    <div class="row g-2">
+                        <div class="col-md-3">
+                            <label class="form-label required-field">PIN Code</label>
+                            <input id="PPin" type="text" @bind="model.PPin" @bind:event="oninput"
+                                   @bind:after="LookupPermanentPin"
+                                   class="form-control" maxlength="6"
+                                   placeholder="6-digit PIN" inputmode="numeric" />
+                            @if (permPinLookedUp)
+                            {
+                                <div class="text-success small mt-1"><i class="bi bi-check-circle-fill"></i> state &amp; country auto-filled</div>
+                            }
+                            else if (permPinLookingUp)
+                            {
+                                <div class="text-muted small mt-1"><span class="spinner-border spinner-border-sm" style="width:0.7rem;height:0.7rem;"></span> looking up…</div>
+                            }
+                            <ValidationMessage For="() => model.PPin" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label required-field">State</label>
+                            <InputText id="PState" @bind-Value="model.PState" class="form-control" />
+                            <ValidationMessage For="() => model.PState" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label required-field">Country</label>
+                            <InputText id="PCountry" @bind-Value="model.PCountry" class="form-control" />
+                            <ValidationMessage For="() => model.PCountry" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">District</label>
+                            <input type="text" class="form-control" value="@permDistrict" readonly placeholder="auto from PIN" />
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label required-field">Address</label>
+                            <InputText id="PermanentAddress" @bind-Value="model.PermanentAddress" class="form-control" />
+                            <ValidationMessage For="() => model.PermanentAddress" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            @* ========== SECTION 7: Current Address ========== *@
+            <div class="form-section">
+                <div class="form-section-head">
+                    <i class="bi bi-house"></i> Current Address
+                </div>
+                <div class="form-section-body">
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" id="sameAsPerm" type="checkbox" @bind="@model.checkbox" @oninput="CopyAddress">
+                        <label class="form-check-label small" for="sameAsPerm">Same as permanent address</label>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-md-3">
+                            <label class="form-label">PIN Code</label>
+                            <input id="CPin" type="text" @bind="model.CPin" @bind:event="oninput"
+                                   @bind:after="LookupCurrentPin"
+                                   class="form-control" maxlength="6"
+                                   placeholder="6-digit PIN" inputmode="numeric" />
+                            @if (currPinLookedUp)
+                            {
+                                <div class="text-success small mt-1"><i class="bi bi-check-circle-fill"></i> state &amp; country auto-filled</div>
+                            }
+                            else if (currPinLookingUp)
+                            {
+                                <div class="text-muted small mt-1"><span class="spinner-border spinner-border-sm" style="width:0.7rem;height:0.7rem;"></span> looking up…</div>
+                            }
+                            <ValidationMessage For="() => model.CPin" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">State</label>
+                            <InputText id="CState" @bind-Value="model.CState" class="form-control" />
+                            <ValidationMessage For="() => model.CState" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">Country</label>
+                            <InputText id="CCountry" @bind-Value="model.CCountry" class="form-control" />
+                            <ValidationMessage For="() => model.CCountry" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">District</label>
+                            <input type="text" class="form-control" value="@currDistrict" readonly placeholder="auto from PIN" />
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">Address</label>
+                            <InputText id="CurrentAddress" @bind-Value="model.CurrentAddress" class="form-control" />
+                            <ValidationMessage For="() => model.CurrentAddress" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            @* ========== SECTION 8: Bank Details ========== *@
+            <div class="form-section">
+                <div class="form-section-head">
+                    <i class="bi bi-bank"></i> Bank Details
+                </div>
+                <div class="form-section-body">
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <label class="form-label required-field">Bank Name</label>
+                            <InputText id="EmpBankName" @bind-Value="model.EmpBankName" class="form-control" />
+                            <ValidationMessage For="() => model.EmpBankName" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">Account Name</label>
+                            <InputText id="EmpAccountName" @bind-Value="model.EmpAccountName" class="form-control" />
+                            <ValidationMessage For="() => model.EmpAccountName" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label required-field">Account Number</label>
+                            <InputText id="EmpBankAccNumber" @bind-Value="model.EmpBankAccNumber" class="form-control" />
+                            <ValidationMessage For="() => model.EmpBankAccNumber" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label required-field">IFSC Code</label>
+                            <InputText id="EmpBankIfsc" @bind-Value="model.EmpBankIfsc" class="form-control" />
+                            <ValidationMessage For="() => model.EmpBankIfsc" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            @* ========== SECTION 9: Documents ========== *@
+            <div class="form-section">
+                <div class="form-section-head">
+                    <i class="bi bi-paperclip"></i> Documents
+                    <span class="form-section-sub">max 2 MB each — images or PDF</span>
+                </div>
+                <div class="form-section-body">
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <label class="form-label">Profile Picture</label>
+                            <div class="input-group">
+                                <InputFile id="ProfilePicfile" OnChange="@LoademployeeProfilePhoto" class="form-control" accept="image/jpeg, image/jpg, image/png" />
+                                <span class="input-group-text p-1">
+                                    <FileThumb ViewUrl="@(string.IsNullOrEmpty(ProfilePicView) ? "" : Uri.EscapeUriString(ProfilePicView))"
+                                               HasNewSelection="@(employeeProfilePhoto != null)"
+                                               OnPreview="@((string u) => { ShowPreview = true; filePath = u; })" />
+                                </span>
+                            </div>
+                            <div class="text-danger small">@SizeLimitInfoProfilePic @ProfilePicFileErrorMsg</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Certificate / Marksheet</label>
+                            <div class="input-group">
+                                <InputFile id="certificatefile" OnChange="@LoadCertificateFiles" class="form-control" accept=".pdf, image/jpeg, image/jpg, image/png" />
+                                <span class="input-group-text p-1">
+                                    <FileThumb ViewUrl="@(string.IsNullOrEmpty(CertificateView) ? "" : Uri.EscapeUriString(CertificateView))"
+                                               HasNewSelection="@(certificateFiles != null)"
+                                               OnPreview="@((string u) => { ShowPreview = true; filePath = u; })" />
+                                </span>
+                            </div>
+                            <div class="text-danger small">@SizeLimitInfoCertificate @CertificateFileErrorMsg</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Aadhaar</label>
+                            <div class="input-group">
+                                <InputFile id="aadharfile" OnChange="@LoadAadhaarFiles" class="form-control" accept=".pdf, image/jpeg, image/jpg, image/png" />
+                                <span class="input-group-text p-1">
+                                    <FileThumb ViewUrl="@(string.IsNullOrEmpty(AdharView) ? "" : Uri.EscapeUriString(AdharView))"
+                                               HasNewSelection="@(aadhaarFile != null)"
+                                               OnPreview="@((string u) => { ShowPreview = true; filePath = u; })" />
+                                </span>
+                            </div>
+                            <div class="text-danger small">@SizeLimitInfoAadhar @AdharFileErrorMsg</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">PAN Card</label>
+                            <div class="input-group">
+                                <InputFile id="panfile" OnChange="@LoadPanFiles" class="form-control" accept=".pdf, image/jpeg, image/jpg, image/png" />
+                                <span class="input-group-text p-1">
+                                    <FileThumb ViewUrl="@(string.IsNullOrEmpty(PanView) ? "" : Uri.EscapeUriString(PanView))"
+                                               HasNewSelection="@(panCardFile != null)"
+                                               OnPreview="@((string u) => { ShowPreview = true; filePath = u; })" />
+                                </span>
+                            </div>
+                            <div class="text-danger small">@SizeLimitInfoPan @PanFileErrorMsg</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Resume</label>
+                            <div class="input-group">
+                                <InputFile id="resumefile" OnChange="@LoadEmployeeResume" class="form-control" accept=".pdf, image/jpeg, image/jpg, image/png" />
+                                <span class="input-group-text p-1">
+                                    <FileThumb ViewUrl="@(string.IsNullOrEmpty(ResumeView) ? "" : Uri.EscapeUriString(ResumeView))"
+                                               HasNewSelection="@(employeeResume != null)"
+                                               OnPreview="@((string u) => { ShowPreview = true; filePath = u; })" />
+                                </span>
+                            </div>
+                            <div class="text-danger small">@SizeLimitInfoResume @ResumeFileErrorMsg</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Bank Passbook / Cheque</label>
+                            <div class="input-group">
+                                <InputFile id="passbookfile" OnChange="@LoadBankFiles" class="form-control" accept=".pdf, image/jpeg, image/jpg, image/png" />
+                                <span class="input-group-text p-1">
+                                    <FileThumb ViewUrl="@(string.IsNullOrEmpty(BankPassView) ? "" : Uri.EscapeUriString(BankPassView))"
+                                               HasNewSelection="@(bankPassbookFile != null)"
+                                               OnPreview="@((string u) => { ShowPreview = true; filePath = u; })" />
+                                </span>
+                            </div>
+                            <div class="text-danger small">@SizeLimitInfoPassbook @BankPassFileErrorMsg</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            @* ========== ACTION BAR ========== *@
+            <div class="d-flex flex-wrap justify-content-end gap-2 my-3">
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="OnClearCookie" title="Clear saved draft cookie">
+                    <i class="bi bi-arrow-counterclockwise"></i> Clear Draft
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="OnClose">
+                    <i class="bi bi-x-lg"></i> Close
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-info" @onclick="OnDraft">
+                    <i class="bi bi-save"></i> Save Draft
+                </button>
+                <button type="submit" class="btn btn-sm btn-success">
+                    <i class="bi bi-check2-circle"></i> Submit
+                </button>
+            </div>
+        </EditForm>
+    }
+    <Dailog Title="@Message" Show="@show" OnCloseDialog="ResetForm">
+        @if (show)
+        {
+            @if (TaskCompleted)
+            {
+                <div style="text-align:center;">
+                    @MessageBody
+                </div>
+            }
+            else
+            {
+                <div style="text-align:center">
+                    <div class="lds-ellipsis"><div></div><div></div><div></div><div></div></div>
+                </div>
+            }
+        }
+    </Dailog>
+    <FilePreviewDailog Title="Preview" Show="ShowPreview" ClosePreview="ClosePreview">
+        <iframe src="@filePath" style="height:400px; width:100%" frameborder="0"></iframe>
+    </FilePreviewDailog>
+</div>
+
+@code {
+    [Parameter]
+    public string key { get; set; }
+    [Parameter]
+    public string param { get; set; }
+    [Parameter]
+    public int Id { get; set; }
+
+    private bool LoadFailed = false;
+    private string LoadErrorMessage = string.Empty;
+    private bool show = false;
+    string Message = string.Empty;
+    string MessageBody = "Thank you!";
+    bool IsError = false;
+    bool IsSuccess = false;
+    bool TaskCompleted = false;
+    bool validate = true;
+
+    List<EmployeeSkills> SkillOptions = new();
+    private List<int> SelectedSkill { get; set; } = new();
+
+    EmployeeOnboardingDto model = new();
+    List<Company> company = new();
+
+    private EmployeeEducationDetail edu10 = new() { Level = QualificationLevel.Tenth };
+    private EmployeeEducationDetail edu12 = new() { Level = QualificationLevel.Twelfth };
+    private EmployeeEducationDetail eduGrad = new() { Level = QualificationLevel.Graduation };
+    private EmployeeEducationDetail eduPG = new() { Level = QualificationLevel.PostGraduation };
+
+    private IBrowserFile? cert10File;
+    private IBrowserFile? cert12File;
+    private IBrowserFile? certGradFile;
+    private IBrowserFile? certPGFile;
+    string SizeLimitInfoEdu = string.Empty;
+
+    private readonly List<string> PassingYears =
+        Enumerable.Range(0, 60).Select(i => (DateTime.Today.Year - i).ToString()).ToList();
+
+    private class EduBlock
+    {
+        public QualificationLevel Level { get; set; }
+        public string Heading { get; set; } = string.Empty;
+        public string InstitutionLabel { get; set; } = string.Empty;
+        public string UploadLabel { get; set; } = string.Empty;
+        public EmployeeEducationDetail Entry { get; set; } = new();
+    }
+
+    private IEnumerable<EduBlock> EducationBlocks => new[]
+    {
+        new EduBlock { Level = QualificationLevel.Tenth,          Heading = "10th",            InstitutionLabel = "School Name",             UploadLabel = "Upload 10th Marksheet/Certificate",                 Entry = edu10 },
+        new EduBlock { Level = QualificationLevel.Twelfth,        Heading = "12th",            InstitutionLabel = "School Name",             UploadLabel = "Upload 12th Marksheet/Certificate",                 Entry = edu12 },
+        new EduBlock { Level = QualificationLevel.Graduation,     Heading = "Graduation",      InstitutionLabel = "College/University Name",  UploadLabel = "Upload Graduation Marksheet/Degree Certificate",     Entry = eduGrad },
+        new EduBlock { Level = QualificationLevel.PostGraduation, Heading = "Post Graduation", InstitutionLabel = "College/University Name",  UploadLabel = "Upload Post Graduation Marksheet/Degree Certificate", Entry = eduPG },
+    };
+
+    private void LoadEduCert(InputFileChangeEventArgs e, QualificationLevel level)
+    {
+        SizeLimitInfoEdu = string.Empty;
+        if (e.File.Size > FileSizeLimit) { SizeLimitInfoEdu = "File size is more than 2MB"; return; }
+        switch (level)
+        {
+            case QualificationLevel.Tenth: cert10File = e.File; break;
+            case QualificationLevel.Twelfth: cert12File = e.File; break;
+            case QualificationLevel.Graduation: certGradFile = e.File; break;
+            case QualificationLevel.PostGraduation: certPGFile = e.File; break;
+        }
+    }
+
+    private bool IsLevelEnabled(QualificationLevel level)
+    {
+        if (string.IsNullOrWhiteSpace(model.EmployeeGraduation)) return false;
+
+        switch (model.EmployeeGraduation)
+        {
+            case "Undergraduate":
+                return level == QualificationLevel.Tenth || level == QualificationLevel.Twelfth;
+            case "Graduate":
+                return level == QualificationLevel.Tenth || level == QualificationLevel.Twelfth || level == QualificationLevel.Graduation;
+            case "Postgraduate":
+                return level == QualificationLevel.Tenth || level == QualificationLevel.Twelfth || level == QualificationLevel.Graduation || level == QualificationLevel.PostGraduation;
+            default:
+                return false;
+        }
+    }
+
+    private void LoadEducationDetails()
+    {
+        if (!string.IsNullOrWhiteSpace(model.EmployeeEducationDetails))
+        {
+            try
+            {
+                var list = JsonConvert.DeserializeObject<List<EmployeeEducationDetail>>(model.EmployeeEducationDetails) ?? new List<EmployeeEducationDetail>();
+                var e10 = list.FirstOrDefault(x => x.Level == QualificationLevel.Tenth);
+                if (e10 != null) { edu10.InstitutionName = e10.InstitutionName; edu10.PercentageOrCgpa = e10.PercentageOrCgpa; edu10.PassingYear = e10.PassingYear; edu10.CertificateFile = e10.CertificateFile; }
+                var e12 = list.FirstOrDefault(x => x.Level == QualificationLevel.Twelfth);
+                if (e12 != null) { edu12.InstitutionName = e12.InstitutionName; edu12.PercentageOrCgpa = e12.PercentageOrCgpa; edu12.PassingYear = e12.PassingYear; edu12.CertificateFile = e12.CertificateFile; }
+                var eGrad = list.FirstOrDefault(x => x.Level == QualificationLevel.Graduation);
+                if (eGrad != null) { eduGrad.InstitutionName = eGrad.InstitutionName; eduGrad.PercentageOrCgpa = eGrad.PercentageOrCgpa; eduGrad.PassingYear = eGrad.PassingYear; eduGrad.CertificateFile = eGrad.CertificateFile; }
+                var ePG = list.FirstOrDefault(x => x.Level == QualificationLevel.PostGraduation);
+                if (ePG != null) { eduPG.InstitutionName = ePG.InstitutionName; eduPG.PercentageOrCgpa = ePG.PercentageOrCgpa; eduPG.PassingYear = ePG.PassingYear; eduPG.CertificateFile = ePG.CertificateFile; }
+            }
+            catch { }
+        }
+    }
+
+    private List<File> files = new();
+    long FileSizeLimit = 1024 * 2048;
+    private List<UploadResult> uploadResults = new();
+    private int maxAllowedFiles = 3;
+    public bool ShowPreview = false;
+    public bool Onload = false;
+    string filePath = string.Empty;
+
+    private string BaseUri = string.Empty;
+    string AdharView = string.Empty;
+    string PanView = string.Empty;
+    string BankPassView = string.Empty;
+    string CertificateView = string.Empty;
+    string ProfilePicView = string.Empty;
+    string ResumeView = string.Empty;
+
+    string AdharFileErrorMsg = string.Empty;
+    string PanFileErrorMsg = string.Empty;
+    string BankPassFileErrorMsg = string.Empty;
+    string CertificateFileErrorMsg = string.Empty;
+    string ProfilePicFileErrorMsg = string.Empty;
+    string ResumeFileErrorMsg = string.Empty;
+
+    private IBrowserFile? aadhaarFile;
+    private IBrowserFile? panCardFile;
+    private IBrowserFile? bankPassbookFile;
+    private IBrowserFile? certificateFiles;
+    private IBrowserFile? employeeProfilePhoto;
+    private IBrowserFile? employeeResume;
+
+    private IBrowserFile? payslip1File;
+    private IBrowserFile? payslip2File;
+    private IBrowserFile? payslip3File;
+    string SizeLimitInfoPayslip = string.Empty;
+    string ExperienceValidationMessage = string.Empty;
+
+    private int _selectedExperienceYears;
+    private int SelectedExperienceYears
+    {
+        get => _selectedExperienceYears;
+        set
+        {
+            _selectedExperienceYears = value;
+            UpdateTotalYearsOfExperience();
+        }
+    }
+
+    private int _selectedExperienceMonths;
+    private int SelectedExperienceMonths
+    {
+        get => _selectedExperienceMonths;
+        set
+        {
+            _selectedExperienceMonths = value;
+            UpdateTotalYearsOfExperience();
+        }
+    }
+
+    private void UpdateTotalYearsOfExperience()
+    {
+        model.TotalYearsOfExperience = $"{SelectedExperienceYears} Years {SelectedExperienceMonths} Months";
+    }
+
+    private void ParseTotalYearsOfExperience(string? val)
+    {
+        if (string.IsNullOrWhiteSpace(val))
+        {
+            _selectedExperienceYears = 0;
+            _selectedExperienceMonths = 0;
+            return;
+        }
+
+        if (double.TryParse(val, out var d))
+        {
+            _selectedExperienceYears = (int)d;
+            _selectedExperienceMonths = (int)Math.Round((d - _selectedExperienceYears) * 12);
+            return;
+        }
+
+        var match = Regex.Match(val, @"(\d+)\s*Year", RegexOptions.IgnoreCase);
+        if (match.Success)
+        {
+            int.TryParse(match.Groups[1].Value, out _selectedExperienceYears);
+        }
+        else
+        {
+            _selectedExperienceYears = 0;
+        }
+
+        match = Regex.Match(val, @"(\d+)\s*Month", RegexOptions.IgnoreCase);
+        if (match.Success)
+        {
+            int.TryParse(match.Groups[1].Value, out _selectedExperienceMonths);
+        }
+        else
+        {
+            _selectedExperienceMonths = 0;
+        }
+    }
+
+    private void LoadPayslip(InputFileChangeEventArgs e, int index)
+    {
+        SizeLimitInfoPayslip = string.Empty;
+        if (e.File.Size > FileSizeLimit) { SizeLimitInfoPayslip = "File size is more than 2MB"; return; }
+        switch (index)
+        {
+            case 1: payslip1File = e.File; break;
+            case 2: payslip2File = e.File; break;
+            case 3: payslip3File = e.File; break;
+        }
+    }
+
+    string SizeLimitInfoAadhar = string.Empty;
+    string SizeLimitInfoPan = string.Empty;
+    string SizeLimitInfoPassbook = string.Empty;
+    string SizeLimitInfoCertificate = string.Empty;
+    string SizeLimitInfoProfilePic = string.Empty;
+    string SizeLimitInfoResume = string.Empty;
+
+    private DesignationDTO? selectedDesigantion { get; set; }
+    private Employee? selectedManager { get; set; }
+    List<DesignationDTO> designation = new();
+    List<Employee> employee = new();
+
+    // ---------- PIN auto-fill (uses https://api.postalpincode.in via AppClient) ----------
+    private bool permPinLookedUp;
+    private bool permPinLookingUp;
+    private string permDistrict = string.Empty;
+    private string _lastPermPin = string.Empty;
+
+    private bool currPinLookedUp;
+    private bool currPinLookingUp;
+    private string currDistrict = string.Empty;
+    private string _lastCurrPin = string.Empty;
+
+    private async Task LookupPermanentPin()
+    {
+        if (!TryParsePin(model.PPin, out var pin))
+        {
+            permPinLookedUp = false;
+            permDistrict = "";
+            return;
+        }
+        if (_lastPermPin == model.PPin) return;
+        _lastPermPin = model.PPin;
+
+        permPinLookedUp = false;
+        permPinLookingUp = true;
+        StateHasChanged();
+
+        try
+        {
+            var resp = await client.GetAddrressbyPinCodeValue(pin);
+            var po = resp?.FirstOrDefault()?.PostOffices?.FirstOrDefault();
+            if (po != null && !string.IsNullOrWhiteSpace(po.State))
+            {
+                model.PState = po.State ?? "";
+                model.PCountry = string.IsNullOrWhiteSpace(po.Country) ? "India" : po.Country;
+                permDistrict = po.District ?? "";
+                permPinLookedUp = true;
+            }
+        }
+        catch { }
+        finally
+        {
+            permPinLookingUp = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task LookupCurrentPin()
+    {
+        if (!TryParsePin(model.CPin, out var pin))
+        {
+            currPinLookedUp = false;
+            currDistrict = "";
+            return;
+        }
+        if (_lastCurrPin == model.CPin) return;
+        _lastCurrPin = model.CPin;
+
+        currPinLookedUp = false;
+        currPinLookingUp = true;
+        StateHasChanged();
+
+        try
+        {
+            var resp = await client.GetAddrressbyPinCodeValue(pin);
+            var po = resp?.FirstOrDefault()?.PostOffices?.FirstOrDefault();
+            if (po != null && !string.IsNullOrWhiteSpace(po.State))
+            {
+                model.CState = po.State ?? "";
+                model.CCountry = string.IsNullOrWhiteSpace(po.Country) ? "India" : po.Country;
+                currDistrict = po.District ?? "";
+                currPinLookedUp = true;
+            }
+        }
+        catch { }
+        finally
+        {
+            currPinLookingUp = false;
+            StateHasChanged();
+        }
+    }
+
+    private static bool TryParsePin(string? pinStr, out int pin)
+    {
+        pin = 0;
+        if (string.IsNullOrWhiteSpace(pinStr)) return false;
+        pinStr = pinStr.Trim();
+        return pinStr.Length == 6 && int.TryParse(pinStr, out pin);
+    }
+
+    private async Task<IEnumerable<DesignationDTO>> DesignationSearch(string value)
+    {
+        await Task.Delay(5);
+        if (string.IsNullOrEmpty(value))
+            return designation;
+        return designation
+        .Where(x => x.Designation.Contains(value, StringComparison.InvariantCultureIgnoreCase));
+    }
+    
+    private async Task<IEnumerable<Employee>> ManagerSearch(string value)
+    {
+        await Task.Delay(5);
+        if (string.IsNullOrEmpty(value))
+            return employee;
+        return employee
+        .Where(x => x.EmployeeName.Contains(value, StringComparison.InvariantCultureIgnoreCase));
+    }
+
+    private async Task LoadAadhaarFiles(InputFileChangeEventArgs e)
+    {
+        SizeLimitInfoAadhar = string.Empty;
+        AdharFileErrorMsg = string.Empty;
+        //if(e.File.Size > 2097152)
+        if (e.File.Size > FileSizeLimit)
+        {
+            SizeLimitInfoAadhar = "File size is more then 2MB";
+            aadhaarFile = null;
+        }
+        else
+        {
+            aadhaarFile = e.File;
+        }
+    }
+    private async Task LoadPanFiles(InputFileChangeEventArgs e)
+    {
+        panCardFile = e.File;
+        PanFileErrorMsg = string.Empty;
+        SizeLimitInfoPan = string.Empty;
+        if (e.File.Size > FileSizeLimit)
+        {
+            SizeLimitInfoPan = "File size is more then 2MB";
+            panCardFile = null;
+        }
+        else
+        {
+            panCardFile = e.File;
+        }
+    }
+    private async Task LoadBankFiles(InputFileChangeEventArgs e)
+    {
+        SizeLimitInfoPassbook = string.Empty;
+        BankPassFileErrorMsg = string.Empty;
+        if (e.File.Size > FileSizeLimit)
+        {
+            SizeLimitInfoPassbook = "File size is more then 2MB";
+            bankPassbookFile = null;
+        }
+        else
+        {
+            bankPassbookFile = e.File;
+        }
+    }
+    private async Task LoadCertificateFiles(InputFileChangeEventArgs e)
+    {
+        SizeLimitInfoCertificate = string.Empty;
+        CertificateFileErrorMsg = string.Empty;
+        if (e.File.Size > FileSizeLimit)
+        {
+            SizeLimitInfoCertificate = "File size is more then 2MB";
+            certificateFiles = null;
+        }
+        else
+        {
+            certificateFiles = e.File;
+        }
+    }
+    private async Task LoademployeeProfilePhoto(InputFileChangeEventArgs e)
+    {
+        SizeLimitInfoProfilePic = string.Empty;
+        ProfilePicView = string.Empty;
+        //if(e.File.Size > 2097152)
+        if (e.File.Size > FileSizeLimit)
+        {
+            SizeLimitInfoProfilePic = "File size is more then 2MB";
+            employeeProfilePhoto = null;
+        }
+        else
+        {
+            employeeProfilePhoto = e.File;
+        }
+    }
+
+    private async Task LoadEmployeeResume(InputFileChangeEventArgs e)
+    {
+        SizeLimitInfoResume = string.Empty;
+        ResumeView = string.Empty;
+        //if(e.File.Size > 2097152)
+        if (e.File.Size > FileSizeLimit)
+        {
+            SizeLimitInfoResume = "File size is more then 2MB";
+            employeeResume = null;
+        }
+        else
+        {
+            employeeResume = e.File;
+        }
+    }
+
+    public string Title
+    {
+        get
+        {
+            return model?.Id > 0 ? "Modify Data" : "Add Data";
+        }
+    }
+
+    private bool isAdmin; // true when opened by a logged-in admin (param != null)
+
+    protected override async Task OnInitializedAsync()
+    {
+        Onload = true;
+        isAdmin = param != null;
+
+        // Automatically clean stale legacy onboarding drafts (global 'model' and unscoped draft keys)
+        // so affected users never see stale blank values overriding server records.
+        try
+        {
+            await _localstorage.RemoveItemAsync("model");
+            if (Id > 0)
+            {
+                await _localstorage.RemoveItemAsync($"onboarding_draft_{Id}");
+            }
+            if (!string.IsNullOrEmpty(key))
+            {
+                await _localstorage.RemoveItemAsync($"onboarding_draft_{key}");
+            }
+            await JSRuntime.InvokeVoidAsync("cleanLegacyOnboardingDrafts");
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "Initial cleanup of legacy onboarding drafts skipped or completed with notice.");
+        }
+
+        if (isAdmin)
+        {
+            // Only admins can call these auth-required endpoints
+            try
+            {
+                validate = false;
+                company = new List<Company>(await client.GetAllCompany() ?? Enumerable.Empty<Company>());
+                employee = new List<Employee>(await client.GetAllEmployee() ?? Enumerable.Empty<Employee>());
+                designation = new List<DesignationDTO>(await client.GetAllDesignations() ?? Enumerable.Empty<DesignationDTO>());
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Failed to load admin data — user may not be authenticated");
+            }
+        }
+
+        // These endpoints are [AllowAnonymous] — safe for external users
+        var responce = (Id > 0 || isAdmin) ? await client.GetOnboardingDataById(Id) : await client.GetOnboardingDataByKey(key);
+        try
+        {
+            SkillOptions = new List<EmployeeSkills>(await client.GetAllSkill() ?? Enumerable.Empty<EmployeeSkills>());
+        }
+        catch { }
+
+        if (responce.IsSuccess && responce.Result != null)
+        {
+            model = responce.Result;
+            TaskCompleted = true;
+            LoadFailed = false;
+
+            if (isAdmin && employee.Count > 0 && designation.Count > 0)
+            {
+                selectedManager = employee.FirstOrDefault(x => x.EmployeeId == model.ReportingTo);
+                selectedDesigantion = designation.FirstOrDefault(x => x.Designation == model.Designation);
+            }
+
+            if (model.SkillIDs != "")
+                SelectedSkill = new List<int>(Array.ConvertAll(model.SkillIDs.Split(','), int.Parse));
+
+            // CRITICAL RULE: Opening an existing record by Id NEVER loads a draft over the server data.
+            // Server data always wins.
+            // Draft loading is ONLY permitted when creating a NEW onboarding form (Id == 0 && string.IsNullOrEmpty(key)).
+            // For candidate key self-service (Id == 0 && !string.IsNullOrEmpty(key)), draft can only overlay if valid and non-empty.
+            if (Id == 0)
+            {
+                var draftKey = await GetScopedDraftKeyAsync();
+                var localStorageData = await _localstorage.GetItemAsStringAsync(draftKey);
+                if (!string.IsNullOrWhiteSpace(localStorageData))
+                {
+                    var draft = JsonConvert.DeserializeObject<EmployeeOnboardingDto>(localStorageData);
+                    if (draft != null && OnboardingDraftHelper.IsValidNonEmptyDraft(draft))
+                    {
+                        if (string.IsNullOrEmpty(key))
+                        {
+                            model = draft;
+                        }
+                        else
+                        {
+                            OnboardingDraftHelper.OverlayDraftOntoServerModel(model, draft);
+                        }
+                    }
+                }
+            }
+            ParseTotalYearsOfExperience(model.TotalYearsOfExperience);
+            LoadEducationDetails();
+
+            if (model.AadhaarFile != "")
+                AdharView = $"{BaseUri}EmployeesZone/{model.AadhaarFile}";
+            if (model.PanFile != "")
+                PanView = $"{BaseUri}EmployeesZone/{model.PanFile}";
+            if (model.BankPassbookFile != "")
+                BankPassView = $"{BaseUri}EmployeesZone/{model.BankPassbookFile}";
+            if (model.CertificateFile != "")
+                CertificateView = $"{BaseUri}EmployeesZone/{model.CertificateFile}";
+            if (model.ProfilePhotoFile != "")
+                ProfilePicView = $"{BaseUri}EmployeesZone/{model.ProfilePhotoFile}";
+            if (model.ResumeFile != "")
+                ResumeView = $"{BaseUri}EmployeesZone/{model.ResumeFile}";
+        }
+        else
+        {
+            if (Id == 0 && string.IsNullOrEmpty(key))
+            {
+                model = new EmployeeOnboardingDto();
+                var draftKey = await GetScopedDraftKeyAsync();
+                var localStorageData = await _localstorage.GetItemAsStringAsync(draftKey);
+                if (!string.IsNullOrWhiteSpace(localStorageData))
+                {
+                    var draft = JsonConvert.DeserializeObject<EmployeeOnboardingDto>(localStorageData);
+                    if (draft != null && OnboardingDraftHelper.IsValidNonEmptyDraft(draft))
+                    {
+                        model = draft;
+                    }
+                }
+                LoadFailed = false;
+                TaskCompleted = false;
+            }
+            else
+            {
+                LoadFailed = true;
+                LoadErrorMessage = string.IsNullOrWhiteSpace(responce.Message) ? "You do not have access to this onboarding record" : responce.Message;
+                show = true;
+                Message = "Error!";
+                MessageBody = LoadErrorMessage;
+                TaskCompleted = true;
+            }
+        }
+        Onload = false;
+    }
+    protected async Task OnValidSubmit()
+    {
+        if (!OnboardingDraftHelper.CanSaveOrSubmitRecord(model, Id, LoadFailed, out var submitError) || (isAdmin && model.Id != Id && Id > 0))
+        {
+            Message = "Alert";
+            MessageBody = !string.IsNullOrWhiteSpace(submitError) ? submitError : "Cannot submit: onboarding record failed to load or is invalid.";
+            show = true;
+            TaskCompleted = true;
+            return;
+        }
+
+        // Work Experience is mandatory when "Experienced" is selected.
+        if (model.EmploymentType == EmploymentType.Experienced)
+        {
+            if (string.IsNullOrWhiteSpace(model.PreviousCompanyName)
+                || string.IsNullOrWhiteSpace(model.PreviousDesignation)
+                || string.IsNullOrWhiteSpace(model.TotalYearsOfExperience)
+                || model.PreviousDateOfJoining == null
+                || model.LastWorkingDay == null)
+            {
+                ExperienceValidationMessage = "Please complete all experience details (Previous Company, Designation, Total Years, DOJ and LWD) before submitting.";
+                show = true;
+                Message = "Alert";
+                MessageBody = ExperienceValidationMessage;
+                TaskCompleted = true;
+                return;
+            }
+        }
+        ExperienceValidationMessage = string.Empty;
+
+        Message = string.Empty;
+        MessageBody = "Thank you!";
+        IsError = false;
+        IsSuccess = false;
+        TaskCompleted = false;
+        bool FileError = false;
+
+        AdharFileErrorMsg = string.Empty;
+        PanFileErrorMsg = string.Empty;
+        BankPassFileErrorMsg = string.Empty;
+        CertificateFileErrorMsg = string.Empty;
+        ProfilePicFileErrorMsg = string.Empty;
+
+        if (validate)
+        {
+            if (aadhaarFile == null) { AdharFileErrorMsg = "File is required!"; FileError = true; }
+            if (panCardFile == null) { PanFileErrorMsg = "File is required!"; FileError = true; }
+            if (bankPassbookFile == null) { BankPassFileErrorMsg = "File is required!"; FileError = true; }
+            if (certificateFiles == null) { CertificateFileErrorMsg = "File is required!"; FileError = true; }
+            if (employeeProfilePhoto == null) { ProfilePicFileErrorMsg = "File is required!"; FileError = true; }
+            if (employeeResume == null) { ResumeFileErrorMsg = "File is required!"; FileError = true; }
+            if (FileError == true)
+                return;
+        }
+
+        show = true;
+        try
+        {
+            Message = "Please wait";
+            int Id = model.Id;
+
+            string[] propertyNames = { "Aadhaar", "Pan", "BankPassbook", "Certificate", "ProfilePhoto","Resume", "Payslip1", "Payslip2", "Payslip3" };
+
+            foreach (string propertyName in propertyNames)
+            {
+                IBrowserFile file = null;
+                switch (propertyName)
+                {
+                    case "Aadhaar":
+                        file = aadhaarFile;
+                        break;
+                    case "Pan":
+                        file = panCardFile;
+                        break;
+                    case "BankPassbook":
+                        file = bankPassbookFile;
+                        break;
+                    case "Certificate":
+                        file = certificateFiles;
+                        break;
+                    case "ProfilePhoto":
+                        file = employeeProfilePhoto;
+                        break;
+                    case "Resume":
+                        file = employeeResume;
+                        break;
+                    case "Payslip1":
+                        file = payslip1File;
+                        break;
+                    case "Payslip2":
+                        file = payslip2File;
+                        break;
+                    case "Payslip3":
+                        file = payslip3File;
+                        break;
+                }
+
+                if (file != null)
+                {
+                    var uploadedFile = await FileUpload(file, propertyName);
+
+                    var propertyInfo = typeof(EmployeeOnboardingDto).GetProperty(propertyName + "File");
+                    if (propertyInfo != null)
+                    {
+                        propertyInfo.SetValue(model, uploadedFile);
+                    }
+                }
+            }
+
+            if (cert10File != null) edu10.CertificateFile = await FileUpload(cert10File, "Cert10th");
+            if (cert12File != null) edu12.CertificateFile = await FileUpload(cert12File, "Cert12th");
+            if (certGradFile != null) eduGrad.CertificateFile = await FileUpload(certGradFile, "CertGrad");
+            if (certPGFile != null) eduPG.CertificateFile = await FileUpload(certPGFile, "CertPG");
+
+            var eduList = new List<EmployeeEducationDetail>();
+            foreach (var b in EducationBlocks)
+            {
+                if (IsLevelEnabled(b.Level))
+                {
+                    b.Entry.Level = b.Level;
+                    eduList.Add(b.Entry);
+                }
+            }
+            model.EmployeeEducationDetails = JsonConvert.SerializeObject(eduList);
+
+            model.SkillIDs = string.Join(",", SelectedSkill);
+
+            var response = await client.UpsertEmployeeOnboarding(model);
+            if (response.IsSuccess)
+            {
+                Message = Id > 0 ? "Successfully Updated" : "Successfully Added";
+                var draftKey = await GetScopedDraftKeyAsync();
+                await _localstorage.RemoveItemAsync(draftKey);
+                await _localstorage.RemoveItemAsync("model"); // clear legacy saved local storage data
+                if (Id > 0)
+                {
+                    await _localstorage.RemoveItemAsync($"onboarding_draft_{Id}");
+                }
+                if (!string.IsNullOrEmpty(key))
+                {
+                    await _localstorage.RemoveItemAsync($"onboarding_draft_{key}");
+                }
+                try { await JSRuntime.InvokeVoidAsync("cleanLegacyOnboardingDrafts"); } catch { }
+                TaskCompleted = true;
+            }
+            else
+            {
+                Message = "Error!";
+                MessageBody = response.Message;
+                TaskCompleted = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, ex.Message);
+            IsError = true;
+            Message = "Error!";
+            MessageBody = ex.Message;
+            TaskCompleted = true;
+        }
+
+    }
+
+    private void CopyAddress(ChangeEventArgs args)
+    {
+        if (!model.checkbox)
+        {
+            model.CurrentAddress = model.PermanentAddress;
+            model.CState = model.PState;
+            model.CCountry = model.PCountry;
+            model.CPin = model.PPin;
+        }
+        else
+        {
+            model.CurrentAddress = string.Empty;
+            model.CState = string.Empty;
+            model.CCountry = string.Empty;
+            model.CPin = string.Empty;
+        }
+    }
+
+    public async void ClosePreview()
+    {
+        show = false;
+        ShowPreview = false;
+        StateHasChanged();
+    }
+
+    private async void ResetForm()
+    {
+        show = false;
+        if (Message.Contains("Successfully Added"))
+        {
+            await JSRuntime.InvokeVoidAsync("blazorCloseTab");
+        }
+
+    }
+    private async void OnClearCookie()
+    {
+        Message = string.Empty;
+        MessageBody = "Thank you!";
+        IsError = false;
+        IsSuccess = false;
+        TaskCompleted = false;
+        Message = "Please wait";
+        try
+        {
+            show = true;
+            var draftKey = await GetScopedDraftKeyAsync();
+            await _localstorage.RemoveItemAsync(draftKey);
+            await _localstorage.RemoveItemAsync("model"); // clear legacy saved local storage data
+            if (Id > 0)
+            {
+                await _localstorage.RemoveItemAsync($"onboarding_draft_{Id}");
+            }
+            if (!string.IsNullOrEmpty(key))
+            {
+                await _localstorage.RemoveItemAsync($"onboarding_draft_{key}");
+            }
+            try { await JSRuntime.InvokeVoidAsync("cleanLegacyOnboardingDrafts"); } catch { }
+
+            if (isAdmin)
+            {
+                validate = false;
+                try { company = new List<Company>(await client.GetAllCompany()); } catch { }
+            }
+
+            var responce = (Id > 0 || isAdmin) ? await client.GetOnboardingDataById(Id) : await client.GetOnboardingDataByKey(key);
+            SkillOptions = new List<EmployeeSkills>(await client.GetAllSkill());
+
+            if (responce.IsSuccess && responce.Result != null)
+            {
+                model = responce.Result;
+                TaskCompleted = true;
+                LoadFailed = false;
+
+                if (model.SkillIDs != "")
+                    SelectedSkill = new List<int>(Array.ConvertAll(model.SkillIDs.Split(','), int.Parse));
+                ParseTotalYearsOfExperience(model.TotalYearsOfExperience);
+                LoadEducationDetails();
+
+                if (model.AadhaarFile != "")
+                    AdharView = $"{BaseUri}EmployeesZone/{model.AadhaarFile}";
+                if (model.PanFile != "")
+                    PanView = $"{BaseUri}EmployeesZone/{model.PanFile}";
+                if (model.BankPassbookFile != "")
+                    BankPassView = $"{BaseUri}EmployeesZone/{model.BankPassbookFile}";
+                if (model.CertificateFile != "")
+                    CertificateView = $"{BaseUri}EmployeesZone/{model.CertificateFile}";
+                if (model.ProfilePhotoFile != "")
+                    ProfilePicView = $"{BaseUri}EmployeesZone/{model.ProfilePhotoFile}";
+                if (model.ResumeFile != "")
+                    ResumeView = $"{BaseUri}EmployeesZone/{model.ResumeFile}";
+            }
+            Message = "Data Cleared!";
+            TaskCompleted = true;
+
+        }
+        catch (Exception ex)
+        {
+            IsError = true;
+            Message = "Error!";
+            MessageBody = ex.Message;
+            TaskCompleted = true;
+        }
+        finally
+        {
+            StateHasChanged();
+        }
+    }
+
+    public async void OnClose()
+    {
+        if (param != null)
+            NavigationManager.NavigateTo("/newOnboarding");
+        else
+            await JSRuntime.InvokeVoidAsync("blazorCloseTab");
+    }
+
+
+    private async Task<string> FileUpload(IBrowserFile file, string type)
+    {
+        //shouldRender = false;
+        long maxFileSize = 1024 * 2048; //2Mb
+        var upload = false;
+        files.Clear();
+        using var content = new MultipartFormDataContent();
+
+        string newFileName = $"{model.ExternalEmailId} - {model.Id} - {type} - {file.Name}";
+
+        if (uploadResults.SingleOrDefault(
+            f => f.FileName == file.Name) is null)
+        {
+            try
+            {
+                files.Add(new() { Name = file.Name });
+
+                var fileContent =
+                    new StreamContent(file.OpenReadStream(maxFileSize));
+
+                fileContent.Headers.ContentType =
+                    new System.Net.Http.Headers.MediaTypeHeaderValue(file.ContentType);
+
+                content.Add(
+                    content: fileContent,
+                    name: "\"files\"",
+                    fileName: newFileName);
+
+                upload = true;
+            }
+            catch (Exception ex)
+            {
+                logger.LogInformation(
+                    "File not uploaded (Err: 6): {Message}",
+                    ex.Message);
+
+                uploadResults.Add(
+                    new()
+                        {
+                            FileName = file.Name,
+                            ErrorCode = 6,
+                            Uploaded = false
+                        });
+            }
+        }
+
+        string FilePath = string.Empty;
+        if (upload)
+        {
+            try
+            {
+
+                // Nobody on this page holds a session, so the upload carries the same stamp the
+                // page was opened with. Without it /Filesave answers 401 and the document the
+                // person just picked never reaches the server.
+                // The candidate route carries the stamp; the staff route (/EmployeeOnBoarding/
+                // {param}/{Id}) carries none, and those callers are signed in, so it goes empty.
+                content.Add(new StringContent(key ?? string.Empty), "\"key\"");
+
+                var response = await _httpClient.PostAsync("/Filesave", content);
+
+                var newUploadResults = await response.Content
+                    .ReadFromJsonAsync<IList<UploadResult>>();
+
+                if (newUploadResults is not null)
+                {
+                    uploadResults = uploadResults.Concat(newUploadResults).ToList();
+                    foreach (var r in uploadResults)
+                    {
+                        FilePath = r.FileName;
+                        if (FilePath.Contains("Aadhaar"))
+                            aadhaarFile = null;
+                        else if (FilePath.Contains("Pan"))
+                            panCardFile = null;
+                        else if (FilePath.Contains("BankPassbook"))
+                            bankPassbookFile = null;
+                        else if (FilePath.Contains("certificate"))
+                            certificateFiles = null;
+                        else if (FilePath.Contains("ProfilePhoto"))
+                            employeeProfilePhoto = null;
+                    }
+                }
+
+            }
+            catch (Exception ex)
+            {
+                //throw;
+            }
+        }
+
+        //shouldRender = true;
+        return FilePath;
+    }
+
+    private static bool FileUpload(IList<UploadResult> uploadResults,
+       string? fileName, ILogger<EmployeeOnBoardingLanding> logger, out UploadResult result)
+    {
+        result = uploadResults.SingleOrDefault(f => f.FileName == fileName) ?? new();
+
+        if (!result.Uploaded)
+        {
+            logger.LogInformation("File not uploaded (Err: 5)");
+            result.ErrorCode = 5;
+        }
+
+        return result.Uploaded;
+    }
+
+    private class File
+    {
+        public string? Name { get; set; }
+    }
+
+    private async Task<string> GetUserScopeAsync()
+    {
+        try
+        {
+            var authState = await authStateProvider.GetAuthenticationStateAsync();
+            var user = authState?.User;
+            if (user?.Identity?.IsAuthenticated == true && !string.IsNullOrWhiteSpace(user.Identity.Name))
+            {
+                return OnboardingDraftHelper.NormalizeUserScope(user.Identity.Name);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to resolve authenticated user for draft scoping");
+        }
+        return "anon";
+    }
+
+    private async Task<string> GetScopedDraftKeyAsync()
+    {
+        var scope = await GetUserScopeAsync();
+        return OnboardingDraftHelper.BuildScopedDraftKey(scope, Id, key);
+    }
+
+    public async void OnDraft()
+    {
+        if (!OnboardingDraftHelper.CanSaveOrSubmitRecord(model, Id, LoadFailed, out var draftError) || (isAdmin && model.Id != Id && Id > 0))
+        {
+            Message = "Alert";
+            MessageBody = !string.IsNullOrWhiteSpace(draftError) ? draftError : "Cannot save draft: onboarding record failed to load.";
+            show = true;
+            TaskCompleted = true;
+            return;
+        }
+
+        Message = string.Empty;
+        MessageBody = "Thank you!";
+        IsError = false;
+        IsSuccess = false;
+        TaskCompleted = false;
+        Message = "Please wait";
+        try
+        {
+            show = true;
+            model.SkillIDs = string.Join(",", SelectedSkill);
+            var draftKey = await GetScopedDraftKeyAsync();
+            await _localstorage.SetItemAsync(draftKey, model);
+            Message = "Data Saved Locally";
+            TaskCompleted = true;
+
+        }
+        catch (Exception ex)
+        {
+            IsError = true;
+            Message = "Error!";
+            MessageBody = ex.Message;
+            TaskCompleted = true;
+        }
+        StateHasChanged();
+    }
+
+    private Task OnSkillChanged(IEnumerable<int> values)
+    {
+        SelectedSkill = values.ToList();
+        return Task.CompletedTask;
+    }
+
+    private bool IsImageFile(string filePath)
+    {
+        string[] imageExtensions = { ".jpg", ".jpeg", ".png", ".gif", ".bmp" }; // Add more extensions if needed
+
+        string extension = System.IO.Path.GetExtension(filePath);
+        return imageExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase);
+    }
+
+    // Nothing renders this today, but it is a manager picker if anything ever does, and a manager
+    // picker that offers people who have left is the bug this page's siblings had.
+    private List<KeyValuePair<string, string>> EmployeeDropdown =>
+      employee.Where(e => e.Status != EmployeeStatus.Resigned)
+              .Select(e => new KeyValuePair<string, string>(e.EmployeeId, $"{e.EmployeeName} ({e.EmailId})")).ToList();
+
+    private List<KeyValuePair<string, string>> DesignationDropdown =>
+        designation.Select(d => new KeyValuePair<string, string>(d.Designation, d.Designation)).ToList();
+
+    private List<KeyValuePair<string, string>> CompanyDropdown =>
+        company.Select(c => new KeyValuePair<string, string>(c.CompanyCode, c.CompanyCode)).ToList();
+
+    private void GoBack()
+    {
+        if (isAdmin)
+            NavigationManager.NavigateTo("/newOnboarding");
+        else
+            NavigationManager.NavigateTo("/");
+    }
+}

@@ -1,0 +1,605 @@
+@page "/user-profile"
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.ComponentModel.DataAnnotations
+@using AssetManagement.Client.Services.Contracts
+@using AssetManagement.Dto
+@using AssetManagement.Dto.Auth
+@using AssetManagement.Client.Client
+@using AssetManagement.Client.Shared
+@using AssetManagement.Dto.Enum
+@inject AppClient client
+@inject NavigationManager navigationManager
+@inject IdentityAuthenticationStateProvider authStateProvider
+@inject IAuthorizeApi authorizeApi
+@inject NavigationManager Navigation
+@attribute [Authorize]
+
+<style>
+    .cover-img-container {
+        position: relative;
+        overflow: hidden;
+        border-radius: 8px 8px 0 0;
+    }
+
+    .change-cover {
+        position: absolute;
+        top: 15px;
+        right: 15px;
+        opacity: 0;
+        transition: opacity 0.3s ease;
+        z-index: 10;
+    }
+
+    .cover-img-container:hover .change-cover {
+        opacity: 1;
+    }
+
+    .change-cover .dropdown-toggle {
+        background: rgba(0, 0, 0, 0.6);
+        border: none;
+        border-radius: 50%;
+        width: 40px;
+        height: 40px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: white;
+        text-decoration: none;
+    }
+
+    .change-cover .dropdown-toggle:hover {
+        background: rgba(0, 0, 0, 0.8);
+        color: white;
+        text-decoration: none;
+    }
+
+    .change-profile {
+        position: relative;
+        display: inline-block;
+    }
+
+    .profile-dp {
+        position: relative;
+        display: inline-block;
+    }
+
+    .profile-dp .profile-overlay {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: rgba(0, 0, 0, 0.65);
+        border-radius: 50%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        opacity: 0;
+        transition: opacity 0.3s ease;
+        cursor: pointer;
+    }
+
+    .profile-dp:hover .profile-overlay {
+        opacity: 1;
+    }
+
+    .profile-dp .profile-overlay span {
+        color: white;
+        font-size: 14px;
+        font-weight: 500;
+    }
+
+    .dropdown-menu {
+        border: none;
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.15) !important;
+    }
+
+    .dropdown-item {
+        padding: 8px 16px;
+        display: flex;
+        align-items: center;
+        font-size: 0.9rem;
+    }
+
+    .dropdown-item:hover {
+        background-color: #f8f9fa;
+    }
+
+    .nav-tabs .nav-link {
+        color: #495057;
+        background: none;
+        border: none;
+        border-bottom: 3px solid transparent;
+        padding-bottom: 12px;
+    }
+
+    .nav-tabs .nav-link.active {
+        color: #0d6efd;
+        border-bottom: 3px solid #0d6efd;
+        background: none;
+    }
+    
+    .nav-tabs .nav-link:hover {
+        color: #0d6efd;
+        border-bottom: 3px solid rgba(13, 110, 253, 0.3);
+    }
+</style>
+
+<!-- Breadcrumb Section -->
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="card overflow-hidden shadow-sm mb-4 border-0 rounded-3">
+    <div class="card-header border-0 p-0 position-relative">
+        <div class="cover-img-container">
+            <img src="@BgimageDataUrl" alt="User Background Image" class="img-fluid w-100" style="height: 35vh; object-fit: cover;">
+            <div class="change-cover">
+                <div class="dropdown">
+                    <a class="dropdown-toggle" data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false" href="#" role="button">
+                        <i class="bi bi-camera-fill"></i>
+                    </a>
+                    <div class="dropdown-menu dropdown-menu-end shadow-sm">
+                        <label class="dropdown-item py-2" style="cursor: pointer; margin-bottom: 0;">
+                            <i class="bi bi-cloud-arrow-up me-2"></i>Upload new
+                            <InputFile OnChange="BgHandleFileSelected" class="d-none" accept="image/*" />
+                        </label>
+                        <a class="dropdown-item py-2 text-danger" @onclick="RemoveBgImage" href="#" @onclick:preventDefault="true">
+                            <i class="bi bi-trash3 me-2"></i>Remove cover
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="card-body pt-0 pb-4 px-4 bg-white position-relative">
+        <div class="user-about-block">
+            <div class="row align-items-end">
+                <div class="col-lg-3 col-md-4 text-center text-md-start position-relative" style="margin-top: -75px; z-index: 5;">
+                    <div class="change-profile d-inline-block">
+                        <div class="dropdown">
+                            <div class="profile-dp position-relative" data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                                <img id="imgPreview" class="img-fluid rounded-circle border border-4 border-white shadow-sm" src="@imageDataUrl" alt="User profile image"
+                                     style="height: 140px; width: 140px; object-fit: cover;" />
+                                <div class="profile-overlay rounded-circle d-flex flex-column align-items-center justify-content-center">
+                                    <i class="bi bi-camera-fill text-white fs-4 mb-1"></i>
+                                    <span class="text-white small">Change</span>
+                                </div>
+                            </div>
+                            <div class="dropdown-menu shadow-sm">
+                                <label class="dropdown-item py-2" style="cursor: pointer; margin-bottom: 0;">
+                                    <i class="bi bi-cloud-arrow-up me-2"></i>Upload photo
+                                    <InputFile OnChange="HandleFileSelected" class="d-none" accept="image/*" />
+                                </label>
+                                <a class="dropdown-item py-2 text-danger" @onclick="RemoveImage" href="#" @onclick:preventDefault="true">
+                                    <i class="bi bi-trash3 me-2"></i>Remove photo
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="col-lg-9 col-md-8 mt-3 mt-md-0 ps-md-4">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+                        <div class="text-break" style="min-width:0;">
+                            <h3 class="mb-1 fw-bold text-dark">@userInfo.UserName</h3>
+                            <div class="d-flex flex-wrap align-items-center gap-3 text-muted">
+                                <span class="d-inline-flex align-items-center gap-2">
+                                    <i class="bi bi-envelope"></i> @userInfo.Email
+                                </span>
+                                @if (!string.IsNullOrEmpty(userInfo.MobileNo))
+                                {
+                                    <span class="d-inline-flex align-items-center gap-2">
+                                        <i class="bi bi-telephone"></i> @userInfo.MobileNo
+                                    </span>
+                                }
+                                @if (!string.IsNullOrEmpty(userInfo.Address))
+                                {
+                                    <span class="d-inline-flex align-items-center gap-2">
+                                        <i class="bi bi-geo-alt"></i> @userInfo.Address
+                                    </span>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <ul class="nav nav-tabs border-bottom-0 mt-4 gap-2" id="myTab" role="tablist">
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link active fw-semibold border-0 px-4 py-2 rounded-top-2" id="profile-tab" data-bs-toggle="tab" data-bs-target="#profile" type="button" role="tab" aria-controls="profile" aria-selected="true" style="transition: all 0.2s ease;">
+                                <i class="bi bi-person me-2"></i>Profile Details
+                            </button>
+                        </li>
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link fw-semibold border-0 px-4 py-2 rounded-top-2" id="contact-tab" data-bs-toggle="tab" data-bs-target="#chnagepwd" type="button" role="tab" aria-controls="chnagepwd" aria-selected="false" style="transition: all 0.2s ease;">
+                                <i class="bi bi-shield-lock me-2"></i>Change Password
+                            </button>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="tab-content" id="myTabContent">
+    @* Tab 1: Profile Details *@
+    <div class="tab-pane fade show active" id="profile" role="tabpanel" aria-labelledby="profile-tab">
+        <div class="card border-0 shadow-sm rounded-3">
+            <div class="card-body p-4">
+                <div class="d-flex align-items-center justify-content-between mb-4">
+                    <h5 class="card-title fw-bold mb-0 text-dark">
+                        <i class="bi bi-person-lines-fill text-primary me-2"></i>Personal Information
+                    </h5>
+                    <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3" data-bs-toggle="collapse" data-bs-target=".pro-det-edit" aria-expanded="false">
+                        <i class="bi bi-pencil me-1"></i> Edit Profile
+                    </button>
+                </div>
+                
+                @* View Mode *@
+                <div class="pro-det-edit collapse show">
+                    <div class="row g-3">
+                        <div class="col-12 col-md-6">
+                            <div class="p-3 bg-light rounded-3">
+                                <label class="text-muted small fw-semibold d-block mb-1">User Name</label>
+                                <span class="fw-semibold text-dark">@userInfo.UserName</span>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <div class="p-3 bg-light rounded-3">
+                                <label class="text-muted small fw-semibold d-block mb-1">Email ID</label>
+                                <span class="fw-semibold text-dark">@userInfo.Email</span>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <div class="p-3 bg-light rounded-3">
+                                <label class="text-muted small fw-semibold d-block mb-1">Mobile Number</label>
+                                <span class="fw-semibold text-dark">@(string.IsNullOrEmpty(userInfo.MobileNo) ? "—" : userInfo.MobileNo)</span>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <div class="p-3 bg-light rounded-3">
+                                <label class="text-muted small fw-semibold d-block mb-1">Gender</label>
+                                <span class="fw-semibold text-dark">@(userInfo.Gender == null ? "—" : userInfo.Gender.ToString())</span>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <div class="p-3 bg-light rounded-3">
+                                <label class="text-muted small fw-semibold d-block mb-1">Birth Date</label>
+                                <span class="fw-semibold text-dark">@(userInfo.Dob == default ? "—" : userInfo.Dob.ToDisplayDate())</span>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <div class="p-3 bg-light rounded-3">
+                                <label class="text-muted small fw-semibold d-block mb-1">Permanent Address</label>
+                                <span class="fw-semibold text-dark">@(string.IsNullOrEmpty(userInfo.Address) ? "—" : userInfo.Address)</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                @* Edit Mode *@
+                <div class="pro-det-edit collapse">
+                    <EditForm OnValidSubmit="OnSubmit" Model="userDetailsUpdateParameters">
+                        <DataAnnotationsValidator />
+                        <div class="row g-3">
+                            <div class="col-12 col-md-6">
+                                <label class="form-label fw-semibold">User Name</label>
+                                <input type="text" class="form-control py-2" @bind="userDetailsUpdateParameters.NewUserName" placeholder="New Username" />
+                                <ValidationMessage For="@(() => userDetailsUpdateParameters.NewUserName)" />
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label fw-semibold">User Email</label>
+                                <input type="text" class="form-control py-2 bg-light" @bind="userDetailsUpdateParameters.NewEmail" placeholder="New Email" disabled />
+                                <ValidationMessage For="@(() => userDetailsUpdateParameters.NewEmail)" />
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label fw-semibold">Mobile Number</label>
+                                <input type="text" class="form-control py-2" @bind="userDetailsUpdateParameters.NewMobileNo" placeholder="New Mobile No." />
+                                <ValidationMessage For="@(() => userDetailsUpdateParameters.NewMobileNo)" />
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label fw-semibold">Gender</label>
+                                <select class="form-select py-2" @bind="userDetailsUpdateParameters.NewGender">
+                                    <option value="">Select Gender</option>
+                                    @foreach (GenderEnum gender in Enum.GetValues(typeof(GenderEnum)))
+                                    {
+                                        <option value="@gender">@gender.ToString()</option>
+                                    }
+                                </select>
+                                <ValidationMessage For="@(() => userDetailsUpdateParameters.NewGender)" />
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label fw-semibold">Birth Date</label>
+                                <InputDate @bind-Value="userDetailsUpdateParameters.NewDob" class="form-control py-2" />
+                                <ValidationMessage For="@(() => userDetailsUpdateParameters.NewDob)" />
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label fw-semibold">Permanent Address</label>
+                                <input type="text" class="form-control py-2" @bind="userDetailsUpdateParameters.NewAddress" placeholder="New Address" />
+                                <ValidationMessage For="@(() => userDetailsUpdateParameters.NewAddress)" />
+                            </div>
+                        </div>
+                        
+                        <div class="d-flex gap-2 justify-content-end mt-4 pt-2 border-top">
+                            <button type="button" class="btn btn-light px-4 border" data-bs-toggle="collapse" data-bs-target=".pro-det-edit">
+                                Cancel
+                            </button>
+                            <button class="btn btn-primary px-4" type="submit">
+                                <i class="bi bi-check2-circle me-1"></i> Save Changes
+                            </button>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @* Tab 2: Change Password *@
+    <div class="tab-pane fade" id="chnagepwd" role="tabpanel" aria-labelledby="contact-tab">
+        <div class="card border-0 shadow-sm rounded-3">
+            <div class="card-body p-4">
+                <h5 class="card-title fw-bold mb-4 text-dark">
+                    <i class="bi bi-shield-lock-fill text-primary me-2"></i>Change Security Password
+                </h5>
+                <EditForm OnValidSubmit="OnPasswordSubmit" Model="changePassword">
+                    <DataAnnotationsValidator />
+                    <div class="row g-3">
+                        <div class="col-12 col-md-4">
+                            <label class="form-label fw-semibold">Current Password</label>
+                            <input type="password" class="form-control py-2" @bind="changePassword.CurrentPassword" placeholder="Enter Current password" />
+                            <ValidationMessage For="@(() => changePassword.CurrentPassword)" />
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label fw-semibold">New Password</label>
+                            <input type="password" class="form-control py-2" @bind="changePassword.NewPassword" placeholder="Enter new password" />
+                            <ValidationMessage For="@(() => changePassword.NewPassword)" />
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label fw-semibold">Confirm New Password</label>
+                            <input type="password" class="form-control py-2" @bind="changePassword.ConfirmPassword" placeholder="Confirm new password" />
+                            <ValidationMessage For="@(() => changePassword.ConfirmPassword)" />
+                        </div>
+                    </div>
+                    
+                    <div class="d-flex justify-content-end mt-4 pt-2 border-top">
+                        <button class="btn btn-primary px-4" type="submit">
+                            <i class="bi bi-key-fill me-1"></i> Update Password
+                        </button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    UserInfo userInfo = new();
+    string userRoles = string.Empty;
+    ResetPassword changePassword = new();
+    UserDetailsUpdateParameters userDetailsUpdateParameters = new();
+
+    [CascadingParameter]
+    protected AlertModel? alert { get; set; }
+
+    private List<ClientBreadcrumbItem> breadcrumbItems = new();
+    private string imageDataUrl;
+    private string BgimageDataUrl;
+    private UserProfilePicUpld profilePic { get; set; } = new UserProfilePicUpld();
+
+    string MessageBody = "Successfully Updated";
+    bool IsError = false;
+    bool IsSuccess = false;
+    bool TaskCompleted = false;
+    bool Loading = false;
+    bool showPasswordChange = false;
+    bool showProfileChange = false;
+
+    [CascadingParameter]
+    private AlertModel alerts { get; set; } = new();
+
+    private Timer _timer;
+    private int _delay = 2500;
+    bool show = false;
+    bool process = false;
+    string Title = "Update Profile";
+
+    protected override async Task OnInitializedAsync()
+    {
+        breadcrumbItems = new()
+        {
+            new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+            new ClientBreadcrumbItem { Text = "Profile", IsActive = true }
+        };
+        alerts ??= new AlertModel();
+        userInfo = await authorizeApi.GetUserInfo();
+        userDetailsUpdateParameters.NewUserName = userInfo.UserName;
+        userDetailsUpdateParameters.NewEmail = userInfo.Email;
+        userDetailsUpdateParameters.NewMobileNo = userInfo.MobileNo;
+        userDetailsUpdateParameters.NewGender = userInfo.Gender;
+        userDetailsUpdateParameters.NewDob = userInfo.Dob;
+        userDetailsUpdateParameters.NewAddress = userInfo.Address;
+
+        profilePic = await client.GetProfilePicByEmail(userInfo.Email);
+        if (profilePic != null)
+        {
+            if (profilePic.ProfileImage != null && profilePic.ProfileImage.Length > 0)
+            {
+                imageDataUrl = $"data:image/png;base64,{Convert.ToBase64String(profilePic.ProfileImage)}";
+            }
+            else
+            {
+                imageDataUrl = "/assets/img/no-profile.png";
+            }
+            if (profilePic.BackgroundImage != null && profilePic.BackgroundImage.Length > 0)
+            {
+                BgimageDataUrl = $"data:image/png;base64,{Convert.ToBase64String(profilePic.BackgroundImage)}";
+            }
+            else
+            {
+                BgimageDataUrl = "/assets/img/cover.jpg";
+            }
+        }
+        else
+        {
+            imageDataUrl = "/assets/img/no-profile.png";
+            BgimageDataUrl = "/assets/img/cover.jpg";
+        }
+    }
+
+    private async void ResetForm()
+    {
+        show = false;
+        showPasswordChange = false;
+        showProfileChange = false;
+        userInfo = await authorizeApi.GetUserInfo();
+        StateHasChanged();
+    }
+
+    public void OnPasswordChangeClick()
+    {
+        show = true;
+        showPasswordChange = true;
+        showProfileChange = false;
+        Title = "Change Password";
+        StateHasChanged();
+    }
+
+    public void OnProfileEditClick()
+    {
+        show = true;
+        showPasswordChange = false;
+        showProfileChange = true;
+        Title = "Modify Profile";
+        StateHasChanged();
+    }
+
+    async Task OnSubmit()
+    {
+        process = true;
+        alert?.Clear();
+        alert?.SetSuccess("Please wait...");
+        try
+        {
+            var res = await authStateProvider.UpdateUserDetails(userDetailsUpdateParameters);
+            if (res.Item1 == true)
+            {
+                userInfo.UserName = userDetailsUpdateParameters.NewUserName;
+                alert?.SetSuccess(MessageBody);
+            }
+            else
+                alert?.SetError(res.Item2);
+            process = false;
+
+            StateHasChanged();
+            _timer = new Timer(TimerCallback, null, _delay, Timeout.Infinite);
+        }
+        catch (Exception ex)
+        {
+            alert?.SetError(ex.Message);
+        }
+    }
+
+    async Task OnPasswordSubmit()
+    {
+        alert?.Clear();
+        alert?.SetSuccess("Please wait...");
+        try
+        {
+            var changeedPass = await authStateProvider.ChangePassword(changePassword);
+            if (changeedPass.Item1 == true)
+            {
+                alert?.SetSuccess(MessageBody);
+            }
+            else
+                alert?.SetError(changeedPass.Item2);
+
+            changePassword = new();
+            StateHasChanged();
+
+            _timer = new Timer(TimerCallback, null, _delay, Timeout.Infinite);
+            await BeginSignOut();
+        }
+        catch (Exception ex)
+        {
+            alert?.SetError(ex.Message);
+        }
+    }
+
+    private void TimerCallback(Object o)
+    {
+        alerts?.Clear();
+        _timer.Dispose();
+        StateHasChanged();
+    }
+
+    private void Clear()
+    {
+        userDetailsUpdateParameters = new();
+        alerts?.Clear();
+    }
+
+    private async Task BeginSignOut()
+    {
+        await authStateProvider.Logout();
+        Navigation.NavigateTo("/");
+    }
+
+    private async Task HandleFileSelected(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file != null)
+        {
+            var buffer = new byte[file.Size];
+            await file.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024).ReadAsync(buffer);
+
+            profilePic.ProfileImage = buffer;
+            imageDataUrl = $"data:image/png;base64,{Convert.ToBase64String(buffer)}";
+            profilePic.Email = userInfo.Email;
+
+            var response = await client.UpsertProfilePicAsync(profilePic);
+            StateHasChanged();
+        }
+    }
+
+    private async Task BgHandleFileSelected(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file != null)
+        {
+            var buffer = new byte[file.Size];
+            await file.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024).ReadAsync(buffer);
+
+            profilePic.BackgroundImage = buffer;
+            profilePic.Email = userInfo.Email;
+            BgimageDataUrl = $"data:image/png;base64,{Convert.ToBase64String(buffer)}";
+
+            var response = await client.UpsertProfilePicAsync(profilePic);
+            StateHasChanged();
+        }
+    }
+
+    private async void RemoveImage()
+    {
+        imageDataUrl = "/assets/img/no-profile.png";
+        profilePic.removePp = true;
+        profilePic.removebg = false;
+        profilePic.ProfileImage = null;
+        profilePic.Email = userInfo.Email;
+
+        var responce = await client.DeleteProfBgPic(profilePic);
+        StateHasChanged();
+    }
+
+    private async void RemoveBgImage()
+    {
+        BgimageDataUrl = "/assets/img/cover.jpg";
+        profilePic.removePp = false;
+        profilePic.removebg = true;
+        profilePic.BackgroundImage = null;
+        profilePic.Email = userInfo.Email;
+
+        var responce = await client.DeleteProfBgPic(profilePic);
+        StateHasChanged();
+    }
+}

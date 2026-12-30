@@ -1,0 +1,231 @@
+@using AssetManagement.Client.Modules.Security
+@using AssetManagement.Dto.Models
+@using AssetManagement.Dto.RBAC
+@inject HttpClient HttpClient
+@inject RoleGrantClient Grants
+@inject ILogger<AllCompaniesGrid> Logger
+
+@if (loadFailed)
+{
+    <DataUnavailable />
+}
+else if (companies is null)
+{
+    <div class="loader-container mt-4">
+        <div class="loader-progress"></div>
+    </div>
+}
+else
+{
+    <NexGrid TItem="Company"
+             Caption="Companies"
+             Items="companies"
+             Columns="columns"
+             RowKey="c => c.Id"
+             Actions="actions"
+             OnAction="HandleAction"
+             SearchPlaceholder="Search companies…"
+             EmptyText="No companies yet."
+             ExportFileName="Companies"
+             StorageKey="grid.companies" />
+}
+
+<PageDialog Title="Company Details" Show="@(viewing is not null)" OnCloseDialog="() => viewing = null">
+    @if (viewing is { } model)
+    {
+        <div class="detail-view" style="text-align:left;">
+            <div class="detail-profile-header mb-3">
+                <div class="detail-avatar" style="background:var(--color-warning-soft);color:var(--color-warning);overflow:hidden;">
+                    @if (!string.IsNullOrEmpty(model.CompanyLogo))
+                    {
+                        <img src="/CompaniesZone/@model.CompanyLogo" alt="Company Logo" style="width:100%;height:100%;object-fit:cover;" />
+                    }
+                    else
+                    {
+                        <i class="bi bi-building"></i>
+                    }
+                </div>
+                <div>
+                    <h5 class="m-0 fw-bold">@model.Name</h5>
+                    <div class="text-muted small">@model.CompanyCode · @model.RegistrationWith</div>
+                </div>
+            </div>
+
+            <div class="detail-section">
+                <div class="detail-section-title"><i class="bi bi-file-earmark-text me-1"></i>Registration</div>
+                <div class="row g-2">
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">GST</div><div class="detail-field-value">@model.GSTNNumber</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Incorporation No.</div><div class="detail-field-value">@model.IncorporationNumber</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Incorporation Date</div><div class="detail-field-value">@model.IncorporationDate.ToDisplayDate()</div></div></div>
+                    <div class="col-3"><div class="detail-field"><div class="detail-field-label">TAN</div><div class="detail-field-value">@model.TANNumber</div></div></div>
+                    <div class="col-3"><div class="detail-field"><div class="detail-field-label">PAN</div><div class="detail-field-value">@model.PanNumber</div></div></div>
+                    <div class="col-3"><div class="detail-field"><div class="detail-field-label">ESI</div><div class="detail-field-value">@model.ESINumber</div></div></div>
+                    <div class="col-3"><div class="detail-field"><div class="detail-field-label">PF</div><div class="detail-field-value">@model.PFNumber</div></div></div>
+                    @if (model.RegistrationWith == RegistrationWith.StartUp)
+                    {
+                        <div class="col-4"><div class="detail-field"><div class="detail-field-label">Startup No.</div><div class="detail-field-value">@model.StartupNumber</div></div></div>
+                    }
+                    @if (model.RegistrationWith == RegistrationWith.MSME)
+                    {
+                        <div class="col-4"><div class="detail-field"><div class="detail-field-label">UAM No.</div><div class="detail-field-value">@model.UAMNumber</div></div></div>
+                    }
+                </div>
+            </div>
+
+            <div class="detail-section">
+                <div class="detail-section-title"><i class="bi bi-telephone me-1"></i>Contact</div>
+                <div class="row g-2">
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Contact Person</div><div class="detail-field-value">@model.ContactPerson</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Phone</div><div class="detail-field-value">@model.ContactNumber</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Email</div><div class="detail-field-value">@model.EmailId</div></div></div>
+                </div>
+            </div>
+
+            <div class="detail-section">
+                <div class="detail-section-title"><i class="bi bi-geo-alt me-1"></i>Address</div>
+                <div class="row g-2">
+                    <div class="col-12"><div class="detail-field"><div class="detail-field-label">Address</div><div class="detail-field-value">@model.Address</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">State</div><div class="detail-field-value">@model.State</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Country</div><div class="detail-field-value">@model.Country</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">PIN</div><div class="detail-field-value">@model.PIN</div></div></div>
+                </div>
+            </div>
+
+            <div class="detail-section">
+                <div class="detail-section-title"><i class="bi bi-bank me-1"></i>Bank</div>
+                <div class="row g-2">
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Bank</div><div class="detail-field-value">@model.BankName</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Account No.</div><div class="detail-field-value">@model.AccNumber</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">IFSC</div><div class="detail-field-value">@model.IFSC</div></div></div>
+                    <div class="col-4"><div class="detail-field"><div class="detail-field-label">Swift</div><div class="detail-field-value">@model.SwiftCode</div></div></div>
+                </div>
+            </div>
+        </div>
+    }
+</PageDialog>
+
+<SimpleDailog Title="Delete Company Data" Show="@(deleting is not null)" OnCloseDialog="CloseDelete">
+    @if (deleting is { } target)
+    {
+        @if (deleteResult is not null)
+        {
+            <div class="text-center p-2">@deleteResult</div>
+        }
+        else if (deleteBusy)
+        {
+            <div class="text-center">
+                <div class="lds-ellipsis"><div></div><div></div><div></div><div></div></div>
+            </div>
+        }
+        else
+        {
+            <div class="text-center p-2">
+                <p class="mb-3">Are you sure want to delete <strong>@target.CompanyCode</strong>?</p>
+                <div class="d-flex gap-2 justify-content-center flex-wrap">
+                    <button class="btn btn-sm btn-danger" @onclick="DeleteAsync">
+                        <i class="bi bi-trash"></i> Yes, Delete
+                    </button>
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="CloseDelete">Cancel</button>
+                </div>
+            </div>
+        }
+    }
+</SimpleDailog>
+
+@code {
+    private List<Company>? companies;
+
+    // The OData endpoint is behind [RequiresPermission], so a caller who fails the policy gets 403
+    // and the fetch throws. Unhandled that escapes the lifecycle method and kills the app.
+    private bool loadFailed;
+
+    private Company? viewing;
+    private Company? deleting;
+    private bool deleteBusy;
+    private string? deleteResult;
+
+    private static readonly IReadOnlyList<NexGridColumn<Company>> columns = new NexGridColumn<Company>[]
+    {
+        new("Code", c => c.CompanyCode) { Width = 110 },
+        new("Name", c => c.Name) { MinWidth = 200 },
+        new("GSTN", c => c.GSTNNumber),
+        new("Registration", c => c.RegistrationWith) { Filterable = true, Hidden = true },
+        new("Contact Person", c => c.ContactPerson),
+        new("Contact Number", c => c.ContactNumber),
+        new("Email", c => c.EmailId) { Hidden = true },
+        new("State", c => c.State) { Hidden = true },
+    };
+
+    private IReadOnlyList<NexGridAction<Company>> actions = Array.Empty<NexGridAction<Company>>();
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Edit and delete need company.manage on the server. The old per-row buttons were drawn for
+        // everyone and simply failed on click for a viewer; now a viewer is not offered them.
+        var canManage = await Grants.HasAsync(Permissions.Companies.Manage);
+        var list = new List<NexGridAction<Company>>
+        {
+            new("view", "View", "bi bi-eye") { CssClass = "btn-outline-primary" },
+        };
+        if (canManage)
+        {
+            list.Add(new("edit", "Edit", "bi bi-pencil-square") { CssClass = "btn-outline-warning" });
+            list.Add(new("delete", "Delete", "bi bi-trash") { CssClass = "btn-outline-danger" });
+        }
+        actions = list;
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            companies = await ODataFeed.GetAllAsync<Company>(HttpClient, "odata/Company");
+            loadFailed = false;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or NotSupportedException)
+        {
+            Logger.LogWarning(ex, "The companies grid could not be loaded.");
+            loadFailed = true;
+        }
+    }
+
+    private void HandleAction(NexGridActionArgs<Company> args)
+    {
+        switch (args.Key)
+        {
+            case "view":
+                viewing = args.Item;
+                break;
+            case "edit":
+                NavigationManager.NavigateTo($"company-config/{args.Item.Id}");
+                break;
+            case "delete":
+                deleting = args.Item;
+                deleteBusy = false;
+                deleteResult = null;
+                break;
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (deleting is null) return;
+        deleteBusy = true;
+
+        var (_, message) = await client.DeleteCompanyById(deleting);
+        deleteResult = message;
+        deleteBusy = false;
+
+        // A new list reference is what tells the grid its rows changed.
+        await LoadAsync();
+    }
+
+    private void CloseDelete()
+    {
+        deleting = null;
+        deleteBusy = false;
+        deleteResult = null;
+    }
+}

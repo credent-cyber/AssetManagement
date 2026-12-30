@@ -1,0 +1,123 @@
+@using AssetManagement.Client.Modules.Security
+@using AssetManagement.Client.Pages.RowDialogs
+@using AssetManagement.Dto.Models
+@using AssetManagement.Dto.RBAC
+@inject RoleGrantClient Grants
+
+@* Allocations, paged on the server through odata/Allocation — which applies allocation.view and its
+   scope — so Export covers the page on screen. Company and Label narrow it for the dashboard's
+   drill-downs.
+
+   The employee columns read through the Employee navigation, so the request expands it — but only
+   the two fields shown. The whole employee record (Aadhaar, bank details) has no business in an
+   allocation list. *@
+<NexGrid @ref="grid"
+         TItem="Allocation"
+         Caption="Allocations"
+         ServerUrl="odata/Allocation?$expand=Employee($select=EmployeeName,CompanyCode)"
+         ServerFilter="@serverFilter"
+         DefaultOrderBy="Id desc"
+         Columns="columns"
+         RowKey="a => a.Id"
+         Actions="actions"
+         OnAction="HandleAction"
+         SearchPlaceholder="Search allocations…"
+         EmptyText="No allocations match."
+         ExportFileName="Allocations"
+         StorageKey="grid.allocations" />
+
+@if (active is { } a)
+{
+    switch (a.Key)
+    {
+        case "view":
+            <AllocationViewDialog Item="a.Item" OnClosed="CloseDialog" />
+            break;
+        case "comment":
+            <AllocationCommentDialog Item="a.Item" OnClosed="CloseDialog" />
+            break;
+        case "share":
+            <AllocationShareDialog Item="a.Item" OnClosed="CloseDialog" OnChanged="RefreshAsync" />
+            break;
+        case "unallocate":
+            <UnallocateDialog Item="a.Item" OnClosed="CloseDialog" OnChanged="RefreshAsync" />
+            break;
+    }
+}
+
+@code {
+    /// <summary>A company code from a dashboard drill-down, or null for every company.</summary>
+    [Parameter] public string? Company { get; set; }
+
+    /// <summary>The chart segment clicked — "Permanent Allocation" or "Temporary Allocation".</summary>
+    [Parameter] public string? Label { get; set; }
+
+    private NexGrid<Allocation>? grid;
+    private NexGridActionArgs<Allocation>? active;
+    private string? serverFilter;
+    private IReadOnlyList<NexGridAction<Allocation>> actions = Array.Empty<NexGridAction<Allocation>>();
+
+    private static readonly IReadOnlyList<NexGridColumn<Allocation>> columns = new NexGridColumn<Allocation>[]
+    {
+        new("ID", a => a.Id) { Hidden = true, Width = 80 },
+        new("Company", a => a.CompanyCode) { Width = 110 },
+        new("Employee", a => a.Employee!.EmployeeName) { MinWidth = 170 },
+        new("Employee Company", a => a.Employee!.CompanyCode) { Hidden = true },
+        new("Type", a => a.AssetType),
+        new("Asset", a => a.AssetModel) { MinWidth = 150 },
+        new("Allocation", a => a.AllocationType) { FilterOptions = Enum.GetNames<AllocationType>() },
+        new("Issued", a => a.IssueDate),
+        new("Till", a => a.IssueTill),
+        new("Returned", a => a.ReturnDate) { Hidden = true },
+        new("Response", a => a.Responce) { FilterOptions = Enum.GetNames<Responce>() },
+        new("Comment", a => a.Comment) { Hidden = true, MinWidth = 200 },
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Reading details and the employee's comment needs only allocation.view, which the grid
+        // already required. Edit, share and unallocate call allocation.manage endpoints.
+        var canManage = await Grants.HasAsync(Permissions.Allocations.Manage);
+        var list = new List<NexGridAction<Allocation>>
+        {
+            new("view", "View", "bi bi-eye") { CssClass = "btn-outline-primary" },
+            new("comment", "Employee's comment", "bi bi-chat-left-text") { CssClass = "btn-outline-info" },
+        };
+        if (canManage)
+        {
+            list.Add(new("edit", "Edit", "bi bi-pencil-square") { CssClass = "btn-outline-warning" });
+            list.Add(new("share", "Share with employee", "bi bi-send") { CssClass = "btn-outline-success" });
+            list.Add(new("unallocate", "Unallocate", "bi bi-box-arrow-in-left") { CssClass = "btn-outline-danger" });
+        }
+        actions = list;
+    }
+
+    protected override void OnParametersSet()
+    {
+        var clauses = new List<string>();
+        if (!string.IsNullOrWhiteSpace(Company))
+            clauses.Add($"CompanyCode eq {NexGridOData.Literal(Company)}");
+
+        switch (Label)
+        {
+            case "Permanent Allocation": clauses.Add($"AllocationType eq {NexGridOData.Literal(AllocationType.Permanent)}"); break;
+            case "Temporary Allocation": clauses.Add($"AllocationType eq {NexGridOData.Literal(AllocationType.Temporary)}"); break;
+        }
+
+        serverFilter = clauses.Count == 0 ? null : string.Join(" and ", clauses);
+    }
+
+    private void HandleAction(NexGridActionArgs<Allocation> args)
+    {
+        if (args.Key == "edit")
+        {
+            NavigationManager.NavigateTo($"allocation-config/{args.Item.Id}");
+            return;
+        }
+        active = args;
+    }
+
+    private void CloseDialog() => active = null;
+
+    public Task RefreshAsync() => grid?.RefreshAsync() ?? Task.CompletedTask;
+}

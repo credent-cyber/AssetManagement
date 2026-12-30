@@ -1,0 +1,958 @@
+@page "/exit/cases/{Id:int}"
+@using AssetManagement.Client.Modules.Exit
+@using AssetManagement.Client.Modules.Security
+@using AssetManagement.Dto.Modules.Exit
+@using AssetManagement.Dto.RBAC
+@inject ExitClient Exit
+@inject RoleGrantClient Grants
+@inject NavigationManager Nav
+@attribute [Authorize]
+
+<PageTitle>Exit Case #@Id - @(caseDetail?.EmployeeName ?? "Loading...")</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="mb-3">
+    <a href="exit/cases" class="btn btn-sm btn-link text-decoration-none ps-0 text-muted">
+        <i class="bi bi-arrow-left me-1"></i> Back to Exit Cases
+    </a>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(pageSuccess))
+{
+    <div class="alert alert-success alert-dismissible fade show py-2 small" role="alert">
+        <i class="bi bi-check-circle-fill me-1"></i> @pageSuccess
+        <button type="button" class="btn-close btn-sm" @onclick="() => pageSuccess = null"></button>
+    </div>
+}
+@if (!string.IsNullOrWhiteSpace(pageError))
+{
+    <div class="alert alert-danger alert-dismissible fade show py-2 small" role="alert">
+        <i class="bi bi-exclamation-triangle-fill me-1"></i> @pageError
+        <button type="button" class="btn-close btn-sm" @onclick="() => pageError = null"></button>
+    </div>
+}
+
+@if (loading)
+{
+    <div class="loader-container" style="min-height: 250px;"><div class="loader-progress"></div></div>
+}
+else if (caseDetail == null)
+{
+    <div class="alert alert-warning">Exit case #@Id not found or you do not have permission to view it.</div>
+}
+else
+{
+    <!-- Case Header & Hero -->
+    <div class="case-header-card">
+        <div class="case-hero">
+            <div class="hero-avatar">
+                @GetInitials(caseDetail.EmployeeName)
+            </div>
+            <div class="hero-details">
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <h4 class="mb-0 fw-bold text-dark">@caseDetail.EmployeeName</h4>
+                    <span class="badge status-badge status-@caseDetail.Status.ToString().ToLowerInvariant()">
+                        @caseDetail.Status
+                    </span>
+                    <span class="badge type-badge">@caseDetail.Type</span>
+                </div>
+                <div class="text-muted small mt-1">
+                    <span>@caseDetail.EmployeeCode</span> ·
+                    <span>@(caseDetail.Designation ?? "Role")</span> ·
+                    <span>@(caseDetail.Department ?? "Dept")</span> ·
+                    <span>Manager: @(caseDetail.ManagerName ?? "None")</span>
+                </div>
+            </div>
+            <div class="hero-actions">
+                @if (canManage && caseDetail.Status == ExitStatus.Submitted)
+                {
+                    <button class="btn btn-sm btn-success me-2" @onclick="OpenAcceptModal">
+                        <i class="bi bi-check-circle me-1"></i> Accept Exit
+                    </button>
+                }
+                @if (canManage && caseDetail.Status == ExitStatus.InClearance)
+                {
+                    <button class="btn btn-sm btn-outline-primary me-2" @onclick="OpenLwdModal">
+                        <i class="bi bi-calendar-event me-1"></i> Update LWD
+                    </button>
+                    <button class="btn btn-sm btn-outline-secondary me-2" @onclick="OpenAddItemModal">
+                        <i class="bi bi-plus-lg me-1"></i> Add Item
+                    </button>
+                }
+                @if (canManage && (caseDetail.Status == ExitStatus.Cleared || caseDetail.Status == ExitStatus.InClearance))
+                {
+                    <button class="btn btn-sm btn-primary me-2"
+                            disabled="@(caseDetail.Status != ExitStatus.Cleared || submitting)"
+                            title="@(caseDetail.Status == ExitStatus.Cleared ? "Finalize clearance and complete exit" : "Available once all mandatory clearance items are cleared")"
+                            @onclick="OpenCompleteModal">
+                        <i class="bi bi-shield-check me-1"></i> Complete Exit
+                    </button>
+                }
+                @if (canManage && !IsTerminalStatus(caseDetail.Status))
+                {
+                    <button class="btn btn-sm btn-outline-danger" @onclick="OpenCancelModal" disabled="@submitting">
+                        Cancel Exit
+                    </button>
+                }
+            </div>
+        </div>
+
+        <div class="case-meta-ribbon">
+            <div class="meta-item">
+                <span class="meta-lbl">Submitted</span>
+                <span class="meta-val">@caseDetail.SubmittedAt.ToString("dd MMM yyyy")</span>
+            </div>
+            <div class="meta-item">
+                <span class="meta-lbl">Notice Period</span>
+                <span class="meta-val">@caseDetail.NoticeDays Days</span>
+            </div>
+            <div class="meta-item">
+                <span class="meta-lbl">Requested LWD</span>
+                <span class="meta-val">@(caseDetail.RequestedLwd?.ToString("dd MMM yyyy") ?? "–")</span>
+            </div>
+            <div class="meta-item highlight">
+                <span class="meta-lbl">Approved LWD</span>
+                <span class="meta-val">@(caseDetail.ApprovedLwd?.ToString("dd MMM yyyy") ?? "Awaiting Approval")</span>
+            </div>
+            <div class="meta-item">
+                <span class="meta-lbl">Clearance Progress</span>
+                <span class="meta-val">
+                    @clearedCount / @caseDetail.Items.Count items cleared
+                </span>
+            </div>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(caseDetail.Reason) || !string.IsNullOrWhiteSpace(caseDetail.HrNote))
+    {
+        <div class="row g-3 mb-4">
+            @if (!string.IsNullOrWhiteSpace(caseDetail.Reason))
+            {
+                <div class="col-md-6">
+                    <div class="p-3 bg-white border rounded-3">
+                        <span class="text-muted fw-semibold small text-uppercase">Resignation Reason / Comments</span>
+                        <p class="mb-0 mt-1 small">@caseDetail.Reason</p>
+                    </div>
+                </div>
+            }
+            @if (!string.IsNullOrWhiteSpace(caseDetail.HrNote))
+            {
+                <div class="col-md-6">
+                    <div class="p-3 bg-white border rounded-3">
+                        <span class="text-muted fw-semibold small text-uppercase">HR Notes / Terms</span>
+                        <p class="mb-0 mt-1 small">@caseDetail.HrNote</p>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+
+    <!-- Tabs: Checklist vs Timeline -->
+    <ul class="nav nav-tabs mb-3" role="tablist">
+        <li class="nav-item">
+            <button class="nav-link @(activeTab == "checklist" ? "active" : "")" @onclick='() => activeTab = "checklist"'>
+                <i class="bi bi-card-checklist me-1"></i> Clearance Checklist (@caseDetail.Items.Count)
+            </button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link @(activeTab == "timeline" ? "active" : "")" @onclick='() => activeTab = "timeline"'>
+                <i class="bi bi-clock-history me-1"></i> Audit Timeline (@caseDetail.Events.Count)
+            </button>
+        </li>
+    </ul>
+
+    @if (activeTab == "checklist")
+    {
+        <div class="team-sections">
+            @foreach (var team in new[] { ClearanceTeam.Manager, ClearanceTeam.IT, ClearanceTeam.Finance, ClearanceTeam.HR })
+            {
+                var teamItems = caseDetail.Items.Where(i => i.Team == team).ToList();
+                <div class="team-card mb-4">
+                    <div class="team-header">
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="team-icon team-@team.ToString().ToLowerInvariant()">
+                                <i class="bi @GetTeamIcon(team)"></i>
+                            </span>
+                            <div>
+                                <h6 class="mb-0 fw-bold">@GetTeamTitle(team)</h6>
+                                <span class="text-muted small">@teamItems.Count(i => i.Status == ClearanceItemStatus.Cleared || i.Status == ClearanceItemStatus.NotApplicable) / @teamItems.Count cleared</span>
+                            </div>
+                        </div>
+                    </div>
+                    @if (teamItems.Count == 0)
+                    {
+                        <div class="p-3 text-muted small">No clearance items assigned to this desk.</div>
+                    }
+                    else
+                    {
+                        <div class="list-group list-group-flush">
+                            @foreach (var item in teamItems)
+                            {
+                                <div class="list-group-item item-row @(item.Status == ClearanceItemStatus.Blocked ? "item-blocked" : "")">
+                                    <div class="item-main">
+                                        <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
+                                            <span class="badge item-status-@item.Status.ToString().ToLowerInvariant()">
+                                                @item.Status
+                                            </span>
+                                            <span class="fw-semibold text-dark">@item.Title</span>
+                                            @if (item.Mandatory)
+                                            {
+                                                <span class="badge bg-light text-secondary border small">Mandatory</span>
+                                            }
+                                            @if (item.Source == ClearanceItemSource.Asset)
+                                            {
+                                                <span class="badge bg-info-subtle text-info-emphasis border small">Asset Record</span>
+                                            }
+                                        </div>
+                                        @if (!string.IsNullOrWhiteSpace(item.Description))
+                                        {
+                                            <div class="text-muted small mb-1">@item.Description</div>
+                                        }
+                                        @if (item.Source == ClearanceItemSource.Asset && !string.IsNullOrWhiteSpace(item.AssetTag))
+                                        {
+                                            <div class="asset-info-badge small text-muted">
+                                                <i class="bi bi-laptop me-1"></i> <strong>Asset Tag:</strong> @item.AssetTag @(string.IsNullOrWhiteSpace(item.AssetModel) ? "" : $"({item.AssetModel})")
+                                                @if (item.Condition.HasValue)
+                                                {
+                                                    <span class="ms-2">· Condition: <strong>@item.Condition</strong></span>
+                                                }
+                                                @if (item.RecoveryAmount.HasValue && item.RecoveryAmount > 0)
+                                                {
+                                                    <span class="ms-2 text-danger">· Recovery: <strong>₹@item.RecoveryAmount.Value.ToString("F2")</strong></span>
+                                                }
+                                            </div>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(item.Remark))
+                                        {
+                                            <div class="remark-note mt-1">
+                                                <i class="bi bi-chat-left-text me-1"></i> <em>"@item.Remark"</em>
+                                                <span class="text-muted small">· @item.DecidedBy on @item.DecidedAt?.ToString("dd MMM yyyy HH:mm")</span>
+                                            </div>
+                                        }
+                                    </div>
+                                    <div class="item-actions">
+                                        @if (CanActOnItem(item))
+                                        {
+                                            @if (item.Status != ClearanceItemStatus.Cleared)
+                                            {
+                                                <button class="btn btn-sm btn-outline-success" @onclick="() => OpenSignOffModal(item, ClearanceItemStatus.Cleared)">
+                                                    <i class="bi bi-check-lg"></i> Clear
+                                                </button>
+                                                <button class="btn btn-sm btn-outline-danger" @onclick="() => OpenSignOffModal(item, ClearanceItemStatus.Blocked)" title="Flag blocker">
+                                                    <i class="bi bi-exclamation-triangle"></i> Block
+                                                </button>
+                                                <button class="btn btn-sm btn-light border" @onclick="() => OpenSignOffModal(item, ClearanceItemStatus.NotApplicable)" title="Mark Not Applicable">
+                                                    N/A
+                                                </button>
+                                            }
+                                            else
+                                            {
+                                                <button class="btn btn-sm btn-outline-secondary" @onclick="() => OpenSignOffModal(item, ClearanceItemStatus.Pending)" title="Reopen item">
+                                                    Reopen
+                                                </button>
+                                            }
+                                        }
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+    else
+    {
+        <!-- Timeline tab -->
+        <div class="timeline-wrap bg-white border rounded-3 p-4">
+            @if (caseDetail.Events.Count == 0)
+            {
+                <div class="text-muted text-center py-4">No events logged yet.</div>
+            }
+            else
+            {
+                <div class="timeline">
+                    @foreach (var ev in caseDetail.Events)
+                    {
+                        <div class="timeline-event">
+                            <div class="event-dot"></div>
+                            <div class="event-content">
+                                <div class="event-head">
+                                    <span class="fw-bold text-dark">@ev.Summary</span>
+                                    <span class="text-muted small">@ev.Timestamp.ToString("dd MMM yyyy, hh:mm tt")</span>
+                                </div>
+                                <div class="text-muted small">By @ev.ActorName</div>
+                                @if (!string.IsNullOrWhiteSpace(ev.Note))
+                                {
+                                    <div class="event-note mt-1">@ev.Note</div>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+}
+
+<!-- Sign-off / Item Action Modal -->
+@if (showSignOffModal && activeItem != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header border-bottom">
+                    <h5 class="modal-title fw-bold">Sign-off: @activeItem.Title</h5>
+                    <button type="button" class="btn-close" @onclick="() => showSignOffModal = false"></button>
+                </div>
+                <div class="modal-body p-4">
+                    @if (!string.IsNullOrWhiteSpace(modalError))
+                    {
+                        <div class="alert alert-danger py-2 small">@modalError</div>
+                    }
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Action Status</label>
+                        <select class="form-select" @bind="itemRequest.Status">
+                            <option value="@ClearanceItemStatus.Cleared">Cleared (Approve)</option>
+                            <option value="@ClearanceItemStatus.Blocked">Blocked (Requires Action)</option>
+                            <option value="@ClearanceItemStatus.NotApplicable">Not Applicable (Waived)</option>
+                            <option value="@ClearanceItemStatus.Pending">Pending (Reopened)</option>
+                        </select>
+                    </div>
+
+                    @if (activeItem.Source == ClearanceItemSource.Asset && itemRequest.Status == ClearanceItemStatus.Cleared)
+                    {
+                        <div class="p-3 bg-light rounded-3 mb-3 border">
+                            <h6 class="fw-bold mb-2 small text-uppercase text-secondary">Asset Return Inspection</h6>
+                            <div class="mb-2">
+                                <label class="form-label fw-semibold small">Asset Physical Condition</label>
+                                <select class="form-select form-select-sm" @bind="itemRequest.Condition">
+                                    <option value="@AssetCondition.Good">Good / Working</option>
+                                    <option value="@AssetCondition.Damaged">Damaged / Defective</option>
+                                    <option value="@AssetCondition.Missing">Missing / Not Returned</option>
+                                </select>
+                            </div>
+                            @if (itemRequest.Condition == AssetCondition.Damaged || itemRequest.Condition == AssetCondition.Missing)
+                            {
+                                <div class="mb-2">
+                                    <label class="form-label fw-semibold small text-danger">Recovery Deduction Amount (₹)</label>
+                                    <input type="number" step="0.01" class="form-control form-control-sm" placeholder="e.g. 5000" @bind="itemRequest.RecoveryAmount" />
+                                    <span class="text-muted extra-small">Auto-creates a deduction task on Finance desk.</span>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Remarks / Note</label>
+                        <textarea class="form-control" rows="3" placeholder="Add remarks or justification..." @bind="itemRequest.Remark"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer border-top bg-light">
+                    <button type="button" class="btn btn-secondary btn-sm" @onclick="() => showSignOffModal = false">Cancel</button>
+                    <button type="button" class="btn btn-primary btn-sm" @onclick="SubmitItemSignOff" disabled="@submitting">
+                        @(submitting ? "Saving..." : "Save Sign-off")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Update LWD Modal -->
+@if (showLwdModal && caseDetail != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header border-bottom">
+                    <h5 class="modal-title fw-bold">Update Last Working Day</h5>
+                    <button type="button" class="btn-close" @onclick="() => showLwdModal = false"></button>
+                </div>
+                <div class="modal-body p-4">
+                    @if (!string.IsNullOrWhiteSpace(modalError))
+                    {
+                        <div class="alert alert-danger py-2 small">@modalError</div>
+                    }
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">New Approved LWD</label>
+                        <input type="date" class="form-control" @bind="lwdRequest.ApprovedLwd" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Reason for LWD Change <span class="text-danger">*</span></label>
+                        <textarea class="form-control" rows="3" placeholder="Explain early release or extension..." @bind="lwdRequest.Reason"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer border-top bg-light">
+                    <button type="button" class="btn btn-secondary btn-sm" @onclick="() => showLwdModal = false">Cancel</button>
+                    <button type="button" class="btn btn-primary btn-sm" @onclick="SubmitLwdUpdate" disabled="@submitting">
+                        @(submitting ? "Saving..." : "Update LWD")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Add Item Modal -->
+@if (showAddItemModal && caseDetail != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header border-bottom">
+                    <h5 class="modal-title fw-bold">Add Custom Checklist Item</h5>
+                    <button type="button" class="btn-close" @onclick="() => showAddItemModal = false"></button>
+                </div>
+                <div class="modal-body p-4">
+                    @if (!string.IsNullOrWhiteSpace(modalError))
+                    {
+                        <div class="alert alert-danger py-2 small">@modalError</div>
+                    }
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Assigned Desk / Team</label>
+                        <select class="form-select" @bind="addItemRequest.Team">
+                            <option value="@ClearanceTeam.Manager">Manager Handover</option>
+                            <option value="@ClearanceTeam.IT">IT &amp; Assets</option>
+                            <option value="@ClearanceTeam.Finance">Finance &amp; Accounts</option>
+                            <option value="@ClearanceTeam.HR">HR &amp; Admin</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Task Title <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" placeholder="e.g. Return project files" @bind="addItemRequest.Title" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Description</label>
+                        <textarea class="form-control" rows="2" placeholder="Details about this requirement..." @bind="addItemRequest.Description"></textarea>
+                    </div>
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" id="chkMandatory" @bind="addItemRequest.Mandatory" />
+                        <label class="form-check-label fw-semibold" for="chkMandatory">Mandatory for final relief</label>
+                    </div>
+                </div>
+                <div class="modal-footer border-top bg-light">
+                    <button type="button" class="btn btn-secondary btn-sm" @onclick="() => showAddItemModal = false" disabled="@submitting">Cancel</button>
+                    <button type="button" class="btn btn-primary btn-sm" @onclick="SubmitAddItem" disabled="@submitting">
+                        @(submitting ? "Adding..." : "Add Item")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Accept Exit Modal -->
+@if (showAcceptModal && caseDetail != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header border-bottom">
+                    <h5 class="modal-title fw-bold"><i class="bi bi-check-circle me-2 text-success"></i>Accept Exit Case</h5>
+                    <button type="button" class="btn-close" @onclick="() => showAcceptModal = false" disabled="@submitting"></button>
+                </div>
+                <div class="modal-body p-4">
+                    @if (!string.IsNullOrWhiteSpace(modalError))
+                    {
+                        <div class="alert alert-danger py-2 small">@modalError</div>
+                    }
+                    <p class="small text-muted mb-3">
+                        Accepting this exit for <strong>@caseDetail.EmployeeName</strong> will move the case into <strong>In Clearance</strong> and generate departmental clearance items.
+                    </p>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Approved Last Working Day (LWD) <span class="text-danger">*</span></label>
+                        <input type="date" class="form-control" @bind="acceptRequest.ApprovedLwd" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">HR Note / Notice Waiver Details (Optional)</label>
+                        <textarea class="form-control" rows="3" placeholder="Notes on notice buyout, waiver, or handover arrangements..." @bind="acceptRequest.HrNote"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer border-top bg-light">
+                    <button type="button" class="btn btn-secondary btn-sm" @onclick="() => showAcceptModal = false" disabled="@submitting">Cancel</button>
+                    <button type="button" class="btn btn-success btn-sm" @onclick="SubmitAcceptExit" disabled="@submitting">
+                        @(submitting ? "Accepting..." : "Accept & Generate Checklist")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Complete Exit Modal -->
+@if (showCompleteModal && caseDetail != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header border-bottom">
+                    <h5 class="modal-title fw-bold"><i class="bi bi-shield-check me-2 text-primary"></i>Complete Exit &amp; Relieve</h5>
+                    <button type="button" class="btn-close" @onclick="() => showCompleteModal = false" disabled="@submitting"></button>
+                </div>
+                <div class="modal-body p-4">
+                    @if (!string.IsNullOrWhiteSpace(modalError))
+                    {
+                        <div class="alert alert-danger py-2 small">@modalError</div>
+                    }
+                    <div class="alert alert-info py-2 small mb-3">
+                        All mandatory clearance items for <strong>@caseDetail.EmployeeName</strong> are complete. Confirming will mark this exit case as <strong>Relieved</strong>.
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Final Completion Note (Optional)</label>
+                        <textarea class="form-control" rows="3" placeholder="Optional closing note or F&amp;F reference..." @bind="completeNote"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer border-top bg-light">
+                    <button type="button" class="btn btn-secondary btn-sm" @onclick="() => showCompleteModal = false" disabled="@submitting">Cancel</button>
+                    <button type="button" class="btn btn-primary btn-sm" @onclick="SubmitCompleteExit" disabled="@(submitting || caseDetail.Status != ExitStatus.Cleared)">
+                        @(submitting ? "Completing..." : "Confirm & Complete Exit")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Cancel Exit Modal -->
+@if (showCancelModal && caseDetail != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header border-bottom">
+                    <h5 class="modal-title fw-bold"><i class="bi bi-x-circle me-2 text-danger"></i>Cancel Exit Case</h5>
+                    <button type="button" class="btn-close" @onclick="() => showCancelModal = false" disabled="@submitting"></button>
+                </div>
+                <div class="modal-body p-4">
+                    @if (!string.IsNullOrWhiteSpace(modalError))
+                    {
+                        <div class="alert alert-danger py-2 small">@modalError</div>
+                    }
+                    <p class="small text-muted mb-3">
+                        Cancelling this exit case will permanently close offboarding for <strong>@caseDetail.EmployeeName</strong>.
+                    </p>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Reason for Cancellation <span class="text-danger">*</span></label>
+                        <textarea class="form-control" rows="3" placeholder="Explain why this exit case is being cancelled..." @bind="cancelReason"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer border-top bg-light">
+                    <button type="button" class="btn btn-secondary btn-sm" @onclick="() => showCancelModal = false" disabled="@submitting">Back</button>
+                    <button type="button" class="btn btn-danger btn-sm" @onclick="SubmitCancelExit" disabled="@submitting">
+                        @(submitting ? "Cancelling..." : "Confirm Cancel Exit")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .case-header-card { background: #fff; border-radius: 12px; border: 1px solid #eef1f6; box-shadow: 0 1px 3px rgba(0,0,0,.06); margin-bottom: 20px; overflow: hidden; }
+    .case-hero { padding: 20px 24px; display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+    .hero-avatar { width: 54px; height: 54px; border-radius: 50%; background: #0284c7; color: #fff; font-size: 1.3rem; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .hero-details { flex: 1; min-width: 240px; }
+    .hero-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+
+    .case-meta-ribbon { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); border-top: 1px solid #f1f5f9; background: #fafbfc; }
+    .meta-item { padding: 12px 18px; border-right: 1px solid #f1f5f9; }
+    .meta-item.highlight { background: #f0f9ff; }
+    .meta-lbl { font-size: 0.72rem; text-transform: uppercase; color: #64748b; font-weight: 600; display: block; margin-bottom: 2px; }
+    .meta-val { font-size: 0.95rem; font-weight: 700; color: #1e293b; }
+
+    .team-card { background: #fff; border: 1px solid #eef1f6; border-radius: 10px; overflow: hidden; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+    .team-header { padding: 12px 18px; background: #fafbfc; border-bottom: 1px solid #f1f5f9; }
+    .team-icon { width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 1rem; }
+    .team-icon.team-manager { background: #e0e7ff; color: #4338ca; }
+    .team-icon.team-it { background: #e0f2fe; color: #0369a1; }
+    .team-icon.team-finance { background: #dcfce7; color: #15803d; }
+    .team-icon.team-hr { background: #fce7f3; color: #be185d; }
+
+    .item-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 18px; border-bottom: 1px solid #f8fafc; }
+    .item-row.item-blocked { background: #fff5f5; border-left: 3px solid #ef4444; }
+    .item-main { flex: 1; }
+    .item-actions { display: flex; gap: 6px; flex-shrink: 0; }
+
+    .item-status-pending { background: #fef3c7; color: #92400e; font-size: 0.75rem; }
+    .item-status-cleared { background: #dcfce7; color: #166534; font-size: 0.75rem; }
+    .item-status-blocked { background: #fee2e2; color: #991b1b; font-size: 0.75rem; }
+    .item-status-notapplicable { background: #f1f5f9; color: #64748b; font-size: 0.75rem; }
+
+    .remark-note { font-size: 0.8rem; color: #475569; background: #f8fafc; padding: 4px 8px; border-radius: 4px; display: inline-block; }
+    .extra-small { font-size: 0.75rem; }
+
+    /* Timeline */
+    .timeline { position: relative; padding-left: 24px; }
+    .timeline::before { content: ''; position: absolute; left: 6px; top: 8px; bottom: 8px; width: 2px; background: #e2e8f0; }
+    .timeline-event { position: relative; margin-bottom: 24px; }
+    .event-dot { position: absolute; left: -24px; top: 4px; width: 14px; height: 14px; border-radius: 50%; background: #0284c7; border: 2px solid #fff; box-shadow: 0 0 0 2px #0284c7; }
+    .event-content { padding-left: 8px; }
+    .event-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px; }
+    .event-note { font-size: 0.85rem; color: #334155; background: #f8fafc; padding: 6px 12px; border-radius: 6px; border-left: 2px solid #cbd5e1; }
+</style>
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private ExitCaseDetailDto? caseDetail;
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Exit & Clearance", Url = "/exit/cases" },
+        new ClientBreadcrumbItem { Text = "Exit Cases", Url = "/exit/cases" }
+    };
+    private bool loading = true;
+    private bool canManage;
+    private bool canClearIt;
+    private bool canClearFinance;
+    private bool canClearHr;
+    private bool isTeamManagerCase;
+    private int? myExitCaseId;
+    private string activeTab = "checklist";
+    private int clearedCount => caseDetail?.Items.Count(i => i.Status == ClearanceItemStatus.Cleared || i.Status == ClearanceItemStatus.NotApplicable) ?? 0;
+
+    private bool showSignOffModal;
+    private bool showLwdModal;
+    private bool showAddItemModal;
+    private bool showAcceptModal;
+    private bool showCancelModal;
+    private bool showCompleteModal;
+    private bool submitting;
+    private string? modalError;
+    private string? pageError;
+    private string? pageSuccess;
+
+    private ExitClearanceItemDto? activeItem;
+    private ClearItemRequest itemRequest = new();
+    private UpdateLwdRequest lwdRequest = new();
+    private AddCustomItemRequest addItemRequest = new();
+    private AcceptExitRequest acceptRequest = new();
+    private string cancelReason = string.Empty;
+    private string? completeNote;
+
+    protected override async Task OnInitializedAsync()
+    {
+        canManage = await Grants.HasAsync(Permissions.Exit.Manage);
+        canClearIt = await Grants.HasAsync(Permissions.Exit.ClearIt);
+        canClearFinance = await Grants.HasAsync(Permissions.Exit.ClearFinance);
+        canClearHr = await Grants.HasAsync(Permissions.Exit.ClearHrAdmin);
+
+        try
+        {
+            var my = await Exit.GetMyExitCaseAsync();
+            myExitCaseId = my?.CaseDetail?.Id;
+        }
+        catch { }
+
+        try
+        {
+            var teamCases = await Exit.GetTeamExitCasesAsync();
+            isTeamManagerCase = teamCases.Any(c => c.Id == Id);
+        }
+        catch { }
+
+        await LoadCaseAsync();
+    }
+
+    private async Task LoadCaseAsync()
+    {
+        loading = true;
+        pageError = null;
+        try
+        {
+            caseDetail = await Exit.GetCaseDetailAsync(Id);
+            breadcrumbItems = new List<ClientBreadcrumbItem>
+            {
+                new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+                new ClientBreadcrumbItem { Text = "Exit & Clearance", Url = "/exit/cases" },
+                new ClientBreadcrumbItem { Text = "Exit Cases", Url = "/exit/cases" },
+                new ClientBreadcrumbItem { Text = !string.IsNullOrEmpty(caseDetail?.EmployeeName) ? $"{caseDetail.EmployeeName} (#{Id})" : $"Case #{Id}", IsActive = true }
+            };
+        }
+        catch (Exception ex)
+        {
+            pageError = $"Unable to load exit case: {ex.Message}";
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private static bool IsTerminalStatus(ExitStatus status) =>
+        status == ExitStatus.Relieved ||
+        status == ExitStatus.Cancelled ||
+        status == ExitStatus.Rejected ||
+        status == ExitStatus.Withdrawn;
+
+    private bool CanActOnItem(ExitClearanceItemDto item)
+    {
+        if (caseDetail == null || IsTerminalStatus(caseDetail.Status) || myExitCaseId == caseDetail.Id)
+            return false;
+
+        if (canManage)
+            return true;
+
+        return item.Team switch
+        {
+            ClearanceTeam.IT => canClearIt,
+            ClearanceTeam.Finance => canClearFinance,
+            ClearanceTeam.HR => canClearHr,
+            ClearanceTeam.Manager => isTeamManagerCase,
+            _ => false
+        };
+    }
+
+    private void OpenAcceptModal()
+    {
+        if (caseDetail == null) return;
+        modalError = null;
+        acceptRequest = new AcceptExitRequest
+        {
+            ApprovedLwd = caseDetail.RequestedLwd ?? DateTime.Today.AddDays(caseDetail.NoticeDays > 0 ? caseDetail.NoticeDays : 30),
+            HrNote = caseDetail.HrNote,
+            ConcurrencyToken = caseDetail.ConcurrencyToken
+        };
+        showAcceptModal = true;
+    }
+
+    private void OpenLwdModal()
+    {
+        if (caseDetail == null) return;
+        modalError = null;
+        lwdRequest = new UpdateLwdRequest
+        {
+            ApprovedLwd = caseDetail.ApprovedLwd ?? caseDetail.RequestedLwd ?? DateTime.Today,
+            Reason = string.Empty,
+            ConcurrencyToken = caseDetail.ConcurrencyToken
+        };
+        showLwdModal = true;
+    }
+
+    private void OpenAddItemModal()
+    {
+        modalError = null;
+        addItemRequest = new AddCustomItemRequest
+        {
+            Team = ClearanceTeam.IT,
+            Mandatory = true
+        };
+        showAddItemModal = true;
+    }
+
+    private void OpenCompleteModal()
+    {
+        modalError = null;
+        completeNote = null;
+        showCompleteModal = true;
+    }
+
+    private void OpenCancelModal()
+    {
+        modalError = null;
+        cancelReason = string.Empty;
+        showCancelModal = true;
+    }
+
+    private async Task SubmitAcceptExit()
+    {
+        if (caseDetail == null) return;
+        if (acceptRequest.ApprovedLwd == default)
+        {
+            modalError = "Please select an Approved Last Working Day.";
+            return;
+        }
+        submitting = true;
+        modalError = null;
+        pageError = null;
+        pageSuccess = null;
+        try
+        {
+            acceptRequest.ConcurrencyToken = caseDetail.ConcurrencyToken;
+            caseDetail = await Exit.AcceptExitAsync(caseDetail.Id, acceptRequest);
+            showAcceptModal = false;
+            pageSuccess = "Exit accepted and departmental clearance checklist generated.";
+        }
+        catch (Exception ex)
+        {
+            modalError = ex.Message;
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+
+    private async Task SubmitCompleteExit()
+    {
+        if (caseDetail == null) return;
+        submitting = true;
+        modalError = null;
+        pageError = null;
+        pageSuccess = null;
+        try
+        {
+            caseDetail = await Exit.CompleteExitAsync(caseDetail.Id, completeNote, caseDetail.ConcurrencyToken);
+            showCompleteModal = false;
+            pageSuccess = "Exit clearance completed and case marked as Relieved.";
+        }
+        catch (Exception ex)
+        {
+            modalError = ex.Message;
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+
+    private async Task SubmitCancelExit()
+    {
+        if (caseDetail == null) return;
+        if (string.IsNullOrWhiteSpace(cancelReason))
+        {
+            modalError = "Please provide a reason for cancelling this exit case.";
+            return;
+        }
+        submitting = true;
+        modalError = null;
+        pageError = null;
+        pageSuccess = null;
+        try
+        {
+            caseDetail = await Exit.CancelExitAsync(caseDetail.Id, cancelReason.Trim(), caseDetail.ConcurrencyToken);
+            showCancelModal = false;
+            pageSuccess = "Exit case has been cancelled.";
+        }
+        catch (Exception ex)
+        {
+            modalError = ex.Message;
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+
+    private void OpenSignOffModal(ExitClearanceItemDto item, ClearanceItemStatus targetStatus)
+    {
+        activeItem = item;
+        modalError = null;
+        itemRequest = new ClearItemRequest
+        {
+            Status = targetStatus,
+            Remark = item.Remark,
+            Condition = item.Condition ?? AssetCondition.Good,
+            RecoveryAmount = item.RecoveryAmount,
+            ConcurrencyToken = item.ConcurrencyToken
+        };
+        showSignOffModal = true;
+    }
+
+    private async Task SubmitItemSignOff()
+    {
+        if (activeItem == null) return;
+        submitting = true;
+        modalError = null;
+        pageError = null;
+        pageSuccess = null;
+        try
+        {
+            caseDetail = await Exit.ClearItemAsync(activeItem.Id, itemRequest);
+            showSignOffModal = false;
+            pageSuccess = $"Updated '{activeItem.Title}' to {itemRequest.Status}.";
+        }
+        catch (Exception ex)
+        {
+            modalError = ex.Message;
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+
+    private async Task SubmitLwdUpdate()
+    {
+        if (caseDetail == null) return;
+        if (string.IsNullOrWhiteSpace(lwdRequest.Reason))
+        {
+            modalError = "Please specify a reason for changing the LWD.";
+            return;
+        }
+        submitting = true;
+        modalError = null;
+        pageError = null;
+        pageSuccess = null;
+        try
+        {
+            lwdRequest.ConcurrencyToken = caseDetail.ConcurrencyToken;
+            caseDetail = await Exit.UpdateLwdAsync(caseDetail.Id, lwdRequest);
+            showLwdModal = false;
+            pageSuccess = "Approved Last Working Day updated.";
+        }
+        catch (Exception ex)
+        {
+            modalError = ex.Message;
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+
+    private async Task SubmitAddItem()
+    {
+        if (caseDetail == null) return;
+        if (string.IsNullOrWhiteSpace(addItemRequest.Title))
+        {
+            modalError = "Task title is required.";
+            return;
+        }
+        submitting = true;
+        modalError = null;
+        pageError = null;
+        pageSuccess = null;
+        try
+        {
+            await Exit.AddCustomItemAsync(caseDetail.Id, addItemRequest);
+            showAddItemModal = false;
+            await LoadCaseAsync();
+            pageSuccess = $"Added custom checklist item '{addItemRequest.Title}'.";
+        }
+        catch (Exception ex)
+        {
+            modalError = ex.Message;
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+
+    private static string GetInitials(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "E";
+        var parts = name.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length > 1 ? $"{parts[0][0]}{parts[1][0]}".ToUpper() : parts[0][0].ToString().ToUpper();
+    }
+
+    private static string GetTeamTitle(ClearanceTeam team) => team switch
+    {
+        ClearanceTeam.Manager => "Manager Handover",
+        ClearanceTeam.IT => "IT & Asset Desk",
+        ClearanceTeam.Finance => "Finance & Accounts",
+        ClearanceTeam.HR => "HR & Administration",
+        _ => team.ToString()
+    };
+
+    private static string GetTeamIcon(ClearanceTeam team) => team switch
+    {
+        ClearanceTeam.Manager => "bi-person-badge",
+        ClearanceTeam.IT => "bi-laptop",
+        ClearanceTeam.Finance => "bi-cash-coin",
+        ClearanceTeam.HR => "bi-people",
+        _ => "bi-check2-circle"
+    };
+}

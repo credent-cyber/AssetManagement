@@ -1,0 +1,652 @@
+@page "/user-management"
+@using AssetManagement.Client.Services.Contracts
+@using AssetManagement.Client.Modules.Security
+@using AssetManagement.Dto.Auth
+@using AssetManagement.Dto.Directory
+@using AssetManagement.Dto.Enum
+@using AssetManagement.Dto.RBAC
+@using AssetManagement.Client.Shared.Popup
+@using Microsoft.AspNetCore.Components.Web
+@using System.Threading
+@inject IdentityAuthenticationStateProvider authStateProvider
+@inject NavigationManager navigationManager
+@inject IAuthorizeApi authorizeApi
+@inject IRoleService RoleService
+@inject DirectoryClient Directory
+@inject RoleGrantClient Grants
+@* Sign-in only: OnInitializedAsync checks admin.users, which is what every endpoint here requires.
+   This used to demand the role *names* SuperAdmin/Admin as well, so a role granted admin.users in
+   the role editor saw "Users" in the sidebar and was refused the page. *@
+@attribute [Authorize]
+
+<PageTitle>Users &amp; Access</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="um">
+    <div class="um-head">
+        <div class="um-headl">
+            <span class="um-ic"><i class="bi bi-people-fill"></i></span>
+            <div>
+                <h3>Users &amp; access</h3>
+                <span class="um-sub">Add or sync people, and control what each may access.</span>
+            </div>
+        </div>
+        @* Only once the check has passed. The role-name gate used to keep everyone else off this
+           page entirely; without it, these would be offered to someone about to be refused. *@
+        @if (allowed)
+        {
+            <div class="um-headr">
+                @if (Grants.Has(Permissions.Administration.ManageRoles))
+                {
+                    <a href="/role-grants" class="btn btn-sm btn-soft-primary"><i class="bi bi-shield-lock"></i> Roles &amp; permissions</a>
+                }
+                <button class="btn btn-sm btn-primary" @onclick="OpenNew"><i class="bi bi-person-plus"></i> New user</button>
+            </div>
+        }
+    </div>
+
+    @if (denied)
+    {
+        <div class="um-note warn"><i class="bi bi-shield-lock"></i> You don't have permission to manage users.</div>
+    }
+    else if (!loaded)
+    {
+        <div class="loader-container mt-4"><div class="loader-progress"></div></div>
+    }
+    else
+    {
+        @* Counts come from the server: the grid holds one page now, so nothing here could be
+           counted from what is on screen. *@
+        <div class="um-stats">
+            <div class="um-stat s-users">
+                <span class="um-stat-ic"><i class="bi bi-people"></i></span>
+                <div><div class="n">@stats.Total</div><div class="l">Total users</div></div>
+            </div>
+            <div class="um-stat s-active">
+                <span class="um-stat-ic"><i class="bi bi-person-check"></i></span>
+                <div><div class="n">@stats.Active</div><div class="l">Active</div></div>
+            </div>
+            <div class="um-stat s-inactive">
+                <span class="um-stat-ic"><i class="bi bi-person-dash"></i></span>
+                <div><div class="n">@stats.Inactive</div><div class="l">Inactive</div></div>
+            </div>
+            <div class="um-stat s-roles">
+                <span class="um-stat-ic"><i class="bi bi-shield-lock"></i></span>
+                <div><div class="n">@(Roles?.Count ?? 0)</div><div class="l">Roles</div></div>
+            </div>
+        </div>
+
+        <div class="um-tabs">
+            <button class="@(Tab == 1 ? "on" : "")" @onclick="() => SelectTab(1)"><i class="bi bi-people"></i> Users</button>
+            <button class="@(Tab == 2 ? "on" : "")" @onclick="() => SelectTab(2)"><i class="bi bi-microsoft"></i> Sync from Microsoft 365</button>
+            <button class="@(Tab == 3 ? "on" : "")" @onclick="() => SelectTab(3)"><i class="bi bi-key"></i> Password</button>
+        </div>
+
+        @if (flash is not null)
+        {
+            <div class="um-note ok"><i class="bi bi-check-circle"></i><span>@flash</span><button @onclick="() => flash = null"><i class="bi bi-x"></i></button></div>
+        }
+        @if (error is not null)
+        {
+            <div class="um-note err"><i class="bi bi-exclamation-triangle"></i><span>@error</span><button @onclick="() => error = null"><i class="bi bi-x"></i></button></div>
+        }
+
+        @if (Tab == 1)
+        {
+            <!-- Bulk access bar: acts on the rows ticked in the grid -->
+            @if (selected.Count > 0)
+            {
+                <div class="um-bulk">
+                    <span><strong>@selected.Count</strong> selected</span>
+                    <span class="um-into">Give access as</span>
+                    <select class="form-select form-select-sm um-bulkrole" @bind="bulkRole">
+                        @foreach (var role in RoleNames)
+                        {
+                            <option value="@role">@role</option>
+                        }
+                    </select>
+                    <button class="btn btn-sm btn-primary" disabled="@busy" @onclick="BulkAssign"><i class="bi bi-check2"></i> Apply</button>
+                    <button class="btn btn-sm btn-soft-primary" @onclick="ClearSelection">Clear</button>
+                </div>
+            }
+
+            <div class="um-hint mb-2">Assigning a role grants that person the access it carries.</div>
+
+            @* Paged, searched and sorted in SQL by UsersPaged, as before — the grid only asks for the
+               page on screen. A row is changed through Edit rather than in place: the old table
+               staged role / Active / SSO per row and saved each row on its own, which a grid of
+               read-only cells cannot do. *@
+            <NexGrid @ref="usersGrid"
+                     TItem="UserViewModel"
+                     Caption="Users"
+                     DataProvider="LoadUsersPage"
+                     Columns="userColumns"
+                     RowKey="u => u.Id"
+                     Actions="userActions"
+                     OnAction="HandleUserAction"
+                     EnableSelection="true"
+                     OnSelectionChanged="OnSelectionChanged"
+                     PageSize="25"
+                     SearchPlaceholder="Search name, email or role…"
+                     EmptyText="No users yet."
+                     ExportFileName="Users"
+                     StorageKey="grid.users" />
+        }
+        else if (Tab == 2)
+        {
+            <div class="in-card">
+                <div class="um-cardhead">
+                    <span>Pull people from your Entra directory. They sign in with Microsoft SSO.</span>
+                </div>
+                <div class="um-syncbody">
+                    <div class="um-syncbar">
+                        <input class="form-control form-control-sm um-syncsearch" placeholder="Search name or email…"
+                               @bind="dirSearch" @bind:event="oninput" @onkeyup="OnDirKey" />
+                        <button class="btn btn-sm btn-primary" disabled="@dirLoading" @onclick="DirLoad"><i class="bi bi-search"></i> Search</button>
+                    </div>
+
+                    @if (dirError is not null)
+                    {
+                        <div class="um-note err mt-2"><i class="bi bi-exclamation-triangle"></i> @dirError</div>
+                    }
+                    @if (importSummary is not null)
+                    {
+                        <div class="um-note ok mt-2"><i class="bi bi-check-circle"></i> Imported: @importSummary.Created created, @importSummary.Skipped already existed, @importSummary.Failed failed.</div>
+                    }
+
+                    @if (dirLoading)
+                    {
+                        <div class="loader-container mt-3"><div class="loader-progress"></div></div>
+                    }
+                    else if (dirUsers.Count > 0)
+                    {
+                        <div class="um-syncactions">
+                            <label class="um-check"><input type="checkbox" checked="@AllDirChecked" @onchange="ToggleAllDir" /> Select all importable</label>
+                            <span class="um-spacer"></span>
+                            <span class="um-into">Give access as</span>
+                            <select class="form-select form-select-sm um-bulkrole" @bind="dirRole">
+                                @foreach (var role in RoleNames)
+                                {
+                                    <option value="@role">@role</option>
+                                }
+                            </select>
+                            <button class="btn btn-sm btn-primary" disabled="@(importing || dirSelected.Count == 0)" @onclick="DirImport">
+                                <i class="bi bi-cloud-download"></i> Import @(dirSelected.Count > 0 ? $"({dirSelected.Count})" : "")
+                            </button>
+                        </div>
+                        <div class="um-tablewrap">
+                            <table class="um-table">
+                                <thead><tr><th style="width:34px"></th><th>Name</th><th>Email</th><th>Title</th><th>Dept</th><th></th></tr></thead>
+                                <tbody>
+                                    @foreach (var u in dirUsers)
+                                    {
+                                        var email = u.Email ?? "";
+                                        <tr class="@(u.AlreadyInApp ? "dim" : "")">
+                                            <td>
+                                                @if (u.AlreadyInApp || string.IsNullOrEmpty(email))
+                                                {
+                                                    <span class="um-muted">—</span>
+                                                }
+                                                else
+                                                {
+                                                    <input type="checkbox" checked="@dirSelected.Contains(email)" @onchange="e => ToggleDir(email, (bool)e.Value!)" />
+                                                }
+                                            </td>
+                                            <td><div class="um-user"><span class="um-avatar">@Initials(u.DisplayName)</span>@u.DisplayName</div></td>
+                                            <td class="um-muted">@email</td>
+                                            <td class="um-muted">@u.JobTitle</td>
+                                            <td class="um-muted">@u.Department</td>
+                                            <td>@if (u.AlreadyInApp) { <span class="um-tag ok">in app</span> }</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                    else if (dirSearched)
+                    {
+                        <div class="um-empty">No directory users matched.</div>
+                    }
+                    else
+                    {
+                        <div class="um-empty">Search to list people from the Microsoft 365 directory.</div>
+                    }
+                </div>
+            </div>
+        }
+        else if (Tab == 3)
+        {
+            <div class="in-card">
+                <div class="um-pw">
+                    <div class="um-note info"><i class="bi bi-info-circle"></i> Change the password of any user here.</div>
+                    <ChangeUserPasswordByAdmin Email="@pwResetEmail" />
+                </div>
+            </div>
+        }
+    }
+</div>
+
+<!-- Edit user modal: what the old row edited in place -->
+@if (editing is not null)
+{
+    <div class="um-backdrop">
+        <div class="um-modal">
+            <div class="um-modal-head"><i class="bi bi-person-gear"></i> Edit @editing.UserName<button class="um-modal-x" @onclick="CloseEdit"><i class="bi bi-x-lg"></i></button></div>
+            <div class="um-modal-body">
+                <div class="row g-2">
+                    <div class="col-12"><label class="um-flabel">Email</label><div>@editing.Email</div></div>
+                    <div class="col-12">
+                        <label class="um-flabel">Role</label>
+                        <select class="form-select form-select-sm" @bind="draftRole">
+                            @if (string.IsNullOrWhiteSpace(draftRole))
+                            {
+                                @* A user with no role matches none of the options; without this the
+                                   dropdown would show the first one while the draft still held "". *@
+                                <option value="" disabled>Choose a role…</option>
+                            }
+                            @foreach (var role in RoleNames)
+                            {
+                                <option value="@role">@role</option>
+                            }
+                        </select>
+                    </div>
+                    @* Locked on the SAVED role, as the old row was: choosing Admin must not lock the box
+                       before the change exists, and demoting an Admin must not unlock it in the save
+                       that performs the demotion. *@
+                    <div class="col-6"><label class="um-check"><input type="checkbox" @bind="draftActive" disabled="@(editing.Role == "Admin")" /> Active</label></div>
+                    <div class="col-6"><label class="um-check" title="Allow this user to sign in with Microsoft SSO"><input type="checkbox" @bind="draftSso" /> SSO login</label></div>
+                </div>
+                @if (error is not null)
+                {
+                    <div class="um-note err mt-2"><i class="bi bi-exclamation-triangle"></i><span>@error</span></div>
+                }
+                <div class="um-modal-actions">
+                    <button class="btn btn-sm btn-soft-primary" @onclick="CloseEdit">Cancel</button>
+                    <button class="btn btn-sm btn-primary" disabled="@(busy || !CanSaveEdit)" @onclick="SaveEdit"><i class="bi bi-check-lg"></i> Save</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- New user modal -->
+@if (showNew)
+{
+    <div class="um-backdrop">
+        <div class="um-modal">
+            <div class="um-modal-head"><i class="bi bi-person-plus"></i> New user<button class="um-modal-x" @onclick="CloseNew"><i class="bi bi-x-lg"></i></button></div>
+            <div class="um-modal-body">
+                <EditForm Model="reg" OnValidSubmit="CreateUser">
+                    <DataAnnotationsValidator />
+                    <div class="row g-2">
+                        <div class="col-6"><label class="um-flabel">Username</label><InputText class="form-control form-control-sm" @bind-Value="reg.UserName" /><ValidationMessage For="() => reg.UserName" /></div>
+                        <div class="col-6"><label class="um-flabel">Email</label><InputText class="form-control form-control-sm" @bind-Value="reg.Email" /><ValidationMessage For="() => reg.Email" /></div>
+                        <div class="col-6"><label class="um-flabel">Mobile</label><InputText class="form-control form-control-sm" @bind-Value="reg.MobileNo" /><ValidationMessage For="() => reg.MobileNo" /></div>
+                        <div class="col-6"><label class="um-flabel">Gender</label>
+                            <select class="form-select form-select-sm" @bind="reg.Gender">
+                                @foreach (GenderEnum g in Enum.GetValues(typeof(GenderEnum)))
+                                {
+                                    <option value="@g">@g</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-6"><label class="um-flabel">Date of birth</label><InputDate class="form-control form-control-sm" @bind-Value="reg.Dob" /></div>
+                        <div class="col-6"><label class="um-flabel">Address</label><InputText class="form-control form-control-sm" @bind-Value="reg.Address" /></div>
+                        <div class="col-6"><label class="um-flabel">Password</label><InputText type="password" class="form-control form-control-sm" @bind-Value="reg.Password" /><ValidationMessage For="() => reg.Password" /></div>
+                        <div class="col-6"><label class="um-flabel">Confirm</label><InputText type="password" class="form-control form-control-sm" @bind-Value="reg.PasswordConfirm" /><ValidationMessage For="() => reg.PasswordConfirm" /></div>
+                    </div>
+                    @if (newError is not null)
+                    {
+                        <div class="um-note err mt-2">@newError</div>
+                    }
+                    <div class="um-modal-actions">
+                        <button type="button" class="btn btn-sm btn-light" @onclick="CloseNew">Cancel</button>
+                        <button type="submit" class="btn btn-sm btn-primary" disabled="@busy"><i class="bi bi-check2"></i> Create</button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .um { padding: 4px 2px 20px; }
+    .um-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; flex-wrap:wrap; }
+    .um-headl { display:flex; align-items:center; gap:12px; }
+    .um-headr { display:flex; align-items:center; gap:8px; }
+    .um-ic { width:40px; height:40px; border-radius:11px; background:var(--color-primary-soft); color:var(--color-primary); display:flex; align-items:center; justify-content:center; font-size:18px; }
+    .um-head h3 { margin:0; font-size:1.2rem; font-weight:800; letter-spacing:-.3px; color:var(--color-text); }
+    .um-sub { font-size:12.5px; color:var(--color-text-subtle); }
+
+    .um-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:11px; margin-bottom:15px; }
+    .um-stat { display:flex; align-items:center; gap:11px; padding:9px 14px; border-radius:12px; background:var(--color-surface); border:1px solid var(--color-border); box-shadow:var(--shadow-xs); position:relative; overflow:hidden; }
+    .um-stat::after { content:""; position:absolute; right:-20px; top:-20px; width:66px; height:66px; border-radius:50%; background:var(--tint); opacity:.10; }
+    .um-stat-ic { width:34px; height:34px; border-radius:9px; display:flex; align-items:center; justify-content:center; font-size:16px; flex-shrink:0; color:#fff; background:var(--tint); box-shadow:var(--shadow-xs); }
+    .um-stat .n { font-size:20px; font-weight:800; line-height:1; color:var(--color-text); font-variant-numeric:tabular-nums; }
+    .um-stat .l { font-size:11px; color:var(--color-text-subtle); margin-top:2px; }
+    .um-stat.s-users { --tint:var(--color-primary); }
+    .um-stat.s-active { --tint:var(--color-success); }
+    .um-stat.s-inactive { --tint:var(--color-text-subtle); }
+    .um-stat.s-roles { --tint:var(--color-info); }
+
+    .um-tabs { display:inline-flex; gap:2px; padding:3px; background:var(--color-surface-alt); border-radius:10px; margin-bottom:14px; flex-wrap:wrap; }
+    .um-tabs button { border:none; background:transparent; color:var(--color-text-muted); cursor:pointer; font-size:13px; font-weight:600; padding:6px 15px; border-radius:8px; display:inline-flex; align-items:center; gap:6px; }
+    .um-tabs button:hover { color:var(--color-text); }
+    .um-tabs button.on { background:var(--color-surface); color:var(--color-primary); box-shadow:var(--shadow-xs); }
+
+    .um-note { display:flex; align-items:center; gap:9px; border-radius:var(--radius-lg); padding:9px 13px; margin-bottom:12px; font-size:13px; border:1px solid transparent; }
+    .um-note.warn { background:var(--color-warning-soft); color:#92400e; border-color:#fde68a; }
+    .um-note.err { background:var(--color-danger-soft); color:#b91c1c; border-color:#fecaca; }
+    .um-note.ok { background:var(--color-success-soft); color:#15803d; border-color:#bbf7d0; }
+    .um-note.info { background:var(--color-info-soft); color:#0369a1; border-color:#bae6fd; }
+    .um-note button { margin-left:auto; border:none; background:transparent; color:inherit; cursor:pointer; }
+    .mt-2 { margin-top:8px; } .mt-3 { margin-top:12px; }
+
+    .um-bulk { display:flex; align-items:center; gap:10px; padding:9px 14px; margin-bottom:10px; border-radius:12px;
+        background:var(--color-primary-soft); border:1px solid var(--color-primary-soft-border); font-size:13px; color:var(--color-text); flex-wrap:wrap; }
+    .um-into { font-size:12px; color:var(--color-text-muted); }
+    .um-bulkrole { width:auto; }
+
+    .in-card { background:var(--color-surface); border:1px solid var(--color-border); border-radius:14px; box-shadow:var(--shadow-xs); overflow:hidden; }
+    .um-cardhead { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 16px; border-bottom:1px solid var(--color-border); font-size:12.5px; color:var(--color-text-subtle); font-weight:600; flex-wrap:wrap; }
+    .um-hint { font-weight:400; font-size:12.5px; color:var(--color-text-subtle); }
+
+    .um-tablewrap { overflow-x:auto; }
+    .um-table { width:100%; border-collapse:collapse; font-size:13px; }
+    .um-table th { text-align:left; font-size:10.5px; text-transform:uppercase; letter-spacing:.5px; color:var(--color-text-subtle); font-weight:700; padding:11px 16px; border-bottom:1px solid var(--color-border); white-space:nowrap; }
+    .um-table td { padding:9px 16px; border-bottom:1px solid var(--color-border); vertical-align:middle; color:var(--color-text); }
+    .um-table tbody tr:last-child td { border-bottom:none; }
+    .um-table tbody tr:hover td { background:var(--color-surface-alt); }
+    .um-table tbody tr.dim { opacity:.55; }
+    .um-muted { color:var(--color-text-muted); }
+    .um-user { display:flex; align-items:center; gap:9px; font-weight:600; }
+    .um-avatar { width:28px; height:28px; border-radius:50%; background:var(--color-primary-soft); color:var(--color-primary); display:inline-flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; flex-shrink:0; }
+    .um-tag { font-size:10.5px; border-radius:20px; padding:1px 8px; background:var(--color-surface-alt); color:var(--color-text-muted); }
+    .um-tag.ok { background:var(--color-success-soft); color:#15803d; }
+    .um-tag.danger { background:var(--color-danger-soft); color:#b91c1c; border:1px solid #fecaca; font-weight:600; }
+
+    .um-syncbody { padding:14px 16px; }
+    .um-syncbar { display:flex; gap:8px; }
+    .um-syncsearch { max-width:340px; }
+    .um-syncactions { display:flex; align-items:center; gap:10px; margin:12px 0 8px; flex-wrap:wrap; }
+    .um-check { font-size:13px; display:inline-flex; align-items:center; gap:6px; margin:0; color:var(--color-text); }
+    .um-spacer { flex:1; }
+    .um-empty { color:var(--color-text-subtle); font-size:13px; padding:22px; text-align:center; }
+    .um-pw { padding:16px; }
+
+    .um-backdrop { position:fixed; inset:0; background:rgba(15,23,42,.55); backdrop-filter:blur(3px); display:flex; align-items:center; justify-content:center; z-index:1200; }
+    .um-modal { width:520px; max-width:94vw; background:var(--color-surface); border-radius:16px; overflow:hidden; box-shadow:var(--shadow-lg); border:1px solid var(--color-border); }
+    .um-modal-head { display:flex; align-items:center; gap:8px; padding:13px 18px; background:var(--color-primary); color:#fff; font-weight:700; font-size:14px; }
+    .um-modal-x { margin-left:auto; border:none; background:transparent; color:#fff; cursor:pointer; }
+    .um-modal-body { padding:16px 18px; }
+    .um-flabel { font-size:.78rem; font-weight:500; color:var(--color-text-muted); margin-bottom:.2rem; display:block; }
+    .um-modal-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:14px; }
+</style>
+
+@code {
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Users & Access", IsActive = true }
+    };
+    private UserStatsViewModel stats = new();
+    private bool loaded;
+    private List<RoleViewModel>? Roles;
+    private IEnumerable<string> RoleNames => (Roles ?? new()).Select(r => r.Name).Where(n => !string.IsNullOrWhiteSpace(n))!;
+    private int Tab = 1;
+    private bool denied;
+    private bool allowed;
+    private bool busy;
+    private string? flash;
+    private string? error;
+
+    // --- users grid ------------------------------------------------------------------------
+
+    private NexGrid<UserViewModel>? usersGrid;
+
+    // Column ids c0..c4 in the order UsersPaged sorts by name.
+    private static readonly string[] SortKeys = { "user", "email", "role", "active", "sso" };
+
+    private static readonly IReadOnlyList<NexGridColumn<UserViewModel>> userColumns = new NexGridColumn<UserViewModel>[]
+    {
+        new("User", u => u.UserName) { MinWidth = 170 },
+        new("Email", u => u.Email) { MinWidth = 200 },
+        new("Current role", u => u.Role) { Kind = NexGridCellKind.Badge, BadgeClass = _ => "bg-light text-dark border" },
+        new("Active", u => u.IsActive ? "Active" : "Deactivated") { Kind = NexGridCellKind.Badge, BadgeClass = u => u.IsActive ? "bg-success" : "bg-danger" },
+        new("SSO login", u => u.AllowSsoLogin) { Align = NexGridAlign.Center },
+    };
+
+    private static readonly IReadOnlyList<NexGridAction<UserViewModel>> userActions = new NexGridAction<UserViewModel>[]
+    {
+        new("edit", "Edit role and access", "bi bi-pencil-square") { CssClass = "btn-outline-primary" },
+        new("password", "Reset this user's password", "bi bi-key") { CssClass = "btn-outline-secondary" },
+    };
+
+    // Rows ticked in the grid, for the bulk bar. The grid keeps its ticks across its own pages.
+    private List<UserViewModel> selected = new();
+    private string bulkRole = "User";
+
+    // The row being edited, and its staged values: nothing reaches the row itself until Save.
+    private UserViewModel? editing;
+    private string draftRole = string.Empty;
+    private bool draftActive;
+    private bool draftSso;
+
+    // New-user modal
+    private bool showNew;
+    private RegisterParameters reg = new();
+    private string? newError;
+
+    // Set only by the row action, so the Password tab opens on the person the admin clicked.
+    private string? pwResetEmail;
+
+    // Directory sync
+    private string dirSearch = string.Empty;
+    private bool dirLoading, importing, dirSearched;
+    private List<DirectoryUserDto> dirUsers = new();
+    private readonly HashSet<string> dirSelected = new(StringComparer.OrdinalIgnoreCase);
+    private string dirRole = "User";
+    private string? dirError;
+    private ImportUsersResult? importSummary;
+    private bool AllDirChecked => dirUsers.Any(DirSelectable) && dirUsers.Where(DirSelectable).All(u => dirSelected.Contains(u.Email!));
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await Grants.CanOpenAsync(Permissions.Administration.ManageUsers))
+        {
+            denied = true;
+            return;
+        }
+        allowed = true;
+
+        Roles = await authStateProvider.GetRoles();
+        if (RoleNames.Contains("User")) { bulkRole = "User"; dirRole = "User"; }
+        else if (RoleNames.Any()) { bulkRole = dirRole = RoleNames.First(); }
+
+        await LoadStats();
+        loaded = true;
+    }
+
+
+    private void SelectTab(int tab)
+    {
+        // Reaching the Password tab by its own button means "let me pick someone"; only the row
+        // action names a user up front.
+        pwResetEmail = null;
+        Tab = tab;
+    }
+
+    // --- users grid ------------------------------------------------------------------------
+
+    private async Task<NexGridPage<UserViewModel>> LoadUsersPage(NexGridQuery query, CancellationToken cancellationToken)
+    {
+        // Unsorted means by user name, ascending, which is what the page opened on before.
+        var sort = query.Sort.FirstOrDefault();
+        var column = sort is not null && sort.Field.Length > 1 && int.TryParse(sort.Field.AsSpan(1), out var i) && i < SortKeys.Length
+            ? SortKeys[i] : SortKeys[0];
+        var dir = sort?.Dir == "desc" ? "desc" : "asc";
+
+        var result = await authorizeApi.GetUsersPaged(query.Page, query.PageSize, query.Q, column, dir);
+        return new NexGridPage<UserViewModel>(result.Items.ToList(), result.TotalCount);
+    }
+
+    private async Task LoadStats()
+    {
+        try { stats = await authorizeApi.GetUserStats(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private async Task RefreshUsers()
+    {
+        if (usersGrid is not null) await usersGrid.RefreshAsync();
+        await LoadStats();
+    }
+
+    private void OnSelectionChanged(IReadOnlyList<UserViewModel> rows) => selected = rows.ToList();
+
+    private async Task ClearSelection()
+    {
+        selected = new();
+        if (usersGrid is not null) await usersGrid.ClearSelectionAsync();
+    }
+
+    private void HandleUserAction(NexGridActionArgs<UserViewModel> args)
+    {
+        if (args.Key == "password") { StartPasswordReset(args.Item); return; }
+
+        editing = args.Item;
+        draftRole = args.Item.Role ?? string.Empty;
+        draftActive = args.Item.IsActive;
+        draftSso = args.Item.AllowSsoLogin;
+    }
+
+    private void CloseEdit() => editing = null;
+
+    // Unchanged is not saveable, and neither is no role: UpdateUserRole strips every role the
+    // account has before looking the new one up, so an empty role left the user with none at all.
+    private bool CanSaveEdit =>
+        editing is not null && !string.IsNullOrWhiteSpace(draftRole) &&
+        (draftRole != (editing.Role ?? string.Empty) || draftActive != editing.IsActive || draftSso != editing.AllowSsoLogin);
+
+    // UpdateUserRole writes IsActive and AllowSsoLogin as well as the role, so every caller has
+    // to send the whole row. Build the payload rather than mutating the cached row: the row is
+    // what the grid and the "Current role" pill render from.
+    private static UserViewModel Payload(UserViewModel user, string role, bool isActive, bool allowSso) =>
+        new()
+        {
+            Id = user.Id,
+            UserName = user.UserName,
+            Email = user.Email,
+            Role = role,
+            IsActive = isActive,
+            AllowSsoLogin = allowSso
+        };
+
+    private async Task BulkAssign()
+    {
+        busy = true; error = null; flash = null;
+        try
+        {
+            var targets = selected.ToList();
+            foreach (var u in targets)
+                await authorizeApi.UpdateUserRole(Payload(u, bulkRole, u.IsActive, u.AllowSsoLogin));
+
+            flash = $"Gave {targets.Count} user(s) the {bulkRole} role.";
+            // The selection is used up, and a reload is the saved truth arriving.
+            await ClearSelection();
+            await RefreshUsers();
+        }
+        catch (Exception ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private async Task SaveEdit()
+    {
+        if (editing is null || !CanSaveEdit) return;
+        busy = true; error = null; flash = null;
+        try
+        {
+            await authorizeApi.UpdateUserRole(Payload(editing, draftRole, draftActive, draftSso));
+            flash = $"Updated {editing.UserName}.";
+            editing = null;
+            await RefreshUsers();   // the save may have flipped this user's Active state
+        }
+        catch (Exception ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private void StartPasswordReset(UserViewModel user)
+    {
+        pwResetEmail = user.Email;
+        Tab = 3;
+    }
+
+    // --- new user ----------------------------------------------------------------------
+    private void OpenNew() { reg = new RegisterParameters { Dob = DateTime.Today.AddYears(-25) }; newError = null; showNew = true; }
+    private void CloseNew() => showNew = false;
+
+    private async Task CreateUser()
+    {
+        busy = true; newError = null;
+        try
+        {
+            await authorizeApi.Register(reg);
+            showNew = false;
+            flash = $"Created {reg.UserName}.";
+            await RefreshUsers();
+        }
+        catch (Exception ex) { newError = ex.Message; }
+        finally { busy = false; }
+    }
+
+    // --- directory sync ----------------------------------------------------------------
+    private static bool DirSelectable(DirectoryUserDto u) => !u.AlreadyInApp && !string.IsNullOrEmpty(u.Email);
+
+    private async Task OnDirKey(KeyboardEventArgs e) { if (e.Key == "Enter") await DirLoad(); }
+
+    private async Task DirLoad()
+    {
+        dirLoading = true; dirError = null; importSummary = null; dirSelected.Clear();
+        try
+        {
+            var result = await Directory.ListAsync(dirSearch);
+            dirSearched = true;
+            if (!result.Configured || result.Error is not null) { dirError = result.Error ?? "Microsoft Graph is not configured."; dirUsers = new(); }
+            else dirUsers = result.Users;
+        }
+        finally { dirLoading = false; }
+    }
+
+    private void ToggleDir(string email, bool on) { if (on) dirSelected.Add(email); else dirSelected.Remove(email); }
+    private void ToggleAllDir(ChangeEventArgs e)
+    {
+        var on = (bool)e.Value!;
+        foreach (var u in dirUsers.Where(DirSelectable)) if (on) dirSelected.Add(u.Email!); else dirSelected.Remove(u.Email!);
+    }
+
+    private async Task DirImport()
+    {
+        if (dirSelected.Count == 0) return;
+        importing = true; dirError = null;
+        try
+        {
+            importSummary = await Directory.ImportAsync(dirSelected.ToList(), dirRole);
+            if (importSummary is null) { dirError = "Import failed."; return; }
+            await DirLoad();       // refresh — imported users now show "in app"
+            await RefreshUsers();  // they appear in the Users tab too
+        }
+        finally { importing = false; }
+    }
+
+    private static string Initials(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "?";
+        var parts = name.Trim().Split(new[] { ' ', '.', '_', '-' }, StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length switch
+        {
+            0 => "?",
+            1 => parts[0].Substring(0, Math.Min(2, parts[0].Length)).ToUpper(),
+            _ => (parts[0][0].ToString() + parts[^1][0]).ToUpper()
+        };
+    }
+}

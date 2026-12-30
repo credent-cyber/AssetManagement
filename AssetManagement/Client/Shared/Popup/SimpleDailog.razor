@@ -1,0 +1,81 @@
+@* Small centered notice dialog. Visual tokens come from theme.css; only the
+   corner-fold animation is local. *@
+<style>
+    /* .dialog-container is defined centrally in GridBlazor.css so backdrop +
+       z-index stay consistent across every popup. Only the corner-fold
+       entry animation is scoped to this component. */
+    .dialog-simple {
+        position: relative;
+        animation: cornerFoldIn 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    @@keyframes cornerFoldIn {
+        0% {
+            transform: perspective(600px) rotateY(-90deg) scale(0.8);
+            opacity: 0;
+        }
+
+        60% {
+            transform: perspective(600px) rotateY(10deg) scale(1.03);
+            opacity: 1;
+        }
+
+        80% {
+            transform: perspective(600px) rotateY(-2deg) scale(0.98);
+        }
+
+        100% {
+            transform: perspective(600px) rotateY(0deg) scale(1);
+            opacity: 1;
+        }
+    }
+</style>
+
+@if (Show)
+{
+    string cssClass;
+    if (Title.Contains("Added") || Title.Contains("Submitted") || Title.Contains("Uploaded") || Title.Contains("Registered") || Title.Contains("Completed"))
+    {
+        cssClass = "bg-success";
+    }
+    else if (Title.Contains("Updated") || Title.Contains("Uploading"))
+    {
+        cssClass = "bg-warning";
+    }
+    else if (Title.Contains("Please wait") || Title.Contains("Shar") || Title.Contains("Process"))
+    {
+        cssClass = "bg-info";
+    }
+    else
+    {
+        cssClass = "bg-danger";
+    }
+
+    <div class="dialog-container">
+        <div class="dialog dialog-simple">
+            <div class="card">
+                <div class="card-header @cssClass" style="padding: 10px 14px; display: flex; align-items: center;">
+                    <h6>@Title</h6>
+                    <a @onclick="onClose" title="Close" class="dialog-close-btn">
+                        <i class="bi bi-x-lg" aria-hidden="true"></i>
+                    </a>
+                </div>
+                <div class="card-body">
+                    @ChildContent
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public RenderFragment ChildContent { get; set; }
+    [Parameter] public bool Show { get; set; }
+    [Parameter] public string Title { get; set; }
+    [Parameter] public EventCallback<bool> OnCloseDialog { get; set; }
+
+    private async Task onClose()
+    {
+        await OnCloseDialog.InvokeAsync(false);
+    }
+}

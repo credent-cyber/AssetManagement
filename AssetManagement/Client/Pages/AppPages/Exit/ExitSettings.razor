@@ -1,0 +1,290 @@
+@page "/exit/settings"
+@using AssetManagement.Client.Modules.Exit
+@using AssetManagement.Client.Modules.Security
+@using AssetManagement.Dto.Modules.Exit
+@using AssetManagement.Dto.RBAC
+@inject ExitClient Exit
+@inject RoleGrantClient Grants
+@attribute [Authorize]
+
+<PageTitle>Exit Clearance Checklist Configuration</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="pg-head">
+    <div class="pg-head-l">
+        <span class="pg-head-ic"><i class="bi bi-gear"></i></span>
+        <div class="pg-head-t">
+            <h3>Exit Clearance Checklist Configuration</h3>
+            <span class="pg-head-sub">Configure the standard clearance tasks generated for Manager, IT, Finance, and HR desks upon accepting an exit.</span>
+        </div>
+    </div>
+    <div class="pg-head-actions">
+        <button class="btn btn-sm btn-primary" @onclick="OpenAddModal">
+            <i class="bi bi-plus-lg me-1"></i> Add Template Task
+        </button>
+    </div>
+</div>
+
+<div class="desk-tabs mb-3">
+    <button class="desk-tab @(activeTeam == ClearanceTeam.Manager ? "active" : "")" @onclick="() => activeTeam = ClearanceTeam.Manager">
+        <i class="bi bi-person-badge me-2"></i> Manager Handover
+    </button>
+    <button class="desk-tab @(activeTeam == ClearanceTeam.IT ? "active" : "")" @onclick="() => activeTeam = ClearanceTeam.IT">
+        <i class="bi bi-laptop me-2"></i> IT &amp; Assets
+    </button>
+    <button class="desk-tab @(activeTeam == ClearanceTeam.Finance ? "active" : "")" @onclick="() => activeTeam = ClearanceTeam.Finance">
+        <i class="bi bi-cash-coin me-2"></i> Finance &amp; Accounts
+    </button>
+    <button class="desk-tab @(activeTeam == ClearanceTeam.HR ? "active" : "")" @onclick="() => activeTeam = ClearanceTeam.HR">
+        <i class="bi bi-people me-2"></i> HR &amp; Admin
+    </button>
+</div>
+
+<div class="settings-card">
+    @if (loading)
+    {
+        <div class="loader-container" style="min-height: 200px;"><div class="loader-progress"></div></div>
+    }
+    else
+    {
+        var teamTemplates = templates.Where(t => t.Team == activeTeam).OrderBy(t => t.SortOrder).ToList();
+        if (teamTemplates.Count == 0)
+        {
+            <div class="text-center py-5">
+                <i class="bi bi-list-check text-muted" style="font-size: 2.5rem;"></i>
+                <h6 class="mt-2 text-dark fw-bold">No tasks configured</h6>
+                <p class="text-muted small">Click "Add Template Task" to define tasks for this desk.</p>
+            </div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table settings-table align-middle">
+                    <thead>
+                        <tr>
+                            <th style="width: 50px;">#</th>
+                            <th>Task Title</th>
+                            <th>Description</th>
+                            <th>Mandatory</th>
+                            <th>Status</th>
+                            <th class="text-end">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var tmpl in teamTemplates)
+                        {
+                            <tr>
+                                <td class="text-muted">@tmpl.SortOrder</td>
+                                <td class="fw-bold text-dark">@tmpl.Title</td>
+                                <td class="text-muted small">@tmpl.Description</td>
+                                <td>
+                                    @if (tmpl.Mandatory)
+                                    {
+                                        <span class="badge bg-danger-subtle text-danger border">Mandatory</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-light text-secondary border">Optional</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (tmpl.IsActive)
+                                    {
+                                        <span class="badge bg-success-subtle text-success border">Active</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-secondary-subtle text-secondary border">Disabled</span>
+                                    }
+                                </td>
+                                <td class="text-end">
+                                    <button class="btn btn-sm btn-outline-primary me-1" @onclick="() => OpenEditModal(tmpl)">
+                                        <i class="bi bi-pencil"></i> Edit
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteTemplate(tmpl.Id)">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    }
+</div>
+
+@if (showModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header border-bottom">
+                    <h5 class="modal-title fw-bold">@(editingItem.Id == 0 ? "Add Template Task" : "Edit Template Task")</h5>
+                    <button type="button" class="btn-close" @onclick="() => showModal = false"></button>
+                </div>
+                <div class="modal-body p-4">
+                    @if (!string.IsNullOrWhiteSpace(modalError))
+                    {
+                        <div class="alert alert-danger py-2 small">@modalError</div>
+                    }
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Desk / Team</label>
+                        <select class="form-select" @bind="editingItem.Team">
+                            <option value="@ClearanceTeam.Manager">Manager Handover</option>
+                            <option value="@ClearanceTeam.IT">IT &amp; Assets</option>
+                            <option value="@ClearanceTeam.Finance">Finance &amp; Accounts</option>
+                            <option value="@ClearanceTeam.HR">HR &amp; Admin</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Task Title <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" @bind="editingItem.Title" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Description</label>
+                        <textarea class="form-control" rows="2" @bind="editingItem.Description"></textarea>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Sort Order</label>
+                            <input type="number" class="form-control" @bind="editingItem.SortOrder" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Due Offset (Days)</label>
+                            <input type="number" class="form-control" placeholder="Defaults to LWD" @bind="editingItem.DueDaysFromAcceptance" />
+                        </div>
+                    </div>
+                    <div class="d-flex gap-4">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="chkMand" @bind="editingItem.Mandatory" />
+                            <label class="form-check-label fw-semibold" for="chkMand">Mandatory Task</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="chkActive" @bind="editingItem.IsActive" />
+                            <label class="form-check-label fw-semibold" for="chkActive">Active</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-top bg-light">
+                    <button type="button" class="btn btn-secondary btn-sm" @onclick="() => showModal = false">Cancel</button>
+                    <button type="button" class="btn btn-primary btn-sm" @onclick="SaveTemplate" disabled="@submitting">
+                        @(submitting ? "Saving..." : "Save Template Task")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .desk-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+    .desk-tab { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 18px; font-weight: 600; font-size: 0.875rem; color: #475569; cursor: pointer; transition: all 0.15s ease; }
+    .desk-tab:hover { background: #f8fafc; color: #1e293b; }
+    .desk-tab.active { background: #0284c7; border-color: #0284c7; color: #fff; }
+
+    .settings-card { background: #fff; border: 1px solid #eef1f6; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.06); overflow: hidden; }
+    .settings-table thead th { background: #f8fafc; font-size: 0.75rem; text-transform: uppercase; color: #64748b; font-weight: 700; border-bottom: 1px solid #e2e8f0; padding: 10px 16px; }
+    .settings-table tbody td { padding: 12px 16px; border-bottom: 1px solid #f1f5f9; font-size: 0.875rem; }
+</style>
+
+@code {
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Exit & Clearance", Url = "/exit/cases" },
+        new ClientBreadcrumbItem { Text = "Exit Settings", IsActive = true }
+    };
+    private ClearanceTeam activeTeam = ClearanceTeam.Manager;
+    private List<ExitChecklistTemplateItem> templates = new();
+    private bool loading = true;
+    private bool showModal;
+    private bool submitting;
+    private string? modalError;
+    private ExitChecklistTemplateItem editingItem = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadTemplatesAsync();
+    }
+
+    private async Task LoadTemplatesAsync()
+    {
+        loading = true;
+        try
+        {
+            templates = await Exit.GetTemplatesAsync();
+        }
+        catch { }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private void OpenAddModal()
+    {
+        modalError = null;
+        editingItem = new ExitChecklistTemplateItem
+        {
+            Team = activeTeam,
+            Mandatory = true,
+            IsActive = true,
+            SortOrder = templates.Count(t => t.Team == activeTeam) + 1
+        };
+        showModal = true;
+    }
+
+    private void OpenEditModal(ExitChecklistTemplateItem item)
+    {
+        modalError = null;
+        editingItem = new ExitChecklistTemplateItem
+        {
+            Id = item.Id,
+            Team = item.Team,
+            Title = item.Title,
+            Description = item.Description,
+            Mandatory = item.Mandatory,
+            IsActive = item.IsActive,
+            SortOrder = item.SortOrder,
+            DueDaysFromAcceptance = item.DueDaysFromAcceptance
+        };
+        showModal = true;
+    }
+
+    private async Task SaveTemplate()
+    {
+        if (string.IsNullOrWhiteSpace(editingItem.Title))
+        {
+            modalError = "Task title is required.";
+            return;
+        }
+
+        submitting = true;
+        modalError = null;
+        try
+        {
+            await Exit.UpsertTemplateAsync(editingItem);
+            showModal = false;
+            await LoadTemplatesAsync();
+        }
+        catch (Exception ex)
+        {
+            modalError = ex.Message;
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+
+    private async Task DeleteTemplate(int id)
+    {
+        try
+        {
+            await Exit.DeleteTemplateAsync(id);
+            await LoadTemplatesAsync();
+        }
+        catch { }
+    }
+}

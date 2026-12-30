@@ -1,0 +1,114 @@
+@using AssetManagement.Client.Modules.Security
+@using AssetManagement.Client.Pages.RowDialogs
+@using AssetManagement.Dto.Models
+@using AssetManagement.Dto.RBAC
+@inject RoleGrantClient Grants
+
+@* Assets, paged on the server through odata/Asset — which applies asset.view and its scope — so
+   Export covers the page on screen. Company and Label narrow it for the dashboard's drill-downs. *@
+<NexGrid @ref="grid"
+         TItem="Asset"
+         Caption="Assets"
+         ServerUrl="odata/Asset"
+         ServerFilter="@serverFilter"
+         DefaultOrderBy="Id desc"
+         Columns="columns"
+         RowKey="a => a.Id"
+         Actions="actions"
+         OnAction="HandleAction"
+         SearchPlaceholder="Search assets…"
+         EmptyText="No assets match."
+         ExportFileName="Assets"
+         StorageKey="grid.assets" />
+
+@if (active is { } a)
+{
+    switch (a.Key)
+    {
+        case "view":
+            <AssetViewDialog Item="a.Item" OnClosed="CloseDialog" />
+            break;
+        case "delete":
+            <AssetDeleteDialog Item="a.Item" OnClosed="CloseDialog" OnChanged="RefreshAsync" />
+            break;
+    }
+}
+
+@code {
+    /// <summary>A company code from a dashboard drill-down, or null for every company.</summary>
+    [Parameter] public string? Company { get; set; }
+
+    /// <summary>The chart segment clicked — "Allocated Assets", "Free Assets", "Active Assets", "Discarded Assets".</summary>
+    [Parameter] public string? Label { get; set; }
+
+    private NexGrid<Asset>? grid;
+    private NexGridActionArgs<Asset>? active;
+    private string? serverFilter;
+    private IReadOnlyList<NexGridAction<Asset>> actions = Array.Empty<NexGridAction<Asset>>();
+
+    private static readonly IReadOnlyList<NexGridColumn<Asset>> columns = new NexGridColumn<Asset>[]
+    {
+        new("ID", a => a.Id) { Hidden = true, Width = 80 },
+        new("Company", a => a.CompanyCode) { Width = 110 },
+        new("Asset Type", a => a.AssetType),
+        new("Sub Type", a => a.SubAssetType) { Hidden = true },
+        new("Brand", a => a.Brand) { Hidden = true },
+        new("Model", a => a.Model),
+        new("Serial Number", a => a.SerialNumber),
+        new("MAC Address", a => a.MacAddress) { Hidden = true },
+        new("Description", a => a.Description) { Hidden = true, MinWidth = 200 },
+        new("Allocation", a => a.Status) { FilterOptions = Enum.GetNames<AllocationStatus>() },
+        new("Acquired", a => a.AcquireDate),
+        new("Asset Status", a => a._AssetStatus) { FilterOptions = Enum.GetNames<AssetStatus>() },
+        new("Discarded", a => a.DiscardDate),
+        // Projected by the endpoint (odata/Asset joins the current allocation), so the server can
+        // sort and search it even though it is not a column of the Asset table.
+        new("Allocated To", a => a.EmployeeName) { MinWidth = 180 },
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Edit and delete need asset.manage on the server. The old buttons were drawn for every
+        // viewer and failed on click; now they are offered only to someone they will work for.
+        var canManage = await Grants.HasAsync(Permissions.Assets.Manage);
+        var list = new List<NexGridAction<Asset>> { new("view", "View", "bi bi-eye") { CssClass = "btn-outline-primary" } };
+        if (canManage)
+        {
+            list.Add(new("edit", "Edit", "bi bi-pencil-square") { CssClass = "btn-outline-warning" });
+            list.Add(new("delete", "Delete", "bi bi-trash") { CssClass = "btn-outline-danger" });
+        }
+        actions = list;
+    }
+
+    protected override void OnParametersSet()
+    {
+        var clauses = new List<string>();
+        if (!string.IsNullOrWhiteSpace(Company))
+            clauses.Add($"CompanyCode eq {NexGridOData.Literal(Company)}");
+
+        switch (Label)
+        {
+            case "Allocated Assets": clauses.Add($"Status eq {NexGridOData.Literal(AllocationStatus.Allocated)}"); break;
+            case "Free Assets": clauses.Add($"Status eq {NexGridOData.Literal(AllocationStatus.Free)}"); break;
+            case "Active Assets": clauses.Add($"_AssetStatus eq {NexGridOData.Literal(AssetStatus.Active)}"); break;
+            case "Discarded Assets": clauses.Add($"_AssetStatus eq {NexGridOData.Literal(AssetStatus.Discarded)}"); break;
+        }
+
+        serverFilter = clauses.Count == 0 ? null : string.Join(" and ", clauses);
+    }
+
+    private void HandleAction(NexGridActionArgs<Asset> args)
+    {
+        if (args.Key == "edit")
+        {
+            NavigationManager.NavigateTo($"asset-config/{args.Item.Id}");
+            return;
+        }
+        active = args;
+    }
+
+    private void CloseDialog() => active = null;
+
+    /// <summary>Reloads the page on screen — after a delete here, or an import on the page around it.</summary>
+    public Task RefreshAsync() => grid?.RefreshAsync() ?? Task.CompletedTask;
+}

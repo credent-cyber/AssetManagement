@@ -1,0 +1,100 @@
+@using AssetManagement.Dto.Models
+@inject HttpClient HttpClient
+@inject ILogger<GeneratedLetterRecordsGrid> Logger
+
+@* Generated letters, loaded whole through odata/GeneratedLetter (gated on letter.view, and scoped)
+   and paged in the browser, so Export covers every letter. *@
+@if (loadFailed)
+{
+    <DataUnavailable />
+}
+else if (letters is null)
+{
+    <div class="loader-container mt-4"><div class="loader-progress"></div></div>
+}
+else
+{
+    <NexGrid TItem="GeneratedLetter"
+             Caption="Generated letters"
+             Items="letters"
+             Columns="columns"
+             RowKey="l => l.Id"
+             Actions="actions"
+             OnAction="HandleAction"
+             SearchPlaceholder="Search letters…"
+             EmptyText="No letters yet."
+             ExportFileName="Letters"
+             StorageKey="grid.letters" />
+}
+
+@code {
+    [Parameter] public int? EmployeeId { get; set; }
+
+    private List<GeneratedLetter>? letters;
+    private bool loadFailed;
+    private int? loadedFor = -1;
+    private IReadOnlyList<NexGridColumn<GeneratedLetter>> columns = Array.Empty<NexGridColumn<GeneratedLetter>>();
+
+    private static readonly IReadOnlyList<NexGridAction<GeneratedLetter>> actions = new NexGridAction<GeneratedLetter>[]
+    {
+        new("open", "Open letter", "bi bi-box-arrow-up-right") { CssClass = "btn-outline-primary" },
+    };
+
+    protected override void OnInitialized()
+    {
+        columns = new NexGridColumn<GeneratedLetter>[]
+        {
+            new("Employee", l => l.EmployeeName) { MinWidth = 160 },
+            new("Employee Id", l => l.EmployeeCode),
+            new("Company", l => l.CompanyCode),
+            new("Type", l => l.LetterTypeText),
+            new("Status", l => l.StatusText),
+            // Keyed on the letter id and served by the controller, not by the file name out of
+            // wwwroot/LettersZone: a static file can only ask whether you hold letter.view, never
+            // whose letter this is. api/Letter/{id}/download applies the same scope as these rows.
+            new("Released File", l => l.ReleasedFileName)
+            {
+                Kind = NexGridCellKind.Link,
+                LinkIcon = "bi bi-file-earmark-word",
+                Href = l => string.IsNullOrEmpty(l.ReleasedFileName) ? null : $"{NavigationManager.BaseUri}api/Letter/{l.Id}/download",
+                MinWidth = 200
+            },
+            new("Created On", l => l.CreatedAt),
+        };
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (EmployeeId == loadedFor) return;
+        await LoadAsync();
+    }
+
+    /// <summary>Reloads the list — the letter page calls it after saving or releasing a letter.</summary>
+    public void RefreshGrid() => _ = LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loadedFor = EmployeeId;
+        var url = EmployeeId is > 0
+            ? $"odata/GeneratedLetter?$filter={Uri.EscapeDataString($"EmployeeId eq {EmployeeId.Value}")}&$orderby=Id%20desc"
+            : "odata/GeneratedLetter?$orderby=Id%20desc";
+        try
+        {
+            letters = await ODataFeed.GetAllAsync<GeneratedLetter>(HttpClient, url);
+            loadFailed = false;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or NotSupportedException)
+        {
+            // Gated on letter.view: a caller without it gets 403, which must render as a refusal
+            // rather than escape into blazor-error-ui.
+            Logger.LogWarning(ex, "Generated letters could not be loaded.");
+            loadFailed = true;
+        }
+        StateHasChanged();
+    }
+
+    private void HandleAction(NexGridActionArgs<GeneratedLetter> args)
+    {
+        if (args.Key == "open") NavigationManager.NavigateTo($"letter-generation/{args.Item.Id}");
+    }
+}

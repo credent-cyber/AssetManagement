@@ -1,0 +1,310 @@
+@page "/payroll"
+@attribute [Authorize]
+@using AssetManagement.Dto.Modules.Payroll
+@using AssetManagement.Client.Modules.Payroll
+@using AssetManagement.Dto.RBAC
+@inject PayrollClient Client
+@inject ILogger<PayrollRegister> Logger
+
+<PageTitle>Payroll register</PageTitle>
+<Breadcrumb Items="breadcrumbItems" />
+
+<div class="pg-wrap">
+    <div class="pg-head">
+        <div class="pg-title">
+            <span class="pg-ic"><i class="bi bi-cash-stack"></i></span>
+            <div>
+                <h3>Payroll register</h3>
+                <span class="pg-sub">What each person is paid this month, worked out from their attendance.</span>
+            </div>
+        </div>
+        <div class="pg-tools">
+            <select class="form-select form-select-sm" style="width:auto" @bind="month">
+                @for (var m = 1; m <= 12; m++)
+                {
+                    <option value="@m">@System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.GetMonthName(m)</option>
+                }
+            </select>
+            <select class="form-select form-select-sm" style="width:auto" @bind="year">
+                @for (var y = DateTime.Today.Year - 2; y <= DateTime.Today.Year + 1; y++)
+                {
+                    <option value="@y">@y</option>
+                }
+            </select>
+            @* Generating, finalising and reopening a month need payroll.process; reading the register
+               payroll.view — so HR can look without being able to run it. *@
+            <RequirePermission Permission="@Permissions.Payroll.Process">
+                <button class="btn btn-primary btn-sm" @onclick="Generate" disabled="@busy">
+                    @if (busy) { <span class="spinner-border spinner-border-sm me-1"></span> }
+                    Generate
+                </button>
+            </RequirePermission>
+        </div>
+    </div>
+
+    @if (denied)
+    {
+        <div class="pg-empty"><i class="bi bi-shield-lock"></i><p>You do not have permission to see payroll.</p></div>
+    }
+    else
+    {
+        @if (notice is not null)
+        {
+            <div class="pg-notice @(noticeBad ? "bad" : "ok")">
+                <i class="bi @(noticeBad ? "bi-exclamation-triangle" : "bi-check2-circle")"></i>
+                <div>
+                    <div>@notice</div>
+                    @if (skipped.Count > 0)
+                    {
+                        <details class="pg-details">
+                            <summary>@skipped.Count employee(s) had no salary on record</summary>
+                            <ul>@foreach (var s in skipped) { <li>@s</li> }</ul>
+                        </details>
+                    }
+                    @if (incoherent.Count > 0)
+                    {
+                        <details class="pg-details">
+                            <summary>@incoherent.Count salary structure(s) no longer add up to their CTC</summary>
+                            <ul>@foreach (var s in incoherent) { <li>@s</li> }</ul>
+                        </details>
+                    }
+                </div>
+            </div>
+        }
+
+        <div class="pg-runs">
+            @foreach (var r in runs)
+            {
+                <button class="pg-run @(selected?.Run.Id == r.Id ? "on" : "")" @onclick="() => Open(r.Id)">
+                    <span class="pg-run-m">@r.MonthName @r.Year</span>
+                    <span class="pg-run-s @(r.Status == PayrollRunStatus.Finalised ? "final" : "draft")">
+                        @(r.Status == PayrollRunStatus.Finalised ? "Finalised" : "Draft")
+                    </span>
+                    <span class="pg-run-n">@Money(r.TotalNetPay)</span>
+                </button>
+            }
+            @if (runs.Count == 0 && !loading)
+            {
+                <div class="pg-empty" style="padding:22px;">No payroll has been generated yet. Pick a month and press Generate.</div>
+            }
+        </div>
+
+        @if (loading)
+        {
+            <div class="pg-empty"><span class="spinner-border spinner-border-sm me-2"></span>Loading…</div>
+        }
+        else if (selected is not null)
+        {
+            <div class="pg-summary">
+                <div class="pg-stat"><span class="l">Employees</span><span class="v">@selected.Run.EmployeeCount</span></div>
+                <div class="pg-stat"><span class="l">Working days</span><span class="v">@selected.Run.WorkingDays</span></div>
+                <div class="pg-stat"><span class="l">Gross</span><span class="v">@Money(selected.Run.TotalGross)</span></div>
+                <div class="pg-stat"><span class="l">Deductions</span><span class="v minus">@Money(selected.Run.TotalDeductions)</span></div>
+                <div class="pg-stat big"><span class="l">Net payable</span><span class="v">@Money(selected.Run.TotalNetPay)</span></div>
+
+                <div class="pg-summary-act">
+                    @* A plain link, not a fetch: the browser sends the auth cookie and saves the file
+                       itself, which avoids buffering a whole workbook through WASM memory. *@
+                    <a class="btn btn-sm btn-outline-secondary" href="api/Payroll/runs/@selected.Run.Id/export">
+                        <i class="bi bi-file-earmark-excel me-1"></i>Export to Excel
+                    </a>
+                    @if (selected.Run.Status == PayrollRunStatus.Draft)
+                    {
+                        <RequirePermission Permission="@Permissions.Payroll.Process">
+                            <button class="btn btn-sm btn-outline-primary" @onclick="Finalise" disabled="@busy">Finalise</button>
+                        </RequirePermission>
+                    }
+                    else
+                    {
+                        <span class="pg-final">
+                            Finalised @selected.Run.FinalisedAt?.ToDisplayDate()
+                            @(string.IsNullOrWhiteSpace(selected.Run.FinalisedBy) ? "" : " by " + selected.Run.FinalisedBy)
+                        </span>
+                        <RequirePermission Permission="@Permissions.Payroll.Process">
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="Reopen" disabled="@busy">Reopen</button>
+                        </RequirePermission>
+                    }
+                </div>
+            </div>
+
+            @* The grid's own Export is off: "Export to Excel" above is the payroll workbook, built on the
+               server, and two different exports side by side would only invite the wrong one. *@
+            <NexGrid TItem="PayrollLineView"
+                     Caption="Payroll lines"
+                     Items="selected.Lines"
+                     Columns="lineColumns"
+                     RowKey="l => l.Id"
+                     EnableExport="false"
+                     PageSize="25"
+                     SearchPlaceholder="Search employees…"
+                     EmptyText="No lines. Either nobody has a salary set, or nobody in your scope is in this run."
+                     StorageKey="grid.payrolllines" />
+        }
+    }
+</div>
+
+<style>
+    .pg-wrap { padding:4px 2px 24px; }
+    .pg-head { display:flex; align-items:center; gap:12px; margin-bottom:14px; flex-wrap:wrap; }
+    .pg-title { display:flex; align-items:center; gap:12px; }
+    .pg-ic { width:38px; height:38px; border-radius:10px; display:flex; align-items:center; justify-content:center;
+             background:var(--color-surface-alt); color:var(--color-primary,#4f46e5); font-size:18px; }
+    .pg-head h3 { margin:0; font-size:18px; font-weight:650; color:var(--color-text); }
+    .pg-sub { font-size:12.5px; color:var(--color-text-subtle); }
+    .pg-tools { margin-left:auto; display:flex; gap:8px; align-items:center; }
+
+    .pg-notice { display:flex; gap:9px; align-items:flex-start; padding:10px 12px; margin-bottom:12px;
+                 border-radius:9px; font-size:12.5px; line-height:1.5; }
+    .pg-notice.ok  { background:#f0fdf4; border:1px solid #bbf7d0; color:#166534; }
+    .pg-notice.bad { background:#fef2f2; border:1px solid #fecaca; color:#991b1b; }
+    body.dark-mode .pg-notice.ok  { background:#14311f; border-color:#1f5133; color:#86efac; }
+    body.dark-mode .pg-notice.bad { background:#2a1416; border-color:#5b2326; color:#fca5a5; }
+    .pg-details { margin-top:5px; }
+    .pg-details summary { cursor:pointer; font-size:11.5px; }
+    .pg-details ul { margin:6px 0 0 16px; font-size:11.5px; }
+
+    .pg-runs { display:flex; gap:8px; overflow-x:auto; padding-bottom:10px; margin-bottom:12px; }
+    .pg-run { flex:0 0 auto; display:flex; flex-direction:column; gap:2px; text-align:left; cursor:pointer;
+              background:var(--color-surface); border:1px solid var(--color-border); border-radius:10px;
+              padding:8px 12px; min-width:140px; }
+    .pg-run:hover { background:var(--color-surface-alt); }
+    .pg-run.on { border-color:var(--color-primary,#4f46e5); box-shadow:0 0 0 2px rgba(79,70,229,.14); }
+    .pg-run-m { font-size:12.5px; font-weight:650; color:var(--color-text); }
+    .pg-run-s { font-size:10px; padding:1px 6px; border-radius:999px; align-self:flex-start; }
+    .pg-run-s.draft { background:#fef3c7; color:#92400e; }
+    .pg-run-s.final { background:#dcfce7; color:#166534; }
+    body.dark-mode .pg-run-s.draft { background:#3a2c10; color:#fcd34d; }
+    body.dark-mode .pg-run-s.final { background:#14311f; color:#86efac; }
+    .pg-run-n { font-size:12px; color:var(--color-text-subtle); font-variant-numeric:tabular-nums; }
+
+    .pg-summary { display:flex; gap:18px; flex-wrap:wrap; align-items:center; padding:12px 16px; margin-bottom:12px;
+                  background:var(--color-surface); border:1px solid var(--color-border); border-radius:12px; }
+    .pg-stat { display:flex; flex-direction:column; }
+    .pg-stat .l { font-size:10.5px; text-transform:uppercase; letter-spacing:.5px; color:var(--color-text-subtle); }
+    .pg-stat .v { font-size:15px; font-weight:650; color:var(--color-text); font-variant-numeric:tabular-nums; }
+    .pg-stat.big .v { font-size:19px; }
+    .pg-stat .v.minus { color:#991b1b; }
+    body.dark-mode .pg-stat .v.minus { color:#fca5a5; }
+    .pg-summary-act { margin-left:auto; display:flex; gap:8px; align-items:center; }
+    .pg-final { font-size:11.5px; color:var(--color-text-subtle); }
+
+    .pg-empty { padding:36px; text-align:center; color:var(--color-text-subtle); font-size:13px; }
+    .pg-empty i { display:block; font-size:26px; margin-bottom:8px; opacity:.6; }
+</style>
+
+@code {
+    private List<ClientBreadcrumbItem> breadcrumbItems = new()
+    {
+        new ClientBreadcrumbItem { Text = "Home", Url = "/" },
+        new ClientBreadcrumbItem { Text = "Payroll", Url = "/payroll" },
+        new ClientBreadcrumbItem { Text = "Payroll Register", IsActive = true }
+    };
+    private List<PayrollRunView> runs = new();
+    private PayrollRunDetail? selected;
+    private int year = DateTime.Today.Year;
+    private int month = DateTime.Today.Month;
+    private bool loading = true, busy, denied, noticeBad;
+    private string? notice;
+    private List<string> skipped = new();
+    private List<string> incoherent = new();
+
+    protected override async Task OnInitializedAsync() => await LoadRuns(openFirst: true);
+
+    private async Task LoadRuns(bool openFirst = false)
+    {
+        loading = true;
+        try
+        {
+            runs = await Client.RunsAsync();
+            if (openFirst && runs.Count > 0) await Open(runs[0].Id);
+        }
+        catch (Exception ex) { Logger.LogError(ex, "Load payroll runs"); denied = true; }
+        finally { loading = false; }
+    }
+
+    private async Task Open(int id)
+    {
+        loading = true;
+        try { selected = await Client.RunAsync(id); }
+        catch (Exception ex) { Logger.LogError(ex, "Open payroll run"); }
+        finally { loading = false; }
+    }
+
+    private async Task Generate()
+    {
+        busy = true; notice = null; skipped = new(); incoherent = new();
+        try
+        {
+            var result = await Client.GenerateAsync(year, month);
+            notice = result.Message;
+            noticeBad = !result.IsSuccess;
+            skipped = result.SkippedNoSalary;
+            incoherent = result.Incoherent;
+
+            await LoadRuns();
+            if (result.Run is not null) await Open(result.Run.Id);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Generate payroll");
+            notice = "Payroll could not be generated."; noticeBad = true;
+        }
+        finally { busy = false; }
+    }
+
+    private async Task Finalise()
+    {
+        if (selected is null) return;
+        busy = true;
+        try
+        {
+            var err = await Client.FinaliseAsync(selected.Run.Id);
+            notice = err ?? "Payroll finalised.";
+            noticeBad = err is not null;
+            await LoadRuns();
+            await Open(selected.Run.Id);
+        }
+        finally { busy = false; }
+    }
+
+    private async Task Reopen()
+    {
+        if (selected is null) return;
+        busy = true;
+        try
+        {
+            var err = await Client.ReopenAsync(selected.Run.Id);
+            notice = err ?? "Reopened. Regenerate to pick up changed attendance or salaries.";
+            noticeBad = err is not null;
+            await LoadRuns();
+            await Open(selected.Run.Id);
+        }
+        finally { busy = false; }
+    }
+
+    private static string Money(decimal v) => v.ToString("N0");
+
+    private static readonly IReadOnlyList<NexGridColumn<PayrollLineView>> lineColumns = new NexGridColumn<PayrollLineView>[]
+    {
+        new("Employee", l => l.EmployeeName) { MinWidth = 170 },
+        new("Code", l => l.EmployeeCode),
+        new("Department", l => l.Department) { Hidden = true },
+        new("Days", l => l.PayableDays) { Display = l => $"{Days(l.PayableDays)} / {l.WorkingDays}", Align = NexGridAlign.Center },
+        // What the old Days cell showed on hover.
+        new("Present", l => l.PresentDays) { Hidden = true, Align = NexGridAlign.Center },
+        new("On leave", l => l.PaidLeaveDays) { Hidden = true, Align = NexGridAlign.Center },
+        new("Half days", l => l.HalfDays) { Hidden = true, Align = NexGridAlign.Center },
+        new("Absent", l => l.AbsentDays) { Hidden = true, Align = NexGridAlign.Center },
+        new("LOP days", l => l.LopDays) { Display = l => l.LopDays > 0 ? "−" + Days(l.LopDays) : "—", Align = NexGridAlign.Center },
+        new("Basic", l => l.EarnedBasic) { Display = l => Money(l.EarnedBasic), Align = NexGridAlign.Right },
+        new("HRA", l => l.EarnedHra) { Display = l => Money(l.EarnedHra), Align = NexGridAlign.Right },
+        new("Conveyance", l => l.EarnedConveyance) { Display = l => Money(l.EarnedConveyance), Align = NexGridAlign.Right },
+        new("Gross", l => l.EarnedGross) { Display = l => Money(l.EarnedGross), Align = NexGridAlign.Right },
+        new("LOP", l => l.LopAmount) { Display = l => l.LopAmount > 0 ? "−" + Money(l.LopAmount) : "—", Align = NexGridAlign.Right },
+        new("Deductions", l => l.TotalDeductions) { Display = l => l.TotalDeductions > 0 ? "−" + Money(l.TotalDeductions) : "—", Align = NexGridAlign.Right },
+        new("Net pay", l => l.NetPay) { Display = l => Money(l.NetPay), Align = NexGridAlign.Right },
+    };
+
+    /// <summary>Half days are real, so 20.5 has to read as 20.5 rather than 20 or 21.</summary>
+    private static string Days(decimal v) => v == Math.Floor(v) ? v.ToString("0") : v.ToString("0.#");
+}

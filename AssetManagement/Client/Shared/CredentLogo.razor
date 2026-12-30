@@ -1,0 +1,85 @@
+@*
+    CredentLogo — the one place the portal draws its brand mark.
+
+    A direct port of the mobile app's AppLogo (Mobile/Components/AppLogo.js): same
+    viewBox, same gradients, same geometry, so the badge is identical on a phone and
+    in the browser. If one changes, change the other.
+
+    The badge is self-contained — it carries its own dark navy background, so it reads
+    on a light auth card, a dark sidebar and a printed report alike. The wordmark is
+    what cannot be baked into an image file: it has to be white on the dark sidebar and
+    near-black on a light report header. Drawing it inline lets it take `currentColor`
+    from whatever it sits in, which is why this is a component rather than another .svg
+    in wwwroot. The standalone assets/img/credent-logo-mark.svg exists only for the
+    places that must reference a file — the favicon and apple-touch-icon in index.html.
+*@
+
+<span class="credent-logo @(ShowText ? "credent-logo-lockup" : "")" style="@ContainerStyle">
+    <svg class="credent-logo-badge"
+         width="@Size" height="@Size"
+         viewBox="0 0 100 100"
+         xmlns="http://www.w3.org/2000/svg"
+         role="img"
+         aria-label="@(ShowText ? "CredentHR logo" : "CredentHR")">
+        <defs>
+            <linearGradient id="@_badgeGradientId" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#0A183D" />
+                <stop offset="50%" stop-color="#0D235C" />
+                <stop offset="100%" stop-color="#1E40AF" />
+            </linearGradient>
+            <linearGradient id="@_pulseGradientId" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#38BDF8" />
+                <stop offset="100%" stop-color="#4ADE80" />
+            </linearGradient>
+        </defs>
+
+        @* Rounded square badge *@
+        <rect x="2" y="2" width="96" height="96" rx="24"
+              fill="url(#@_badgeGradientId)" stroke="#2563EB" stroke-width="2" />
+
+        @* Monogram "C" *@
+        <path d="M 68 26 C 56 16 36 16 25 28 C 14 40 14 60 25 72 C 36 84 56 84 68 74"
+              fill="none" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round" />
+
+        @* Pulse line through the C *@
+        <path d="M 12 50 L 30 50 L 37 50 L 44 26 L 53 74 L 61 40 L 67 50 L 88 50"
+              fill="none" stroke="url(#@_pulseGradientId)" stroke-width="5"
+              stroke-linecap="round" stroke-linejoin="round" />
+
+        @* Pulse endpoint *@
+        <circle cx="88" cy="50" r="3.5" fill="#4ADE80" />
+    </svg>
+
+    @if (ShowText)
+    {
+        <span class="credent-logo-text">
+            <span class="credent-logo-title">CredentHR</span>
+            @if (ShowSubtitle)
+            {
+                <span class="credent-logo-subtitle">Credent Infotech Solutions</span>
+            }
+        </span>
+    }
+</span>
+
+@code {
+    /// <summary>Badge edge length in pixels. The wordmark scales from it.</summary>
+    [Parameter] public int Size { get; set; } = 32;
+
+    /// <summary>Whether to show "CredentHR" beside the badge. Off gives the bare mark.</summary>
+    [Parameter] public bool ShowText { get; set; } = true;
+
+    /// <summary>Whether to show the "Credent Infotech Solutions" line under the title.</summary>
+    [Parameter] public bool ShowSubtitle { get; set; } = true;
+
+    /// <summary>Extra inline styles for the wrapper, e.g. to centre it.</summary>
+    [Parameter] public string? ContainerStyle { get; set; }
+
+    // Gradient ids must be unique per instance. Two logos on one page (sidebar expanded
+    // and collapsed both exist in the DOM) sharing an id would make the second one
+    // reference the first's gradient — and if the first is display:none in some browsers
+    // the fill resolves to nothing and the badge renders black.
+    private readonly string _instance = Guid.NewGuid().ToString("N")[..8];
+    private string _badgeGradientId => $"credentBadge_{_instance}";
+    private string _pulseGradientId => $"credentPulse_{_instance}";
+}
