@@ -148,7 +148,7 @@ module.exports = ({ config }) => {
     name: "CredentHR",
     slug: "attendance-app",
 
-    version: "1.0.3",
+    version: "1.0.4",
     platforms: ["android", "ios"],
     orientation: "portrait",
     icon: "./assets/icon.png",
@@ -220,7 +220,7 @@ module.exports = ({ config }) => {
       ],
       "expo-splash-screen",
     ],
-    runtimeVersion: "1.0.3",
+    runtimeVersion: "1.0.4",
     jsEngine: "hermes",
     updates: {
       enabled: true,
