@@ -51,7 +51,7 @@ concurrency:
 jobs:
   build-and-submit-ios:
     name: Build & Upload iOS to App Store
-    runs-on: macos-15
+    runs-on: macos-15-intel
     if: |
       github.event_name == 'workflow_dispatch' ||
       (
