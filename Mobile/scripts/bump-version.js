@@ -38,10 +38,20 @@ if (/^\d+\.\d+\.\d+$/.test(bumpArg)) {
       nextVersion = `${major + 1}.0.0`;
       break;
     case "minor":
-      nextVersion = `${major}.${minor + 1}.0`;
+      if (minor < 9) {
+        nextVersion = `${major}.${minor + 1}.0`;
+      } else {
+        nextVersion = `${major + 1}.0.0`;
+      }
       break;
     case "patch":
-      nextVersion = `${major}.${minor}.${patch + 1}`;
+      if (patch < 9) {
+        nextVersion = `${major}.${minor}.${patch + 1}`;
+      } else if (minor < 9) {
+        nextVersion = `${major}.${minor + 1}.0`;
+      } else {
+        nextVersion = `${major + 1}.0.0`;
+      }
       break;
     default:
       console.error(`Unsupported bump type "${bumpArg}". Use patch, minor, major, or X.Y.Z.`);
